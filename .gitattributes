@@ -1,0 +1,9 @@
+# 第三方技能与 Trellis 平台生成物保持安装器原样，不参与项目源码空白检查。
+.agents/** -whitespace
+.claude/** -whitespace
+.codebuddy/** -whitespace
+.codex/** -whitespace
+.trellis/agents/** -whitespace
+.trellis/scripts/** -whitespace
+.trellis/workflow.md -whitespace
+.trellis/workspace/** -whitespace
