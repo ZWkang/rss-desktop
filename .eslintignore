@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.vite/
+out/
+coverage/
+playwright-report/
+test-results/
+.agents/
+.claude/
+.codebuddy/
+.codex/
+.trellis/
+packages/desktop/src/routeTree.gen.ts

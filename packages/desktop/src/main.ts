@@ -1,0 +1,173 @@
+import { createRequire } from 'node:module';
+import path from 'node:path';
+
+import { app, BrowserWindow, Menu, shell, type MenuItemConstructorOptions } from 'electron';
+import { ipcMain } from 'electron/main';
+import { installExtension, REACT_DEVELOPER_TOOLS } from 'electron-devtools-installer';
+
+import { IPC_CHANNELS, inDevelopment, PRODUCT_NAME } from './constants';
+import { ipcContext } from './ipc/context';
+import { rpcHandler } from './ipc/handler';
+import { getBasePath } from './utils/path';
+
+const requireFromMain = createRequire(path.join(getBasePath(), 'main.js'));
+const isSquirrelStartup =
+  process.platform === 'win32' ? (requireFromMain('electron-squirrel-startup') as boolean) : false;
+
+if (isSquirrelStartup) {
+  app.quit();
+}
+
+app.setName(PRODUCT_NAME);
+
+function createWindow(): BrowserWindow {
+  const basePath = getBasePath();
+  const mainWindow = new BrowserWindow({
+    width: 1180,
+    height: 760,
+    minWidth: 920,
+    minHeight: 600,
+    backgroundColor: '#f3f6fb',
+    frame: process.platform === 'darwin',
+    show: false,
+    webPreferences: {
+      devTools: inDevelopment,
+      contextIsolation: true,
+      nodeIntegration: false,
+      nodeIntegrationInSubFrames: false,
+      preload: path.join(basePath, 'preload.js'),
+      sandbox: true,
+    },
+    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : undefined,
+    trafficLightPosition: process.platform === 'darwin' ? { x: 14, y: 14 } : undefined,
+  });
+  ipcContext.setMainWindow(mainWindow);
+
+  mainWindow.once('ready-to-show', () => mainWindow.show());
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    void shell.openExternal(url).catch((error: unknown) => {
+      console.error('无法打开外部链接：', error);
+    });
+    return { action: 'deny' };
+  });
+
+  if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
+    void mainWindow.loadURL(MAIN_WINDOW_VITE_DEV_SERVER_URL);
+  } else {
+    void mainWindow.loadFile(path.join(basePath, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`));
+  }
+
+  return mainWindow;
+}
+
+async function installDevelopmentExtensions(): Promise<void> {
+  try {
+    const result = await installExtension(REACT_DEVELOPER_TOOLS);
+    console.info(`已安装开发扩展：${result.name}`);
+  } catch (error) {
+    console.error('安装 React 开发扩展失败：', error);
+  }
+}
+
+function setupApplicationMenu(): void {
+  const appMenu: MenuItemConstructorOptions[] =
+    process.platform === 'darwin'
+      ? [
+          {
+            label: app.name,
+            submenu: [
+              { role: 'about' },
+              { type: 'separator' },
+              { role: 'services' },
+              { type: 'separator' },
+              { role: 'hide' },
+              { role: 'hideOthers' },
+              { role: 'unhide' },
+              { type: 'separator' },
+              { role: 'quit' },
+            ],
+          },
+        ]
+      : [];
+  const developmentViewItems: MenuItemConstructorOptions[] = inDevelopment
+    ? [{ role: 'reload' }, { role: 'forceReload' }, { role: 'toggleDevTools' }, { type: 'separator' }]
+    : [];
+  const template: MenuItemConstructorOptions[] = [
+    ...appMenu,
+    {
+      label: '文件',
+      submenu: [process.platform === 'darwin' ? { role: 'close' } : { role: 'quit' }],
+    },
+    {
+      label: '编辑',
+      submenu: [
+        { role: 'undo' },
+        { role: 'redo' },
+        { type: 'separator' },
+        { role: 'cut' },
+        { role: 'copy' },
+        { role: 'paste' },
+        { role: 'selectAll' },
+      ],
+    },
+    {
+      label: '视图',
+      submenu: [
+        ...developmentViewItems,
+        { role: 'resetZoom' },
+        { role: 'zoomIn' },
+        { role: 'zoomOut' },
+        { type: 'separator' },
+        { role: 'togglefullscreen' },
+      ],
+    },
+    {
+      label: '窗口',
+      submenu: [{ role: 'minimize' }, { role: 'zoom' }, { type: 'separator' }, { role: 'close' }],
+    },
+  ];
+
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+function setupORPC(): void {
+  ipcMain.on(IPC_CHANNELS.START_ORPC_SERVER, (event) => {
+    if (event.ports.length !== 1) {
+      throw new Error(`Expected one MessagePort, received ${event.ports.length}.`);
+    }
+
+    const serverPort = event.ports[0];
+    if (serverPort === undefined) {
+      throw new Error('The oRPC MessagePort was not provided.');
+    }
+
+    serverPort.start();
+    rpcHandler.upgrade(serverPort);
+  });
+}
+
+void app.whenReady().then(async () => {
+  try {
+    setupORPC();
+    setupApplicationMenu();
+    if (inDevelopment) {
+      await installDevelopmentExtensions();
+    }
+    createWindow();
+  } catch (error) {
+    console.error('应用初始化失败：', error);
+    app.exit(1);
+  }
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') {
+    app.quit();
+  }
+});
+
+app.on('activate', () => {
+  if (BrowserWindow.getAllWindows().length === 0) {
+    createWindow();
+  }
+});

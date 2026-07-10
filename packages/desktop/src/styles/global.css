@@ -1,0 +1,193 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/geist';
+@import '@fontsource-variable/geist-mono';
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  --background: #f3f6fb;
+  --foreground: #172033;
+  --card: #ffffff;
+  --card-foreground: #172033;
+  --popover: #ffffff;
+  --popover-foreground: #172033;
+  --primary: #405ec9;
+  --primary-foreground: #ffffff;
+  --secondary: #e9eef7;
+  --secondary-foreground: #27344b;
+  --muted: #e9eef7;
+  --muted-foreground: #758198;
+  --accent: #e6ebff;
+  --accent-foreground: #273e9d;
+  --destructive: #c13f4c;
+  --border: #d8e0ec;
+  --input: #d8e0ec;
+  --ring: #405ec9;
+  --console: #131b2b;
+  --console-foreground: #f6f8fc;
+  --console-muted: #aeb9cc;
+  --signal: #19816f;
+  --warning: #b86b16;
+  --radius: 0.625rem;
+}
+
+.dark {
+  --background: #101622;
+  --foreground: #f3f6fb;
+  --card: #182131;
+  --card-foreground: #f3f6fb;
+  --popover: #182131;
+  --popover-foreground: #f3f6fb;
+  --primary: #91a4ff;
+  --primary-foreground: #101622;
+  --secondary: #222d40;
+  --secondary-foreground: #e4e9f2;
+  --muted: #222d40;
+  --muted-foreground: #aeb9cc;
+  --accent: #27365d;
+  --accent-foreground: #dce3ff;
+  --destructive: #ef6974;
+  --border: #2d394e;
+  --input: #2d394e;
+  --ring: #91a4ff;
+  --console: #090e17;
+  --console-foreground: #f6f8fc;
+  --console-muted: #929eb3;
+  --signal: #55c9b1;
+  --warning: #e5a34f;
+}
+
+@theme inline {
+  --font-sans: 'Geist', sans-serif;
+  --font-mono: 'Geist Mono', monospace;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-console: var(--console);
+  --color-console-foreground: var(--console-foreground);
+  --color-console-muted: var(--console-muted);
+  --color-signal: var(--signal);
+  --color-warning: var(--warning);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html,
+  body,
+  #app {
+    height: 100%;
+  }
+
+  body {
+    @apply overflow-hidden bg-background font-sans text-foreground antialiased;
+    margin: 0;
+  }
+
+  button:not(:disabled),
+  [role='button']:not(:disabled) {
+    cursor: pointer;
+  }
+
+  .drag-region {
+    -webkit-app-region: drag;
+  }
+
+  .no-drag,
+  .drag-region button,
+  .drag-region input,
+  .drag-region textarea,
+  .drag-region select,
+  .drag-region a,
+  .drag-region [role='button'] {
+    -webkit-app-region: no-drag;
+  }
+
+  .platform-mac .window-controls {
+    display: none;
+  }
+
+  .platform-mac .drag-region {
+    padding-left: 78px;
+  }
+}
+
+.architecture-spine {
+  position: relative;
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.architecture-spine::before {
+  position: absolute;
+  top: 20px;
+  bottom: 20px;
+  left: 19px;
+  width: 1px;
+  background: var(--border);
+  content: '';
+}
+
+.architecture-node {
+  position: relative;
+  display: grid;
+  grid-template-columns: 40px 92px minmax(0, 1fr);
+  align-items: center;
+  min-height: 52px;
+  border-bottom: 1px solid var(--border);
+}
+
+.architecture-node:last-child {
+  border-bottom: 0;
+}
+
+.architecture-icon {
+  z-index: 1;
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--background);
+  color: var(--primary);
+}
+
+@media (max-width: 620px) {
+  .architecture-node {
+    grid-template-columns: 40px 80px minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}

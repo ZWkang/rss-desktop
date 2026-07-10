@@ -1,0 +1,35 @@
+{
+  "name": "@agent-collab/cli",
+  "type": "module",
+  "version": "0.1.0",
+  "description": "Agent Collab 命令行入口。",
+  "private": true,
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "agent-collab": "./bin/agent-collab.mjs"
+  },
+  "files": [
+    "dist",
+    "bin",
+    "README.md"
+  ],
+  "scripts": {
+    "dev": "bun --watch src/cli.ts",
+    "build": "bun run build:js && bun run build:types",
+    "build:js": "bun build src/index.ts src/cli.ts --outdir dist --target node --format esm",
+    "build:types": "tsgo --emitDeclarationOnly -p tsconfig.build.json",
+    "start": "bun src/cli.ts",
+    "test": "bun test",
+    "typecheck": "tsgo --noEmit -p tsconfig.json"
+  },
+  "license": "GPL-3.0-or-later"
+}

@@ -1,0 +1,51 @@
+import type { ServiceIndexResponse } from '@agent-collab/contracts';
+import { Hono } from 'hono';
+
+import { createErrorResponse } from './http/responses';
+import { createLogger } from './lib/logger';
+import { createErrorHandler } from './middleware/error-handler';
+import { requestContext } from './middleware/request-context';
+import { createRequestLogger } from './middleware/request-logger';
+import { createApiRoutes } from './routes';
+import type { Logger } from './lib/logger';
+import type { App, AppBindings, ServerConfig } from './types';
+
+export type CreateAppOptions = {
+  config: ServerConfig;
+  logger?: Logger;
+};
+
+export function createApp(options: CreateAppOptions): App {
+  const logger = options.logger ?? createLogger('server');
+  const app = new Hono<AppBindings>();
+
+  app.use('*', requestContext);
+  app.use('*', createRequestLogger(logger.child('http')));
+  app.onError(createErrorHandler(logger.child('error')));
+
+  app.get('/', (context) => {
+    const response: ServiceIndexResponse = {
+      success: true,
+      data: {
+        serviceName: options.config.serviceName,
+        serviceVersion: options.config.serviceVersion,
+        endpoints: ['/api', '/api/health'],
+        requestId: context.get('requestId'),
+      },
+    };
+    return context.json(response);
+  });
+  app.route('/api', createApiRoutes(options.config));
+  app.notFound((context) =>
+    context.json(
+      createErrorResponse({
+        code: 'NOT_FOUND',
+        message: `Route not found: ${context.req.method} ${new URL(context.req.url).pathname}`,
+        requestId: context.get('requestId'),
+      }),
+      404,
+    ),
+  );
+
+  return app;
+}

@@ -1,0 +1,62 @@
+{
+  "name": "agent-collab",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "bun@1.2.19",
+  "workspaces": [
+    "packages/*"
+  ],
+  "description": "面向人类成员与本机 Agent 协作的平台工程骨架。",
+  "engines": {
+    "node": ">=22.13.0",
+    "bun": ">=1.2.19"
+  },
+  "author": {
+    "name": "zwkang",
+    "email": "ZWkang@users.noreply.github.com"
+  },
+  "sideEffects": false,
+  "scripts": {
+    "check": "bun run lint && bun run typecheck && bun run test && bun run format:check && bun run check:residue",
+    "check:residue": "bun scripts/check-residue.ts",
+    "test": "bun run --filter '*' test && bun test ./tests",
+    "lint": "oxlint . --deny-warnings",
+    "typecheck": "bun run --filter '*' typecheck",
+    "format": "prettier --write --ignore-unknown .",
+    "format:check": "prettier --check --ignore-unknown .",
+    "setup": "bun install",
+    "dev:desktop": "bun run --filter @agent-collab/desktop start",
+    "dev:server": "bun run --filter @agent-collab/server dev",
+    "changeset": "changeset",
+    "release:version": "changeset version",
+    "release": "changeset publish",
+    "browser:open": "agent-browser open",
+    "browser:snap": "agent-browser snapshot -i",
+    "browser:shot": "agent-browser screenshot"
+  },
+  "devDependencies": {
+    "@changesets/cli": "^2.31.0",
+    "@commitlint/cli": "^21.0.2",
+    "@commitlint/config-conventional": "^21.0.2",
+    "@types/node": "^22.19.21",
+    "@typescript/native-preview": "^7.0.0-dev.20260614.1",
+    "lint-staged": "^17.0.7",
+    "oxlint": "^1.69.0",
+    "prettier": "^3.8.4",
+    "simple-git-hooks": "^2.13.1",
+    "zwkang-prettier-config": "^0.0.3"
+  },
+  "lint-staged": {
+    "*.{js,jsx,ts,tsx,mjs,cjs}": "oxlint --fix",
+    "*.{js,jsx,ts,tsx,mjs,cjs,json,yml,yaml,md}": "prettier --write"
+  },
+  "simple-git-hooks": {
+    "pre-commit": "bunx lint-staged",
+    "commit-msg": "bunx commitlint --edit \"$1\""
+  },
+  "trustedDependencies": [
+    "electron-winstaller",
+    "simple-git-hooks"
+  ],
+  "license": "GPL-3.0-or-later"
+}
