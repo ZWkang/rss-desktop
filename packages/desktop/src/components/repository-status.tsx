@@ -25,7 +25,7 @@ const layers = [
   { name: 'contracts', detail: '跨边界 Zod 契约', icon: BoxesIcon },
   { name: 'server', detail: 'Hono 与 SQLite 基础层', icon: ServerIcon },
   { name: 'cli', detail: '真实帮助、版本与错误出口', icon: TerminalSquareIcon },
-  { name: 'desktop', detail: 'Electron 隔离 IPC 控制台', icon: MonitorIcon },
+  { name: 'desktop', detail: 'Electron 隔离 IPC 桌面壳', icon: MonitorIcon },
 ] as const;
 
 export default function RepositoryStatus({ metadata }: RepositoryStatusProps): ReactElement {
@@ -45,7 +45,7 @@ export default function RepositoryStatus({ metadata }: RepositoryStatusProps): R
                 {metadata.productName}
               </h1>
               <p className="max-w-2xl text-[15px] text-muted-foreground leading-7">
-                一套保持运行边界清晰的桌面、服务端、命令行与共享契约骨架。当前页面只陈述已经接通的工程事实。
+                一套面向 RSS 阅读器的桌面、服务端、命令行与共享契约骨架。当前页面只陈述已经接通的工程事实。
               </p>
             </div>
           </header>
@@ -96,15 +96,15 @@ export default function RepositoryStatus({ metadata }: RepositoryStatusProps): R
             </div>
             <p className="font-medium text-lg leading-snug">{t('statusPending')}</p>
             <p className="mt-3 text-[13px] text-console-muted leading-6">
-              Agent Runtime、身份、任务、实时事件和 Provider 适配属于后续独立任务。本仓库没有为它们伪造入口。
+              Feed 订阅、抓取、文章存储、阅读状态和搜索尚未实现。当前只展示可运行、可验证的 P0 工程骨架。
             </p>
           </div>
         </div>
 
-        <div className="font-mono text-[10px] text-console-muted leading-5">
-          CONTROL PLANE / LOCAL RUNTIME / EVENT STREAM
+        <div className="font-mono text-[10px] text-console-muted leading-5" data-testid="foundation-boundary">
+          CONTRACTS / LOCAL SERVICE / DESKTOP SHELL
           <br />
-          ARCHITECTURE RESERVED · CAPABILITY NOT CLAIMED
+          P0 FOUNDATION · RSS FLOW NOT CONNECTED
         </div>
       </aside>
     </div>

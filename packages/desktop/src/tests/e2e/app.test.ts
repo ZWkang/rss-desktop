@@ -28,9 +28,13 @@ test.afterAll(async () => {
 });
 
 test('loads real application metadata through Electron IPC', async () => {
+  const testInfo = test.info();
+
   await expect(page.getByRole('heading', { level: 1, name: 'Agent Collab' })).toBeVisible();
   await expect(page.getByTestId('app-version')).toHaveText(packageJson.version);
   await expect(page.getByTestId('app-platform')).not.toHaveText('');
-  await expect(page.getByText('协作能力尚未接入')).toBeVisible();
+  await expect(page.getByText('RSS 阅读主链尚未接入')).toBeVisible();
+  await expect(page.getByTestId('foundation-boundary')).toContainText('P0 FOUNDATION · RSS FLOW NOT CONNECTED');
+  await page.screenshot({ path: testInfo.outputPath('rss-foundation.png'), fullPage: true });
   expect(pageErrors).toEqual([]);
 });

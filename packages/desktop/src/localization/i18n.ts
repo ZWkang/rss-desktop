@@ -10,7 +10,7 @@ void i18n.use(initReactI18next).init({
         appName: 'Agent Collab',
         foundation: '仓库骨架',
         statusReady: '基础层已就绪',
-        statusPending: '协作能力尚未接入',
+        statusPending: 'RSS 阅读主链尚未接入',
       },
     },
     en: {
@@ -18,7 +18,7 @@ void i18n.use(initReactI18next).init({
         appName: 'Agent Collab',
         foundation: 'Repository foundation',
         statusReady: 'Foundation ready',
-        statusPending: 'Collaboration capabilities are not connected yet',
+        statusPending: 'The RSS reading flow is not connected yet',
       },
     },
   },
