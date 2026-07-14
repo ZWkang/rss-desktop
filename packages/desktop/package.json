@@ -2,7 +2,7 @@
   "name": "@agent-collab/desktop",
   "productName": "Agent Collab",
   "version": "0.1.0",
-  "description": "Agent Collab Electron 桌面控制台骨架。",
+  "description": "RSS 阅读器的 Electron 桌面应用骨架。",
   "main": ".vite/build/main.js",
   "private": true,
   "sideEffects": true,

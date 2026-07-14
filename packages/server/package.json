@@ -1,7 +1,7 @@
 {
   "name": "@agent-collab/server",
   "version": "0.1.0",
-  "description": "Agent Collab 中心控制面服务骨架。",
+  "description": "RSS 阅读器的本地服务基础层，当前为通用 HTTP 与 SQLite 骨架。",
   "private": true,
   "type": "module",
   "main": "./src/index.ts",

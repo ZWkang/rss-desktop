@@ -2,14 +2,14 @@
 
 ## 职责
 
-这个包是 HTTP、IPC 和未来实时协议的数据契约源。当前入口是 `packages/contracts/src/index.ts`。
+这个包是 HTTP 与 IPC 跨边界数据的契约源。当前入口是 `packages/contracts/src/index.ts`。
 
 ## 本地模式
 
 - schema 使用可组合的 Zod 定义，并导出稳定名称，例如 `healthResponseSchema`、`appMetadataSchema`。
 - TypeScript 类型直接由 schema 推导，例如 `type AppMetadata = z.infer<typeof appMetadataSchema>`。
 - 枚举值、非空字符串、整数范围等约束在 schema 中表达，不留给消费者自行猜测。
-- 契约只描述已经接通的数据。未来任务、身份、事件和 Provider 模型要在对应能力落地时单独加入。
+- 契约只描述已经接通的数据。Feed、文章、阅读状态和搜索模型只有在真实跨越 HTTP 或 IPC 边界时才加入。
 
 ## 测试
 

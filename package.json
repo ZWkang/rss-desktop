@@ -6,7 +6,7 @@
   "workspaces": [
     "packages/*"
   ],
-  "description": "面向人类成员与本机 Agent 协作的平台工程骨架。",
+  "description": "本地优先的 RSS 阅读与信息整理工作台，当前仅为工程骨架。",
   "engines": {
     "node": ">=22.13.0",
     "bun": ">=1.2.19"

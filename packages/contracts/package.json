@@ -1,6 +1,7 @@
 {
   "name": "@agent-collab/contracts",
   "version": "0.1.0",
+  "description": "RSS 阅读器的跨边界契约包，当前只包含通用运行时契约。",
   "private": true,
   "type": "module",
   "main": "./src/index.ts",
