@@ -28,6 +28,20 @@
 - shadcn 组件放在 `src/components/ui/`；项目组件放在 `src/components/`。
 - `src/routeTree.gen.ts` 是生成文件，不得手工编辑。
 - 根 `design.md` 是当前视觉合同；`demos/reader-home.html` 是必须实际使用但不能照搬的 UI 参考。当前 P1 页面只呈现添加订阅、来源选择、手动刷新、SQLite 统计和抓取诊断；文章列表、阅读状态、搜索和 AI 不创建占位入口。
+- “参考 `reader-home.html`”至少包含其独立标题栏、来源栏尺度、发丝分隔、暖色表面层级和紧凑信息密度，不能只复制色板后改成通用 Dashboard。
+- macOS `hiddenInset` 标题栏使用原生红黄绿按钮：`BrowserWindow` 的 `trafficLightPosition` 保持 `{ x: 14, y: 14 }`，Renderer 标题栏以至少 `78px` 的左内边距形成不可占用区。该区域内不得放品牌、面包屑、输入或按钮，也不得绘制假的 traffic lights。
+
+参考实现：
+
+```ts
+trafficLightPosition: process.platform === 'darwin' ? { x: 14, y: 14 } : undefined;
+```
+
+```css
+.platform-mac .drag-region {
+  padding-inline-start: 78px;
+}
+```
 
 ## 测试和打包
 
@@ -35,6 +49,7 @@
 - IPC、窗口加载、本地 sidecar、真实 Feed 和重启持久化由 `src/tests/e2e/app.test.ts` 覆盖。
 - E2E 前必须先执行 `electron-forge package`，并从产物的 `app.asar` 启动；不能直接以 Electron 自身版本冒充应用版本。
 - 打包 E2E 使用收窄到 `/usr/bin:/bin` 的 `PATH`，并验证 resources 中 `agent-collab-bun` 可执行、`agent-collab-server.js` 可读；测试退出后不能留下 Electron 或 sidecar 孤儿进程。
+- macOS UI 验证需要断言标题栏首个产品内容的左边界不小于 `78px`，并用真实 Electron 窗口检查原生红黄绿按钮没有与内容重叠；CDP 页面截图不能单独证明原生窗口控件正确。
 
 标准验证顺序：
 

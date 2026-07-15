@@ -63,6 +63,12 @@ spacing:
   xl: 32px
   xxl: 48px
 
+windowChrome:
+  titlebarHeight: 40px
+  macTrafficLightInsetX: 14px
+  macTrafficLightInsetY: 14px
+  macTrafficLightReservedInlineStart: 78px
+
 signature:
   name: source-list-reader
   description: 来源栏、文章列表和正文区形成稳定三栏；选中态、未读状态和错误状态都能在不依赖颜色的情况下被识别。
@@ -80,8 +86,16 @@ signature:
 - 静态设计 fixture 可以用开放字体或系统 serif fallback 表达正文阅读方向；真正落地前必须显式加入字体资产或保留系统 fallback，不能假定用户设备已安装。
 - P1 订阅管理以产品壳字体为主；P2 正文标题和正文才进入编辑式 serif 排版。
 - `demos/` 是评审用静态设计数据，不进入产品运行时，也不能被描述成已实现能力。
+- `demos/reader-home.html` 不只提供颜色 token；实现需要保留其可辨识的桌面阅读器骨架：独立紧凑标题栏、左侧来源栏、浅色发丝分隔、暖色编辑式表面和高密度工具区。允许按真实 P1/P2 能力调整栏位内容，但不能只取配色后改成通用 Dashboard。
 
 ## 3. 布局
+
+### Electron 标题栏
+
+- 标题栏高度为 `40px`；视觉结构参考 `demos/reader-home.html` 的独立 `36px` 标题栏，并为真实 Electron 窗口拖拽和平台控制保留空间。
+- macOS 使用原生红黄绿窗口按钮时，按钮定位基线为 `x: 14px, y: 14px`，标题栏左侧前 `78px` 是不可占用区。品牌标识、面包屑、标题、输入框和可点击控件都不得进入该区域。
+- 预留区必须由布局 padding 或专用 grid column 建立，不能用透明假按钮或仅在截图里画三个圆点代替原生控件。
+- Windows/Linux 不复用左侧预留值；其自定义窗口控制保留在右侧，并继续使用可点击的 `no-drag` 区域。
 
 ### P1 订阅管理
 
@@ -99,7 +113,7 @@ signature:
 
 ## 4. 组件规则
 
-- `titlebar`：保留 Electron 窗口控制与拖拽区域，不加入营销导航。
+- `titlebar`：保留 Electron 窗口控制与拖拽区域，不加入营销导航；macOS 内容起点不得早于 `78px`，且标题栏内交互控件必须标记为 `no-drag`。
 - `source-item`：选中态同时使用背景、文字权重和可见标记；健康状态同时提供文本或可访问标签。
 - `entry-item`：未读不能只靠颜色；时间和来源是辅助信息，标题始终是视觉主项。
 - `reader-pane`：正文内容与应用控制明显分层；外部 HTML 只有在清洗后才能进入运行时渲染。
@@ -128,4 +142,6 @@ signature:
 - 静态 fixture 必须明确标注“设计示例，不进入产品运行时”。
 - 浏览器验证至少覆盖任务声明的目标桌面尺寸；只有任务包含窄窗口适配时才把窄尺寸列入验收。
 - Electron 实现必须继续使用真实契约和真实状态，不把 fixture 数据复制到运行时代码。
+- macOS Electron 验证必须检查原生红黄绿按钮占位：标题栏首个产品内容的左边界不小于 `78px`，窗口缩放、主题切换和长标题都不能侵入该区域。
+- UI 评审需要同时打开实现与 `demos/reader-home.html`，逐项比较标题栏、来源栏宽度、分隔线、表面层级和信息密度；只复用颜色但丢失这些结构，视为未完成参考对齐。
 - 提交前运行 `bun run check` 与 `git diff --check`；涉及桌面实现时再运行 package 与真实 `app.asar` E2E。
