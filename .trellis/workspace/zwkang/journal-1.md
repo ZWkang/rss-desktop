@@ -20,7 +20,9 @@
 
 ### Main Changes
 
-(Add details)
+- 将根 `design.md` 对齐为本地优先 RSS 阅读器的暖色编辑式视觉合同。
+- 新增 `demos/reader-home.html`、共享视觉 token 和阅读示例图片资源。
+- 补齐页头、页脚的设计 fixture 边界说明，并清理 HTML 中的内联颜色。
 
 ### Git Commits
 
@@ -28,6 +30,42 @@
 |------|---------|
 | `6762d64` | (see git log) |
 | `bcc8662` | (see git log) |
+
+### Testing
+
+- [OK] `bun run check`
+- [OK] `git diff --check`
+- [OK] `agent-browser` 在 1440×960 视口完成可访问性快照和视觉复核；所有本地资源返回 200，控制台与页面错误为空。
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
+
+
+## Session 2: 完成 P2 阅读工作台设计
+
+**Date**: 2026-07-15
+**Task**: 完成 P2 阅读工作台设计
+**Package**: desktop
+**Branch**: `main`
+
+### Summary
+
+补齐三栏阅读主页 fixture、共享视觉 token、页头页脚运行时边界标注，并通过浏览器与完整质量门禁验证。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `21f45b0` | (see git log) |
 
 ### Testing
 
