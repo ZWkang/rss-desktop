@@ -31,10 +31,24 @@ test.describe.serial('packaged local application', () => {
   test('starts its bundled sidecar and renders the real empty subscription state', async () => {
     await expect(page.locator('html')).toHaveAttribute('data-platform', 'darwin');
     await expect(page.getByRole('group', { name: '窗口控制' })).toBeHidden();
+    const titlebar = page.getByRole('banner', { name: '应用标题栏' });
+    await expect(titlebar).toContainText('订阅');
+    const sidebarBox = await page.getByTestId('app-sidebar').boundingBox();
+    const titlebarBox = await titlebar.boundingBox();
+    const sidebarBrandBox = await page.getByTestId('app-sidebar-brand').boundingBox();
+    const titlebarContentBox = await page.getByTestId('titlebar-content').boundingBox();
+    expect(sidebarBox).not.toBeNull();
+    expect(titlebarBox).not.toBeNull();
+    expect(sidebarBrandBox).not.toBeNull();
+    expect(titlebarContentBox).not.toBeNull();
+    expect(sidebarBox?.width).toBe(216);
+    expect(titlebarBox?.x).toBeGreaterThanOrEqual(216);
+    expect(sidebarBrandBox?.y).toBeGreaterThanOrEqual(46);
+    expect(titlebarContentBox?.x).toBeGreaterThanOrEqual(230);
     await expect(page.getByRole('heading', { level: 1, name: '订阅你的第一份 Feed' })).toBeVisible();
     await expect(page.getByTestId('app-version')).toHaveText(`v${packageJson.version}`);
     await expect(page.getByTestId('app-platform')).toHaveText('macOS');
-    await expect(page.getByRole('textbox', { name: 'Feed URL' })).toBeEnabled();
+    await expect(page.getByRole('textbox', { name: 'Feed URL' })).toHaveCount(0);
     expect(existsSync(path.join(userDataDirectory, 'agent-collab.sqlite'))).toBe(true);
     expect(pageErrors).toEqual([]);
   });
@@ -43,14 +57,22 @@ test.describe.serial('packaged local application', () => {
     browserName,
   }, testInfo) => {
     expect(browserName).toBe('chromium');
-    const input = page.getByRole('textbox', { name: 'Feed URL' });
+    await page.getByTestId('empty-add-feed').click();
+    const dialog = page.getByRole('dialog', { name: '添加订阅' });
+    await expect(dialog).toBeVisible();
+    const input = dialog.getByRole('textbox', { name: 'Feed URL' });
     await input.fill(LIVE_FEED_URL);
-    await page.getByRole('button', { name: '添加订阅', exact: true }).click();
+    await expect(input).toHaveValue(LIVE_FEED_URL);
+    await dialog.getByRole('button', { name: '确认添加' }).click();
     await expect(page.getByRole('button', { name: new RegExp(LIVE_FEED_TITLE) })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText(/新增 \d+ 篇条目/)).toBeVisible();
 
-    await input.fill(LIVE_FEED_URL);
-    await page.getByRole('button', { name: '添加订阅', exact: true }).click();
+    await page.getByTestId('sidebar-add-feed').click();
+    const duplicateDialog = page.getByRole('dialog', { name: '添加订阅' });
+    const duplicateInput = duplicateDialog.getByRole('textbox', { name: 'Feed URL' });
+    await duplicateInput.fill(LIVE_FEED_URL);
+    await expect(duplicateInput).toHaveValue(LIVE_FEED_URL);
+    await duplicateDialog.getByRole('button', { name: '确认添加' }).click();
     await expect(page.getByText('这个来源已经在订阅列表中')).toBeVisible();
 
     await page.getByRole('button', { name: '刷新来源' }).click();

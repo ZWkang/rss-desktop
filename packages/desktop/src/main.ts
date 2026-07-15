@@ -32,7 +32,7 @@ function createWindow(): BrowserWindow {
     height: 760,
     minWidth: 920,
     minHeight: 600,
-    backgroundColor: '#f3f6fb',
+    backgroundColor: '#faf9f5',
     frame: process.platform === 'darwin',
     show: false,
     webPreferences: {

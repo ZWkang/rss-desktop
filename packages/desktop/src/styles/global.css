@@ -59,6 +59,7 @@
 
 @theme inline {
   --font-sans: 'Geist', sans-serif;
+  --font-serif: 'Iowan Old Style', Charter, 'Songti SC', 'STSong', Georgia, serif;
   --font-mono: 'Geist Mono', monospace;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -127,10 +128,10 @@
   .platform-mac .window-controls {
     display: none;
   }
+}
 
-  .platform-mac .drag-region {
-    padding-left: 78px;
-  }
+.platform-mac .app-sidebar {
+  padding-top: 46px;
 }
 
 @media (prefers-reduced-motion: reduce) {
