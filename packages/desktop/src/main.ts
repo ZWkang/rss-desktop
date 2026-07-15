@@ -8,6 +8,8 @@ import { installExtension, REACT_DEVELOPER_TOOLS } from 'electron-devtools-insta
 import { IPC_CHANNELS, inDevelopment, PRODUCT_NAME } from './constants';
 import { ipcContext } from './ipc/context';
 import { rpcHandler } from './ipc/handler';
+import { createLocalServiceManager, type LocalServiceManager } from './local-service/manager';
+import { resolveLocalSidecarPaths } from './local-service/path';
 import { getBasePath } from './utils/path';
 
 const requireFromMain = createRequire(path.join(getBasePath(), 'main.js'));
@@ -19,6 +21,9 @@ if (isSquirrelStartup) {
 }
 
 app.setName(PRODUCT_NAME);
+
+let localServiceManager: LocalServiceManager | undefined;
+let shutdownStarted = false;
 
 function createWindow(): BrowserWindow {
   const basePath = getBasePath();
@@ -153,11 +158,40 @@ void app.whenReady().then(async () => {
     if (inDevelopment) {
       await installDevelopmentExtensions();
     }
+    localServiceManager = createLocalServiceManager({
+      ...resolveLocalSidecarPaths({
+        isPackaged: app.isPackaged,
+        resourcesPath: process.resourcesPath,
+        desktopPackagePath: app.getAppPath(),
+      }),
+      databasePath: path.join(app.getPath('userData'), 'agent-collab.sqlite'),
+      startupTimeoutMs: 10_000,
+    });
+    ipcContext.setLocalServiceManager(localServiceManager);
     createWindow();
+    void localServiceManager.start().catch((error: unknown) => {
+      console.error('本地服务启动失败：', error);
+    });
   } catch (error) {
     console.error('应用初始化失败：', error);
     app.exit(1);
   }
+});
+
+app.on('before-quit', (event) => {
+  if (localServiceManager === undefined || shutdownStarted) {
+    return;
+  }
+
+  event.preventDefault();
+  shutdownStarted = true;
+  void localServiceManager
+    .stop()
+    .then(() => app.quit())
+    .catch((error: unknown) => {
+      console.error('本地服务关闭失败：', error);
+      app.exit(1);
+    });
 });
 
 app.on('window-all-closed', () => {

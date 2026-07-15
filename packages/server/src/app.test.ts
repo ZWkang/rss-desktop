@@ -1,7 +1,10 @@
 import { apiErrorResponseSchema, healthResponseSchema, serviceIndexResponseSchema } from '@agent-collab/contracts';
-import { describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
 import { createApp } from './app';
+import { createDatabase, type AgentCollabDatabase } from './db/client';
+import { createFeedRepository } from './db/feed-repository';
+import { createFeedService, type FeedService } from './feed/service';
 import type { Logger } from './lib/logger';
 import type { ServerConfig } from './types';
 
@@ -23,28 +26,43 @@ const noopLogger: Logger = {
   child: () => noopLogger,
 };
 
+let database: AgentCollabDatabase;
+let feedService: FeedService;
+
+beforeAll(() => {
+  database = createDatabase({ path: ':memory:' });
+  database.initialize();
+  feedService = createFeedService({ repository: createFeedRepository(database.connection) });
+});
+
+afterAll(() => database.close());
+
+function createTestApp(config: ServerConfig = testConfig) {
+  return createApp({ config, logger: noopLogger, feedService });
+}
+
 describe('createApp', () => {
   test('lists only real endpoints in the service index', async () => {
-    const response = await createApp({ config: testConfig, logger: noopLogger }).request('/', {
+    const response = await createTestApp().request('/', {
       headers: { 'x-request-id': 'root-request' },
     });
     const parsed = serviceIndexResponseSchema.parse(await response.json());
 
     expect(response.status).toBe(200);
-    expect(parsed.data.endpoints).toEqual(['/api', '/api/health']);
+    expect(parsed.data.endpoints).toEqual(['/api', '/api/health', '/api/feeds']);
     expect(parsed.data.requestId).toBe('root-request');
   });
 
-  test('lists only health in the API index', async () => {
-    const response = await createApp({ config: testConfig, logger: noopLogger }).request('/api');
+  test('lists only real API endpoint groups', async () => {
+    const response = await createTestApp().request('/api');
     const parsed = serviceIndexResponseSchema.parse(await response.json());
 
     expect(response.status).toBe(200);
-    expect(parsed.data.endpoints).toEqual(['/api/health']);
+    expect(parsed.data.endpoints).toEqual(['/api/health', '/api/feeds']);
   });
 
   test('responds to health checks with real configuration and request context', async () => {
-    const response = await createApp({ config: testConfig, logger: noopLogger }).request('/api/health', {
+    const response = await createTestApp().request('/api/health', {
       headers: { 'x-request-id': 'health-request' },
     });
     const parsed = healthResponseSchema.parse(await response.json());
@@ -57,8 +75,22 @@ describe('createApp', () => {
     expect(parsed.data.uptimeMs).toBeGreaterThanOrEqual(0);
   });
 
+  test('requires the per-launch bearer token when local API authentication is configured', async () => {
+    const protectedApp = createTestApp({ ...testConfig, localApiToken: 'desktop-launch-token' });
+
+    const missingTokenResponse = await protectedApp.request('/api/health');
+    const missingTokenError = apiErrorResponseSchema.parse(await missingTokenResponse.json());
+    expect(missingTokenResponse.status).toBe(401);
+    expect(missingTokenError.error.code).toBe('UNAUTHORIZED');
+
+    const authenticatedResponse = await protectedApp.request('/api/health', {
+      headers: { authorization: 'Bearer desktop-launch-token' },
+    });
+    expect(authenticatedResponse.status).toBe(200);
+  });
+
   test('returns an explicit structured not found response', async () => {
-    const response = await createApp({ config: testConfig, logger: noopLogger }).request('/missing');
+    const response = await createTestApp().request('/missing');
     const parsed = apiErrorResponseSchema.parse(await response.json());
 
     expect(response.status).toBe(404);

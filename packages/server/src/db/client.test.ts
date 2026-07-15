@@ -11,7 +11,7 @@ type ForeignKeysRow = { foreign_keys: number };
 type CountRow = { count: number };
 
 describe('createDatabase', () => {
-  test('initializes only the migration harness and remains idempotent', () => {
+  test('applies the migration harness and feed schema exactly once', () => {
     const database = createDatabase({ path: ':memory:' });
 
     try {
@@ -25,8 +25,8 @@ describe('createDatabase', () => {
         .query<CountRow, []>('SELECT COUNT(*) AS count FROM schema_migrations')
         .get();
 
-      expect(tables.map((table) => table.name)).toEqual(['schema_migrations']);
-      expect(migrationCount?.count).toBe(1);
+      expect(tables.map((table) => table.name)).toEqual(['entries', 'feeds', 'schema_migrations']);
+      expect(migrationCount?.count).toBe(2);
     } finally {
       database.close();
     }

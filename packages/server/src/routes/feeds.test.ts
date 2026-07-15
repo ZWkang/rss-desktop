@@ -1,0 +1,135 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+
+import {
+  apiErrorResponseSchema,
+  createFeedResponseSchema,
+  feedAlreadyExistsErrorResponseSchema,
+  feedEntriesResponseSchema,
+  feedListResponseSchema,
+  feedResponseSchema,
+  refreshFeedResponseSchema,
+} from '@agent-collab/contracts';
+
+import { createApp } from '../app';
+import { createDatabase, type AgentCollabDatabase } from '../db/client';
+import { createFeedRepository } from '../db/feed-repository';
+import { createFeedService } from '../feed/service';
+import type { Logger } from '../lib/logger';
+import type { App, ServerConfig } from '../types';
+
+const noop = (): void => {};
+const noopLogger: Logger = {
+  debug: noop,
+  info: noop,
+  warn: noop,
+  error: noop,
+  child: () => noopLogger,
+};
+const config: ServerConfig = {
+  host: '127.0.0.1',
+  port: 0,
+  environment: 'test',
+  serviceName: '@agent-collab/server',
+  serviceVersion: '0.1.0',
+  databasePath: ':memory:',
+};
+
+let database: AgentCollabDatabase;
+let fixtureServer: Bun.Server<undefined>;
+let app: App;
+let feedUrl: string;
+
+beforeEach(() => {
+  database = createDatabase({ path: ':memory:' });
+  database.initialize();
+  fixtureServer = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch: (request) => {
+      const url = new URL(request.url);
+      if (url.pathname === '/invalid') {
+        return new Response('<html>not a feed</html>');
+      }
+      return new Response(`
+        <rss version="2.0"><channel><title>Route Feed</title><description>Route fixture</description>
+          <item><guid>route-entry</guid><title>Route Entry</title><description>Body</description></item>
+        </channel></rss>
+      `);
+    },
+  });
+  feedUrl = `http://${fixtureServer.hostname}:${fixtureServer.port}/feed`;
+  app = createApp({
+    config,
+    logger: noopLogger,
+    feedService: createFeedService({
+      repository: createFeedRepository(database.connection),
+      addressPolicy: { assertAllowed: async () => {} },
+    }),
+  });
+});
+
+afterEach(async () => {
+  await fixtureServer.stop(true);
+  database.close();
+});
+
+describe('/api/feeds', () => {
+  test('creates, detects duplicates, lists, reads, paginates, and refreshes a subscription', async () => {
+    const createResponse = await app.request('/api/feeds', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-request-id': 'create-feed-request' },
+      body: JSON.stringify({ url: feedUrl }),
+    });
+    const created = createFeedResponseSchema.parse(await createResponse.json());
+    expect(createResponse.status).toBe(201);
+    expect(created.data.feed.entryCount).toBe(1);
+
+    const duplicateResponse = await app.request('/api/feeds', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ url: feedUrl }),
+    });
+    const duplicate = feedAlreadyExistsErrorResponseSchema.parse(await duplicateResponse.json());
+    expect(duplicateResponse.status).toBe(409);
+    expect(duplicate.error.existingFeedId).toBe(created.data.feed.id);
+
+    const list = feedListResponseSchema.parse(await (await app.request('/api/feeds')).json());
+    expect(list.data.feeds).toHaveLength(1);
+    const detail = feedResponseSchema.parse(await (await app.request(`/api/feeds/${created.data.feed.id}`)).json());
+    expect(detail.data.feed.id).toBe(created.data.feed.id);
+    const entries = feedEntriesResponseSchema.parse(
+      await (await app.request(`/api/feeds/${created.data.feed.id}/entries?limit=1`)).json(),
+    );
+    expect(entries.data.entries).toHaveLength(1);
+
+    const refresh = refreshFeedResponseSchema.parse(
+      await (await app.request(`/api/feeds/${created.data.feed.id}/refresh`, { method: 'POST' })).json(),
+    );
+    expect(refresh.data.status).toBe('unchanged');
+  });
+
+  test('maps invalid requests, missing feeds, and parser failures to stable errors with request ids', async () => {
+    const invalidRequest = await app.request('/api/feeds', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-request-id': 'invalid-request' },
+      body: JSON.stringify({ url: 'file:///tmp/feed.xml' }),
+    });
+    expect(invalidRequest.status).toBe(400);
+    expect(apiErrorResponseSchema.parse(await invalidRequest.json()).error).toMatchObject({
+      code: 'INVALID_REQUEST',
+      requestId: 'invalid-request',
+    });
+
+    const missing = await app.request('/api/feeds/missing');
+    expect(missing.status).toBe(404);
+    expect(apiErrorResponseSchema.parse(await missing.json()).error.code).toBe('FEED_NOT_FOUND');
+
+    const invalidFeed = await app.request('/api/feeds', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ url: `http://${fixtureServer.hostname}:${fixtureServer.port}/invalid` }),
+    });
+    expect(invalidFeed.status).toBe(422);
+    expect(apiErrorResponseSchema.parse(await invalidFeed.json()).error.code).toBe('FEED_FORMAT_UNSUPPORTED');
+  });
+});

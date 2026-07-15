@@ -66,8 +66,8 @@ export function findResidueInText(relativePath: string, content: string): Residu
   return findings;
 }
 
-function listRepositoryFiles(rootDirectory: string): string[] {
-  const result = spawnSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], {
+function runGitLsFiles(rootDirectory: string, arguments_: string[]): string[] {
+  const result = spawnSync('git', ['ls-files', ...arguments_], {
     cwd: rootDirectory,
     encoding: 'utf8',
   });
@@ -78,6 +78,13 @@ function listRepositoryFiles(rootDirectory: string): string[] {
   }
 
   return result.stdout.split('\0').filter((file) => file.length > 0);
+}
+
+function listRepositoryFiles(rootDirectory: string): string[] {
+  const files = runGitLsFiles(rootDirectory, ['--cached', '--others', '--exclude-standard', '-z']);
+  const deletedFiles = new Set(runGitLsFiles(rootDirectory, ['--deleted', '-z']));
+
+  return files.filter((file) => !deletedFiles.has(file));
 }
 
 function shouldScan(relativePath: string): boolean {

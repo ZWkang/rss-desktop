@@ -1,7 +1,7 @@
 {
   "name": "@agent-collab/contracts",
   "version": "0.1.0",
-  "description": "RSS 阅读器的跨边界契约包，当前只包含通用运行时契约。",
+  "description": "RSS 阅读器的 Feed、Entry、本地服务与错误跨边界运行时契约。",
   "private": true,
   "type": "module",
   "main": "./src/index.ts",
@@ -11,6 +11,7 @@
   "sideEffects": false,
   "scripts": {
     "test": "bun test",
+    "test:run": "bun test",
     "typecheck": "tsgo --noEmit -p tsconfig.json"
   },
   "dependencies": {

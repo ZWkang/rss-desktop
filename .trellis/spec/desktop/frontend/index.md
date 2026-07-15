@@ -12,7 +12,7 @@
 
 ## 参考模式
 
-`packages/desktop/src/routes/index.tsx` 的 loader 获取真实元数据，`RepositoryStatus` 只负责展示；`src/preload.ts` 对 source、origin、channel 和端口数量逐项校验。
+`packages/desktop/src/routes/index.tsx` 的 loader 获取真实元数据、本地服务状态和 Feed 列表，`FeedWorkspace` 只消费已解析数据；`src/preload.ts` 对 source、origin、channel 和端口数量逐项校验。
 
 ## 质量检查
 

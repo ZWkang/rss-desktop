@@ -4,14 +4,17 @@ import { Hono } from 'hono';
 import { createErrorResponse } from './http/responses';
 import { createLogger } from './lib/logger';
 import { createErrorHandler } from './middleware/error-handler';
+import { createLocalApiAuth } from './middleware/local-api-auth';
 import { requestContext } from './middleware/request-context';
 import { createRequestLogger } from './middleware/request-logger';
 import { createApiRoutes } from './routes';
 import type { Logger } from './lib/logger';
+import type { FeedService } from './feed/service';
 import type { App, AppBindings, ServerConfig } from './types';
 
 export type CreateAppOptions = {
   config: ServerConfig;
+  feedService: FeedService;
   logger?: Logger;
 };
 
@@ -21,6 +24,7 @@ export function createApp(options: CreateAppOptions): App {
 
   app.use('*', requestContext);
   app.use('*', createRequestLogger(logger.child('http')));
+  app.use('*', createLocalApiAuth(options.config.localApiToken));
   app.onError(createErrorHandler(logger.child('error')));
 
   app.get('/', (context) => {
@@ -29,13 +33,13 @@ export function createApp(options: CreateAppOptions): App {
       data: {
         serviceName: options.config.serviceName,
         serviceVersion: options.config.serviceVersion,
-        endpoints: ['/api', '/api/health'],
+        endpoints: ['/api', '/api/health', '/api/feeds'],
         requestId: context.get('requestId'),
       },
     };
     return context.json(response);
   });
-  app.route('/api', createApiRoutes(options.config));
+  app.route('/api', createApiRoutes(options.config, options.feedService));
   app.notFound((context) =>
     context.json(
       createErrorResponse({

@@ -6,7 +6,7 @@
   "workspaces": [
     "packages/*"
   ],
-  "description": "本地优先的 RSS 阅读与信息整理工作台，当前仅为工程骨架。",
+  "description": "本地优先的 RSS/Atom/JSON Feed 阅读与信息整理工作台。",
   "engines": {
     "node": ">=22.13.0",
     "bun": ">=1.2.19"
@@ -19,7 +19,7 @@
   "scripts": {
     "check": "bun run lint && bun run typecheck && bun run test && bun run format:check && bun run check:residue",
     "check:residue": "bun scripts/check-residue.ts",
-    "test": "bun run --filter '*' test && bun test ./tests",
+    "test": "bun run --cwd packages/server build:sidecar && bun run --filter '*' test:run && bun test ./tests",
     "lint": "oxlint . --deny-warnings",
     "typecheck": "bun run --filter '*' typecheck",
     "format": "prettier --write --ignore-unknown .",

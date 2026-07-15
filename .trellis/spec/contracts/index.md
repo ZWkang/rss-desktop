@@ -9,7 +9,7 @@
 - schema 使用可组合的 Zod 定义，并导出稳定名称，例如 `healthResponseSchema`、`appMetadataSchema`。
 - TypeScript 类型直接由 schema 推导，例如 `type AppMetadata = z.infer<typeof appMetadataSchema>`。
 - 枚举值、非空字符串、整数范围等约束在 schema 中表达，不留给消费者自行猜测。
-- 契约只描述已经接通的数据。Feed、文章、阅读状态和搜索模型只有在真实跨越 HTTP 或 IPC 边界时才加入。
+- 契约只描述已经接通的数据。当前 Feed、Entry、刷新/分页结果、稳定 Feed 错误和本地服务生命周期已跨越 HTTP/IPC；阅读状态、搜索和 AI 模型只有在真实跨边界时才加入。
 
 ## 测试
 

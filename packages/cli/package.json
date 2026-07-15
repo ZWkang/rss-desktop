@@ -29,6 +29,7 @@
     "build:types": "tsgo --emitDeclarationOnly -p tsconfig.build.json",
     "start": "bun src/cli.ts",
     "test": "bun test",
+    "test:run": "bun test",
     "typecheck": "tsgo --noEmit -p tsconfig.json"
   },
   "license": "GPL-3.0-or-later"

@@ -1,40 +1,178 @@
+import { spawn, type ChildProcess } from 'node:child_process';
+import { constants, existsSync, mkdtempSync, rmSync, accessSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { type ElectronApplication, _electron as electron, expect, type Page, test } from '@playwright/test';
+import { chromium, expect, type Browser, type Page, test } from '@playwright/test';
 import { findLatestBuild, parseElectronApp } from 'electron-playwright-helpers';
 
 import packageJson from '../../../package.json';
 
-let electronApp: ElectronApplication;
-let page: Page;
+const LIVE_FEED_URL = 'https://www.ruanyifeng.com/blog/atom.xml';
+const LIVE_FEED_TITLE = '阮一峰的网络日志';
+const userDataDirectory = mkdtempSync(path.join(tmpdir(), 'agent-collab-packaged-e2e-'));
 const pageErrors: string[] = [];
 
-test.beforeAll(async () => {
-  const latestBuild = findLatestBuild();
-  const appInfo = parseElectronApp(latestBuild);
+let packagedApp: ChildProcess;
+let browser: Browser;
+let page: Page;
+
+test.describe.serial('packaged local application', () => {
+  test.beforeAll(async () => {
+    ({ browser, packagedApp, page } = await launchPackagedApp(userDataDirectory));
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+  });
+
+  test.afterAll(async () => {
+    await closePackagedApp(browser, packagedApp);
+    rmSync(userDataDirectory, { recursive: true, force: true });
+  });
+
+  test('starts its bundled sidecar and renders the real empty subscription state', async () => {
+    await expect(page.locator('html')).toHaveAttribute('data-platform', 'darwin');
+    await expect(page.getByRole('group', { name: '窗口控制' })).toBeHidden();
+    await expect(page.getByRole('heading', { level: 1, name: '订阅你的第一份 Feed' })).toBeVisible();
+    await expect(page.getByTestId('app-version')).toHaveText(`v${packageJson.version}`);
+    await expect(page.getByTestId('app-platform')).toHaveText('macOS');
+    await expect(page.getByRole('textbox', { name: 'Feed URL' })).toBeEnabled();
+    expect(existsSync(path.join(userDataDirectory, 'agent-collab.sqlite'))).toBe(true);
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('subscribes, deduplicates, refreshes, and restores a live feed after a full restart', async ({
+    browserName,
+  }, testInfo) => {
+    expect(browserName).toBe('chromium');
+    const input = page.getByRole('textbox', { name: 'Feed URL' });
+    await input.fill(LIVE_FEED_URL);
+    await page.getByRole('button', { name: '添加订阅', exact: true }).click();
+    await expect(page.getByRole('button', { name: new RegExp(LIVE_FEED_TITLE) })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(/新增 \d+ 篇条目/)).toBeVisible();
+
+    await input.fill(LIVE_FEED_URL);
+    await page.getByRole('button', { name: '添加订阅', exact: true }).click();
+    await expect(page.getByText('这个来源已经在订阅列表中')).toBeVisible();
+
+    await page.getByRole('button', { name: '刷新来源' }).click();
+    await expect(page.getByText(/本次检查没有发现新条目|新增 \d+ 篇条目/)).toBeVisible({ timeout: 30_000 });
+    await page.screenshot({ path: testInfo.outputPath('p1-feed-subscription.png'), fullPage: true });
+
+    await closePackagedApp(browser, packagedApp);
+    ({ browser, packagedApp, page } = await launchPackagedApp(userDataDirectory));
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+
+    await expect(page.getByRole('button', { name: new RegExp(LIVE_FEED_TITLE) })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('heading', { level: 1, name: LIVE_FEED_TITLE })).toBeVisible();
+    expect(pageErrors).toEqual([]);
+  });
+});
+
+async function launchPackagedApp(userDataPath: string): Promise<{
+  browser: Browser;
+  packagedApp: ChildProcess;
+  page: Page;
+}> {
+  const appInfo = parseElectronApp(findLatestBuild());
   if (!appInfo.asar) {
     throw new Error('Electron 端到端测试要求使用已打包的 app.asar 产物。');
   }
+  accessSync(path.join(appInfo.resourcesDir, 'agent-collab-bun'), constants.X_OK);
+  accessSync(path.join(appInfo.resourcesDir, 'agent-collab-server.js'), constants.R_OK);
 
-  electronApp = await electron.launch({
-    args: [path.join(appInfo.resourcesDir, 'app.asar')],
+  const packagedApp = spawn(appInfo.executable, [`--user-data-dir=${userDataPath}`, '--remote-debugging-port=0'], {
+    env: { ...process.env, PATH: '/usr/bin:/bin' },
+    stdio: ['ignore', 'pipe', 'pipe'],
   });
-  page = await electronApp.firstWindow();
-  page.on('pageerror', (error) => pageErrors.push(error.message));
-});
+  const cdpUrl = await waitForDevToolsUrl(packagedApp);
+  const browser = await chromium.connectOverCDP(cdpUrl);
+  const context = browser.contexts()[0];
+  if (context === undefined) {
+    throw new Error('Packaged Electron application did not expose a browser context');
+  }
 
-test.afterAll(async () => {
-  await electronApp.close();
-});
+  let page = context.pages()[0];
+  const deadline = Date.now() + 15_000;
+  while (page === undefined && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    page = context.pages()[0];
+  }
+  if (page === undefined) {
+    throw new Error('Packaged Electron application did not create a renderer page');
+  }
+  await page.waitForLoadState('domcontentloaded');
+  return { browser, packagedApp, page };
+}
 
-test('loads real application metadata through Electron IPC', async () => {
-  const testInfo = test.info();
+function waitForDevToolsUrl(child: ChildProcess): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let stderr = '';
+    const timeout = setTimeout(() => {
+      cleanup();
+      reject(new Error(`Timed out waiting for packaged Electron CDP endpoint: ${stderr}`));
+    }, 15_000);
+    const onData = (chunk: Buffer): void => {
+      stderr += chunk.toString('utf8');
+      const match = stderr.match(/DevTools listening on (ws:\/\/[^\s]+)/);
+      if (match?.[1] !== undefined) {
+        cleanup();
+        resolve(match[1]);
+      }
+    };
+    const onExit = (code: number | null, signal: NodeJS.Signals | null): void => {
+      cleanup();
+      reject(
+        new Error(
+          `Packaged Electron exited before CDP was ready (code=${String(code)}, signal=${String(signal)}): ${stderr}`,
+        ),
+      );
+    };
+    const cleanup = (): void => {
+      clearTimeout(timeout);
+      child.stderr?.off('data', onData);
+      child.off('exit', onExit);
+    };
+    child.stderr?.on('data', onData);
+    child.once('exit', onExit);
+  });
+}
 
-  await expect(page.getByRole('heading', { level: 1, name: 'Agent Collab' })).toBeVisible();
-  await expect(page.getByTestId('app-version')).toHaveText(packageJson.version);
-  await expect(page.getByTestId('app-platform')).not.toHaveText('');
-  await expect(page.getByText('RSS 阅读主链尚未接入')).toBeVisible();
-  await expect(page.getByTestId('foundation-boundary')).toContainText('P0 FOUNDATION · RSS FLOW NOT CONNECTED');
-  await page.screenshot({ path: testInfo.outputPath('rss-foundation.png'), fullPage: true });
-  expect(pageErrors).toEqual([]);
-});
+async function closePackagedApp(activeBrowser: Browser, child: ChildProcess): Promise<void> {
+  let browserCloseError: unknown;
+  try {
+    await activeBrowser.close();
+  } catch (error) {
+    browserCloseError = error;
+  }
+
+  if (child.exitCode === null && child.signalCode === null) {
+    child.kill('SIGTERM');
+    if (!(await waitForProcessExit(child, 5_000))) {
+      child.kill('SIGKILL');
+      if (!(await waitForProcessExit(child, 5_000))) {
+        throw new Error('Packaged Electron application did not exit after SIGKILL');
+      }
+    }
+  }
+
+  if (browserCloseError !== undefined) {
+    throw new Error('Failed to close the packaged Electron CDP session', { cause: browserCloseError });
+  }
+}
+
+function waitForProcessExit(child: ChildProcess, timeoutMs: number): Promise<boolean> {
+  if (child.exitCode !== null || child.signalCode !== null) {
+    return Promise.resolve(true);
+  }
+
+  return new Promise((resolve) => {
+    const timeout = setTimeout(() => {
+      child.off('exit', onExit);
+      resolve(false);
+    }, timeoutMs);
+    const onExit = (): void => {
+      clearTimeout(timeout);
+      resolve(true);
+    };
+    child.once('exit', onExit);
+  });
+}

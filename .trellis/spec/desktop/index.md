@@ -6,6 +6,7 @@
 - `src/preload.ts` 是渲染进程与主进程之间的最小桥梁。
 - `src/ipc/` 用 oRPC MessagePort 组织类型化调用；渲染组件不能直接导入 Electron。
 - `src/actions/` 把 UI 意图转换成 IPC 调用，组件只组合动作和展示。
+- `src/local-service/` 只属于主进程，拥有随包 sidecar 路径、每次启动的访问凭据、就绪/失败/中断状态和关闭生命周期。
 
 窗口必须保持 `contextIsolation: true`、`nodeIntegration: false`、`sandbox: true`。外部链接由主进程 `shell.openExternal` 打开，禁止在应用窗口内直接导航。
 
@@ -16,6 +17,7 @@
 - 打包后的 `file:` 页面发送消息时，`MessageEvent.origin` 是不透明的 `null`；使用 `src/utils/renderer-origin.ts` 明确映射，不允许改成通配 origin。
 - 主进程缺少窗口上下文或端口数量异常时直接抛错，让问题暴露。
 - IPC 返回的跨边界数据在 action 层再用 `@agent-collab/contracts` 解析，例如 `getAppMetadata`。
+- Feed handler 只通过 `ipcContext.localService` 请求 loopback HTTP；端口、token、数据库路径和 server 私有实现不能进入 Renderer。
 
 参考：`src/preload.ts`、`src/ipc/manager.ts`、`src/ipc/context.ts`、`src/actions/app.ts`。
 
@@ -25,13 +27,14 @@
 - 基础布局使用组合式 `children`，不要用不断增长的布尔属性控制布局变体。
 - shadcn 组件放在 `src/components/ui/`；项目组件放在 `src/components/`。
 - `src/routeTree.gen.ts` 是生成文件，不得手工编辑。
-- 根 `design.md` 是当前视觉合同。页面只能呈现真实能力状态；未接入的 RSS 能力用边界说明表达，不创建无法工作的按钮。
+- 根 `design.md` 是当前视觉合同；`demos/reader-home.html` 是必须实际使用但不能照搬的 UI 参考。当前 P1 页面只呈现添加订阅、来源选择、手动刷新、SQLite 统计和抓取诊断；文章列表、阅读状态、搜索和 AI 不创建占位入口。
 
 ## 测试和打包
 
 - 组件与纯函数测试放在 `src/tests/unit/`。
-- IPC、窗口加载和真实应用元数据由 `src/tests/e2e/app.test.ts` 覆盖。
+- IPC、窗口加载、本地 sidecar、真实 Feed 和重启持久化由 `src/tests/e2e/app.test.ts` 覆盖。
 - E2E 前必须先执行 `electron-forge package`，并从产物的 `app.asar` 启动；不能直接以 Electron 自身版本冒充应用版本。
+- 打包 E2E 使用收窄到 `/usr/bin:/bin` 的 `PATH`，并验证 resources 中 `agent-collab-bun` 可执行、`agent-collab-server.js` 可读；测试退出后不能留下 Electron 或 sidecar 孤儿进程。
 
 标准验证顺序：
 

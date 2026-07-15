@@ -18,7 +18,7 @@ export default function BaseLayout({ children }: { children: ReactNode }): React
         </div>
         <div className="no-drag ml-auto flex items-center">
           <ToggleTheme />
-          <WindowControls />
+          {window.agentCollab.platform === 'darwin' ? null : <WindowControls />}
         </div>
       </header>
       {children}

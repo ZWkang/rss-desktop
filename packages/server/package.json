@@ -1,7 +1,7 @@
 {
   "name": "@agent-collab/server",
   "version": "0.1.0",
-  "description": "RSS 阅读器的本地服务基础层，当前为通用 HTTP 与 SQLite 骨架。",
+  "description": "RSS 阅读器的本地 Feed 获取、解析与 SQLite 持久化服务。",
   "private": true,
   "type": "module",
   "main": "./src/index.ts",
@@ -12,13 +12,16 @@
   },
   "sideEffects": true,
   "scripts": {
+    "build:sidecar": "bun scripts/build-sidecar.ts",
     "dev": "bun --watch src/index.ts",
     "start": "bun src/index.ts",
     "typecheck": "tsgo --noEmit -p tsconfig.json",
-    "test": "bun test"
+    "test": "bun run build:sidecar && bun test",
+    "test:run": "bun test"
   },
   "dependencies": {
     "@agent-collab/contracts": "workspace:*",
+    "feedsmith": "2.9.6",
     "hono": "^4.12.27"
   },
   "devDependencies": {

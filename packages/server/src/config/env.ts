@@ -15,16 +15,17 @@ function emptyStringToUndefined(value: unknown): unknown {
 
 const optionalTextSchema = z.preprocess(emptyStringToUndefined, z.string().min(1).optional());
 const rawServerConfigSchema = z.object({
-  SERVER_HOST: z.preprocess(emptyStringToUndefined, z.string().min(1).default(DEFAULT_SERVER_HOST)),
+  SERVER_HOST: z.preprocess(emptyStringToUndefined, z.literal(DEFAULT_SERVER_HOST).default(DEFAULT_SERVER_HOST)),
   SERVER_PORT: z.preprocess(
     emptyStringToUndefined,
-    z.coerce.number().int().min(1).max(65_535).default(DEFAULT_SERVER_PORT),
+    z.coerce.number().int().min(0).max(65_535).default(DEFAULT_SERVER_PORT),
   ),
   NODE_ENV: z.preprocess(emptyStringToUndefined, serverEnvironmentSchema.default('development')),
   SERVICE_NAME: z.preprocess(emptyStringToUndefined, z.string().min(1).default(DEFAULT_SERVICE_NAME)),
   SERVICE_VERSION: optionalTextSchema,
   npm_package_version: optionalTextSchema,
   DATABASE_PATH: optionalTextSchema,
+  LOCAL_API_TOKEN: optionalTextSchema,
 });
 
 type RawServerConfig = z.infer<typeof rawServerConfigSchema>;
@@ -50,6 +51,7 @@ function toServerConfig(rawConfig: RawServerConfig): ServerConfig {
     serviceName: rawConfig.SERVICE_NAME,
     serviceVersion: rawConfig.SERVICE_VERSION ?? rawConfig.npm_package_version ?? DEFAULT_SERVICE_VERSION,
     databasePath: resolveDatabasePath(rawConfig.NODE_ENV, rawConfig.DATABASE_PATH),
+    localApiToken: resolveLocalApiToken(rawConfig.NODE_ENV, rawConfig.LOCAL_API_TOKEN),
   };
 }
 
@@ -63,4 +65,16 @@ function resolveDatabasePath(environment: ServerEnvironment, databasePath: strin
   }
 
   throw new Error(`DATABASE_PATH is required when NODE_ENV is ${environment}`);
+}
+
+function resolveLocalApiToken(environment: ServerEnvironment, localApiToken: string | undefined): string | undefined {
+  if (localApiToken !== undefined) {
+    return localApiToken;
+  }
+
+  if (environment === 'development') {
+    return undefined;
+  }
+
+  throw new Error(`LOCAL_API_TOKEN is required when NODE_ENV is ${environment}`);
 }

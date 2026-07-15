@@ -4,12 +4,13 @@ import type { Hono } from 'hono';
 export type { ServerEnvironment };
 
 export type ServerConfig = {
-  host: string;
+  host: '127.0.0.1';
   port: number;
   environment: ServerEnvironment;
   serviceName: string;
   serviceVersion: string;
   databasePath: string;
+  localApiToken?: string;
 };
 
 export type AppBindings = {

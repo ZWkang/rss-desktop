@@ -20,9 +20,37 @@ describe('loadServerConfig', () => {
   });
 
   test('accepts an explicit test database path', () => {
-    const config = loadServerConfig({ NODE_ENV: 'test', DATABASE_PATH: ':memory:' });
+    const config = loadServerConfig({
+      NODE_ENV: 'test',
+      DATABASE_PATH: ':memory:',
+      LOCAL_API_TOKEN: 'test-token',
+    });
 
     expect(config.databasePath).toBe(':memory:');
+  });
+
+  test('accepts port zero so the desktop sidecar can use an operating-system assigned port', () => {
+    const config = loadServerConfig({
+      NODE_ENV: 'development',
+      DATABASE_PATH: '/tmp/agent-collab-sidecar.sqlite',
+      SERVER_PORT: '0',
+    });
+
+    expect(config.port).toBe(0);
+  });
+
+  test('requires and exposes a local API token for a production sidecar', () => {
+    expect(() =>
+      loadServerConfig({ NODE_ENV: 'production', DATABASE_PATH: '/tmp/agent-collab-sidecar.sqlite' }),
+    ).toThrow('LOCAL_API_TOKEN is required when NODE_ENV is production');
+
+    const config = loadServerConfig({
+      NODE_ENV: 'production',
+      DATABASE_PATH: '/tmp/agent-collab-sidecar.sqlite',
+      LOCAL_API_TOKEN: 'desktop-launch-token',
+    });
+
+    expect(config.localApiToken).toBe('desktop-launch-token');
   });
 
   test('surfaces invalid server configuration', () => {

@@ -51,7 +51,7 @@ describe('repository structure', () => {
     expect(rootManifest.scripts).toMatchObject({
       lint: 'oxlint . --deny-warnings',
       typecheck: "bun run --filter '*' typecheck",
-      test: "bun run --filter '*' test && bun test ./tests",
+      test: "bun run --cwd packages/server build:sidecar && bun run --filter '*' test:run && bun test ./tests",
       'format:check': 'prettier --check --ignore-unknown .',
       'check:residue': 'bun scripts/check-residue.ts',
       check: 'bun run lint && bun run typecheck && bun run test && bun run format:check && bun run check:residue',

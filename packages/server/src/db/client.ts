@@ -3,7 +3,7 @@ import { dirname } from 'node:path';
 
 import { Database } from 'bun:sqlite';
 
-import { INITIAL_SCHEMA_MIGRATION_ID, INITIAL_SCHEMA_SQL, SCHEMA_MIGRATIONS_TABLE_SQL } from './schema';
+import { SCHEMA_MIGRATIONS, SCHEMA_MIGRATIONS_TABLE_SQL, type SchemaMigration } from './schema';
 
 export type CreateDatabaseOptions = {
   path: string;
@@ -42,24 +42,24 @@ export function initializeDatabase(connection: Database): void {
   connection.run('PRAGMA foreign_keys = ON');
   connection.run(SCHEMA_MIGRATIONS_TABLE_SQL);
 
-  const appliedMigration = connection
-    .query<MigrationRow, string>('SELECT id FROM schema_migrations WHERE id = ?')
-    .get(INITIAL_SCHEMA_MIGRATION_ID);
-  if (appliedMigration !== null) {
-    return;
-  }
-
-  const applyMigration = connection.transaction((migrationId: string, appliedAtMs: number): void => {
-    for (const statement of INITIAL_SCHEMA_SQL) {
+  const applyMigration = connection.transaction((migration: SchemaMigration, appliedAtMs: number): void => {
+    for (const statement of migration.statements) {
       connection.run(statement);
     }
 
     connection
       .query<unknown, [string, number]>('INSERT INTO schema_migrations (id, applied_at_ms) VALUES (?, ?)')
-      .run(migrationId, appliedAtMs);
+      .run(migration.id, appliedAtMs);
   });
 
-  applyMigration(INITIAL_SCHEMA_MIGRATION_ID, Date.now());
+  for (const migration of SCHEMA_MIGRATIONS) {
+    const appliedMigration = connection
+      .query<MigrationRow, string>('SELECT id FROM schema_migrations WHERE id = ?')
+      .get(migration.id);
+    if (appliedMigration === null) {
+      applyMigration(migration, Date.now());
+    }
+  }
 }
 
 function ensureParentDirectory(databasePath: string): void {
