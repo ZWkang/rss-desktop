@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 3
-- **Last Active**: 2026-07-15
+- **Total Sessions**: 4
+- **Last Active**: 2026-07-16
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~114 | Active |
+| `journal-1.md` | ~154 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 4 | 2026-07-16 | 完成订阅首页重设计 | `7d1f0f4` | `main` |
 | 3 | 2026-07-15 | 完成 P1 Feed 订阅本地应用闭环 | `953e792` | `main` |
 | 2 | 2026-07-15 | 完成 P2 阅读工作台设计 | `21f45b0` | `main` |
 | 1 | 2026-07-14 | 完成 RSS 阅读器蓝图与旧叙事清理 | `6762d64`, `bcc8662` | `main` |

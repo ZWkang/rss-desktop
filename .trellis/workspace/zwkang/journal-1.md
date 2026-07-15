@@ -118,3 +118,37 @@
 ### Next Steps
 
 - None - task complete
+
+
+## Session 4: 完成订阅首页重设计
+
+**Date**: 2026-07-16
+**Task**: 完成订阅首页重设计
+**Package**: desktop
+**Branch**: `main`
+
+### Summary
+
+参考 reader-home.html 重构本地 RSS 首页，新增真实来源筛选与添加订阅 Dialog，保留 macOS 原生窗口安全区；阮一峰 Atom 打包 E2E、全仓质量门与 design.md 哈希复核均通过。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `7d1f0f4` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
