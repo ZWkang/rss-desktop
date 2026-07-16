@@ -1,11 +1,12 @@
-import type { AppMetadata, Feed, LocalServiceStatus } from '@agent-collab/contracts';
+import type { AppMetadata, Entry, Feed, LocalServiceStatus } from '@agent-collab/contracts';
 import {
-  ChevronRightIcon,
+  BookOpenIcon,
   CircleCheckIcon,
-  Clock3Icon,
   DatabaseIcon,
+  ExternalLinkIcon,
   FileTextIcon,
-  ListIcon,
+  InboxIcon,
+  Layers3Icon,
   PlusIcon,
   RefreshCwIcon,
   RssIcon,
@@ -13,9 +14,27 @@ import {
   TriangleAlertIcon,
   type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useRef, useState, type FormEvent, type ReactElement } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type MouseEvent,
+  type ReactElement,
+  type SyntheticEvent,
+} from 'react';
 
-import { createFeed, FeedActionError, getLocalServiceStatus, listFeeds, refreshFeed } from '@/actions/feed';
+import {
+  createFeed,
+  FeedActionError,
+  getLocalServiceStatus,
+  listAllEntries,
+  listEntries,
+  listFeeds,
+  refreshFeed,
+} from '@/actions/feed';
+import { openExternalLink } from '@/actions/shell';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -29,7 +48,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia } from '@/components/ui/empty';
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
@@ -37,6 +55,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
 import ToggleTheme from '@/components/toggle-theme';
 import WindowControls from '@/components/window-controls';
+import { sanitizeEntryContent } from '@/lib/entry-content';
 import { cn } from '@/utils/tailwind';
 
 type FeedWorkspaceProps = {
@@ -45,7 +64,11 @@ type FeedWorkspaceProps = {
   initialFeeds: Feed[];
 };
 
-type FeedScope = 'all' | 'needs-attention';
+type WorkspaceSelection =
+  | { kind: 'all-entries' }
+  | { kind: 'feed'; feedId: string }
+  | { kind: 'all-sources'; feedId: string | null }
+  | { kind: 'needs-attention'; feedId: string | null };
 
 type Notice = {
   kind: 'success' | 'info' | 'error';
@@ -53,6 +76,8 @@ type Notice = {
   description: string;
   requestId?: string;
 };
+
+const ENTRY_PAGE_LIMIT = 50;
 
 const platformLabels: Record<AppMetadata['platform'], string> = {
   aix: 'AIX',
@@ -73,11 +98,22 @@ const dateTimeFormatter = new Intl.DateTimeFormat('zh-CN', {
   timeStyle: 'short',
 });
 
+const compactDateFormatter = new Intl.DateTimeFormat('zh-CN', {
+  month: 'short',
+  day: 'numeric',
+});
+
 export default function FeedWorkspace({ metadata, initialFeeds, initialStatus }: FeedWorkspaceProps): ReactElement {
   const [serviceStatus, setServiceStatus] = useState(initialStatus);
   const [feeds, setFeeds] = useState(initialFeeds);
-  const [scope, setScope] = useState<FeedScope>('all');
-  const [selectedFeedId, setSelectedFeedId] = useState<string | null>(initialFeeds[0]?.id ?? null);
+  const [selection, setSelection] = useState<WorkspaceSelection>({ kind: 'all-entries' });
+  const [entries, setEntries] = useState<Entry[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [selectedEntryId, setSelectedEntryId] = useState<string | null>(null);
+  const [entriesVersion, setEntriesVersion] = useState(0);
+  const [isLoadingEntries, setIsLoadingEntries] = useState(initialStatus.status === 'ready');
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [entriesError, setEntriesError] = useState<Notice | null>(null);
   const [addDialogOpen, setAddDialogOpen] = useState(false);
   const [url, setUrl] = useState('');
   const [fieldError, setFieldError] = useState<string | null>(null);
@@ -87,9 +123,22 @@ export default function FeedWorkspace({ metadata, initialFeeds, initialStatus }:
   const [refreshingFeedId, setRefreshingFeedId] = useState<string | null>(null);
   const [monitorError, setMonitorError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const visibleFeeds = feedsForScope(feeds, scope);
-  const selectedFeed = visibleFeeds.find((feed) => feed.id === selectedFeedId) ?? visibleFeeds[0] ?? null;
-  const attentionCount = feedsForScope(feeds, 'needs-attention').length;
+
+  const feedsById = useMemo(() => new Map(feeds.map((feed) => [feed.id, feed])), [feeds]);
+  const entriesById = useMemo(() => new Map(entries.map((entry) => [entry.id, entry])), [entries]);
+  const selectedEntry = selectedEntryId === null ? null : (entriesById.get(selectedEntryId) ?? null);
+  const attentionFeeds = useMemo(() => feeds.filter((feed) => feed.lastError !== null), [feeds]);
+  const readingFeedId = selection.kind === 'feed' ? selection.feedId : null;
+  const readingFeed = readingFeedId === null ? null : (feedsById.get(readingFeedId) ?? null);
+  const managementFeeds = selection.kind === 'needs-attention' ? attentionFeeds : feeds;
+  const managementFeedId =
+    selection.kind === 'all-sources' || selection.kind === 'needs-attention' ? selection.feedId : null;
+  const selectedManagementFeed =
+    (managementFeedId === null ? null : managementFeeds.find((feed) => feed.id === managementFeedId)) ??
+    managementFeeds[0] ??
+    null;
+  const entryCount = feeds.reduce((count, feed) => count + feed.entryCount, 0);
+  const isReadingMode = selection.kind === 'all-entries' || selection.kind === 'feed';
 
   useEffect(() => {
     let cancelled = false;
@@ -99,17 +148,12 @@ export default function FeedWorkspace({ metadata, initialFeeds, initialStatus }:
     const poll = async (): Promise<void> => {
       try {
         const nextStatus = await getLocalServiceStatus();
-        if (cancelled) {
-          return;
-        }
+        if (cancelled) return;
         setMonitorError(null);
         setServiceStatus(nextStatus);
         if (nextStatus.status === 'ready' && previousStatus !== 'ready') {
           const nextFeeds = await listFeeds();
-          if (!cancelled) {
-            setFeeds(nextFeeds);
-            setSelectedFeedId((current) => current ?? nextFeeds[0]?.id ?? null);
-          }
+          if (!cancelled) setFeeds(nextFeeds);
         }
         previousStatus = nextStatus.status;
         timer = setTimeout(() => void poll(), nextStatus.status === 'starting' ? 250 : 1_000);
@@ -128,15 +172,44 @@ export default function FeedWorkspace({ metadata, initialFeeds, initialStatus }:
     };
   }, [initialStatus.status]);
 
-  const handleScopeChange = (nextScope: FeedScope): void => {
-    const nextVisibleFeeds = feedsForScope(feeds, nextScope);
-    setScope(nextScope);
-    setSelectedFeedId((current) =>
-      current !== null && nextVisibleFeeds.some((feed) => feed.id === current)
-        ? current
-        : (nextVisibleFeeds[0]?.id ?? null),
-    );
-  };
+  useEffect(() => {
+    if (serviceStatus.status !== 'ready') return;
+    if (selection.kind !== 'all-entries' && selection.kind !== 'feed') return;
+
+    let cancelled = false;
+    setIsLoadingEntries(true);
+    setEntriesError(null);
+    const request =
+      selection.kind === 'all-entries'
+        ? listAllEntries({ limit: ENTRY_PAGE_LIMIT })
+        : listEntries(selection.feedId, { limit: ENTRY_PAGE_LIMIT });
+
+    void request
+      .then((page) => {
+        if (cancelled) return;
+        setEntries(page.entries);
+        setNextCursor(page.nextCursor);
+        setSelectedEntryId((current) =>
+          current !== null && page.entries.some((entry) => entry.id === current)
+            ? current
+            : (page.entries[0]?.id ?? null),
+        );
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        setEntries([]);
+        setNextCursor(null);
+        setSelectedEntryId(null);
+        setEntriesError(toErrorNotice(error, '读取条目失败'));
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingEntries(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [entriesVersion, selection.kind, readingFeedId, serviceStatus.status]);
 
   const resetAddDialog = (): void => {
     setUrl('');
@@ -150,13 +223,9 @@ export default function FeedWorkspace({ metadata, initialFeeds, initialStatus }:
   };
 
   const handleDialogOpenChange = (open: boolean): void => {
-    if (!open && isSubmitting) {
-      return;
-    }
+    if (!open && isSubmitting) return;
     setAddDialogOpen(open);
-    if (!open) {
-      resetAddDialog();
-    }
+    if (!open) resetAddDialog();
   };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
@@ -174,8 +243,8 @@ export default function FeedWorkspace({ metadata, initialFeeds, initialStatus }:
     try {
       const result = await createFeed({ url: url.trim() });
       setFeeds((current) => [result.feed, ...current.filter((feed) => feed.id !== result.feed.id)]);
-      setScope('all');
-      setSelectedFeedId(result.feed.id);
+      setSelection({ kind: 'feed', feedId: result.feed.id });
+      setEntriesVersion((current) => current + 1);
       setNotice({
         kind: 'success',
         title: `已订阅 ${result.feed.title}`,
@@ -185,8 +254,8 @@ export default function FeedWorkspace({ metadata, initialFeeds, initialStatus }:
       closeAddDialog();
     } catch (error) {
       if (error instanceof FeedActionError && error.code === 'FEED_ALREADY_EXISTS') {
-        setScope('all');
-        setSelectedFeedId(error.existingFeedId ?? null);
+        const existingFeedId = error.existingFeedId;
+        if (existingFeedId !== undefined) setSelection({ kind: 'feed', feedId: existingFeedId });
         setNotice({
           kind: 'info',
           title: '这个来源已经在订阅列表中',
@@ -195,7 +264,7 @@ export default function FeedWorkspace({ metadata, initialFeeds, initialStatus }:
         });
         closeAddDialog();
       } else {
-        setDialogNotice(toErrorNotice(error));
+        setDialogNotice(toErrorNotice(error, '添加订阅失败'));
       }
     } finally {
       setIsSubmitting(false);
@@ -213,11 +282,13 @@ export default function FeedWorkspace({ metadata, initialFeeds, initialStatus }:
         title: result.status === 'updated' ? `新增 ${result.insertedEntryCount} 篇条目` : '本次检查没有发现新条目',
         description: `检查完成于 ${formatTimestamp(result.checkedAtMs)}`,
       });
+      if (selection.kind === 'feed' && selection.feedId === feedId) {
+        setEntriesVersion((current) => current + 1);
+      }
     } catch (error) {
-      setNotice(toErrorNotice(error));
+      setNotice(toErrorNotice(error, '刷新来源失败'));
       try {
-        const nextFeeds = await listFeeds();
-        setFeeds(nextFeeds);
+        setFeeds(await listFeeds());
       } catch (listError) {
         setMonitorError(listError instanceof Error ? listError.message : String(listError));
       }
@@ -226,45 +297,109 @@ export default function FeedWorkspace({ metadata, initialFeeds, initialStatus }:
     }
   };
 
+  const handleLoadMore = async (): Promise<void> => {
+    if (nextCursor === null || isLoadingMore) return;
+    setIsLoadingMore(true);
+    setEntriesError(null);
+    try {
+      const page =
+        selection.kind === 'all-entries'
+          ? await listAllEntries({ cursor: nextCursor, limit: ENTRY_PAGE_LIMIT })
+          : selection.kind === 'feed'
+            ? await listEntries(selection.feedId, { cursor: nextCursor, limit: ENTRY_PAGE_LIMIT })
+            : null;
+      if (page === null) return;
+      setEntries((current) => {
+        const known = new Set(current.map((entry) => entry.id));
+        return [...current, ...page.entries.filter((entry) => !known.has(entry.id))];
+      });
+      setNextCursor(page.nextCursor);
+    } catch (error) {
+      setEntriesError(toErrorNotice(error, '读取更多条目失败'));
+    } finally {
+      setIsLoadingMore(false);
+    }
+  };
+
   return (
     <Dialog onOpenChange={handleDialogOpenChange} open={addDialogOpen}>
-      <div className="grid h-full min-h-0 grid-cols-[216px_minmax(0,1fr)] overflow-hidden">
-        <FeedSidebar
-          attentionCount={attentionCount}
-          canAddFeed={serviceStatus.status === 'ready'}
-          feeds={feeds}
-          metadata={metadata}
-          onScopeChange={handleScopeChange}
-          onSelectFeed={setSelectedFeedId}
-          scope={scope}
-          selectedFeedId={selectedFeed?.id ?? null}
-          serviceStatus={serviceStatus}
-          visibleFeeds={visibleFeeds}
-        />
-
-        <div className="flex min-h-0 min-w-0 flex-col">
-          <AppTitlebar feedCount={feeds.length} metadata={metadata} selectedFeed={selectedFeed} />
-
-          {monitorError === null ? null : (
-            <div className="shrink-0 p-3 pb-0">
-              <Alert variant="destructive">
-                <TriangleAlertIcon />
-                <AlertTitle>无法读取本地服务状态</AlertTitle>
-                <AlertDescription>{monitorError}</AlertDescription>
-              </Alert>
-            </div>
-          )}
-
-          <WorkspaceContent
-            notice={notice}
-            onRefresh={(feedId) => void handleRefresh(feedId)}
-            onScopeChange={handleScopeChange}
-            refreshingFeedId={refreshingFeedId}
-            scope={scope}
-            selectedFeed={selectedFeed}
+      <div className="grid h-full min-h-0 min-w-[920px] grid-rows-[36px_minmax(0,1fr)] overflow-hidden bg-background">
+        <AppTitlebar metadata={metadata} selection={selection} feedsById={feedsById} />
+        <div className="reader-workspace grid min-h-0 grid-cols-[260px_400px_minmax(0,1fr)] overflow-hidden">
+          <FeedSidebar
+            attentionCount={attentionFeeds.length}
+            canAddFeed={serviceStatus.status === 'ready'}
+            entryCount={entryCount}
+            feeds={feeds}
+            metadata={metadata}
+            onSelectAllEntries={() => setSelection({ kind: 'all-entries' })}
+            onSelectAllSources={() => setSelection({ kind: 'all-sources', feedId: feeds[0]?.id ?? null })}
+            onSelectFeed={(feedId) => setSelection({ kind: 'feed', feedId })}
+            onSelectNeedsAttention={() =>
+              setSelection({ kind: 'needs-attention', feedId: attentionFeeds[0]?.id ?? null })
+            }
+            selection={selection}
             serviceStatus={serviceStatus}
           />
+
+          {serviceStatus.status === 'starting' ? (
+            <StartingState />
+          ) : serviceStatus.status === 'failed' || serviceStatus.status === 'interrupted' ? (
+            <LifecycleFailure status={serviceStatus} />
+          ) : isReadingMode ? (
+            <>
+              <EntryListPane
+                entries={entries}
+                error={entriesError}
+                feed={readingFeed}
+                feedsById={feedsById}
+                isLoading={isLoadingEntries}
+                isLoadingMore={isLoadingMore}
+                isRefreshing={readingFeed !== null && refreshingFeedId === readingFeed.id}
+                nextCursor={nextCursor}
+                notice={notice}
+                onLoadMore={() => void handleLoadMore()}
+                onRefresh={readingFeed === null ? null : () => void handleRefresh(readingFeed.id)}
+                onRetry={() => setEntriesVersion((current) => current + 1)}
+                onSelectEntry={setSelectedEntryId}
+                selectedEntryId={selectedEntryId}
+                selection={selection}
+                showAddFeed={feeds.length === 0}
+              />
+              <ArticlePane
+                entry={selectedEntry}
+                feed={selectedEntry === null ? null : (feedsById.get(selectedEntry.feedId) ?? null)}
+                key={selectedEntry?.id ?? 'empty-article'}
+              />
+            </>
+          ) : (
+            <>
+              <SourceListPane
+                feeds={managementFeeds}
+                mode={selection.kind}
+                onSelectFeed={(feedId) => setSelection({ kind: selection.kind, feedId })}
+                selectedFeedId={selectedManagementFeed?.id ?? null}
+              />
+              <SourceDetailPane
+                feed={selectedManagementFeed}
+                isRefreshing={selectedManagementFeed !== null && refreshingFeedId === selectedManagementFeed.id}
+                notice={notice}
+                onRead={(feedId) => setSelection({ kind: 'feed', feedId })}
+                onRefresh={(feedId) => void handleRefresh(feedId)}
+              />
+            </>
+          )}
         </div>
+
+        {monitorError === null ? null : (
+          <div className="pointer-events-none absolute right-4 top-12 z-20 w-[360px]">
+            <Alert variant="destructive">
+              <TriangleAlertIcon />
+              <AlertTitle>无法读取本地服务状态</AlertTitle>
+              <AlertDescription>{monitorError}</AlertDescription>
+            </Alert>
+          </div>
+        )}
       </div>
 
       {serviceStatus.status === 'ready' ? (
@@ -286,29 +421,62 @@ export default function FeedWorkspace({ metadata, initialFeeds, initialStatus }:
   );
 }
 
+function AppTitlebar({
+  metadata,
+  selection,
+  feedsById,
+}: {
+  metadata: AppMetadata;
+  selection: WorkspaceSelection;
+  feedsById: Map<string, Feed>;
+}): ReactElement {
+  let context = '全部条目';
+  if (selection.kind === 'all-sources') context = '全部来源';
+  if (selection.kind === 'needs-attention') context = '需要处理';
+  if (selection.kind === 'feed') context = feedsById.get(selection.feedId)?.title ?? '来源';
+
+  return (
+    <header
+      aria-label="应用标题栏"
+      className="app-titlebar drag-region relative z-10 flex h-9 items-center bg-background pl-[76px] text-xs text-muted-foreground"
+      data-testid="app-titlebar"
+      role="banner"
+    >
+      <div className="flex h-full min-w-0 translate-y-px items-center" data-testid="titlebar-content">
+        <span className="font-medium text-foreground">阅读器</span>
+        <span aria-hidden="true" className="px-1.5 text-border">
+          /
+        </span>
+        <span className="truncate">{context}</span>
+      </div>
+      <div className="no-drag ml-auto flex h-9 items-center pr-1">
+        <ToggleTheme />
+        {metadata.platform === 'darwin' ? null : <WindowControls className="h-9" />}
+      </div>
+    </header>
+  );
+}
+
 type FeedSidebarProps = {
   attentionCount: number;
   canAddFeed: boolean;
+  entryCount: number;
   feeds: Feed[];
   metadata: AppMetadata;
-  onScopeChange: (scope: FeedScope) => void;
+  onSelectAllEntries: () => void;
+  onSelectAllSources: () => void;
   onSelectFeed: (feedId: string) => void;
-  scope: FeedScope;
-  selectedFeedId: string | null;
+  onSelectNeedsAttention: () => void;
+  selection: WorkspaceSelection;
   serviceStatus: LocalServiceStatus;
-  visibleFeeds: Feed[];
 };
 
 function FeedSidebar(props: FeedSidebarProps): ReactElement {
   return (
-    <aside
-      aria-label="订阅来源"
-      className="app-sidebar drag-region flex min-h-0 flex-col border-border border-r bg-secondary"
-      data-testid="app-sidebar"
-    >
-      <div className="flex items-center gap-2 px-3.5 py-3.5" data-testid="app-sidebar-brand">
-        <span aria-hidden="true" className="size-2 rotate-45 rounded-xs bg-foreground" />
-        <span className="min-w-0 flex-1 truncate font-serif font-semibold text-[15px] tracking-[-0.015em]">
+    <aside aria-label="订阅导航" className="flex min-h-0 flex-col border-r bg-secondary" data-testid="app-sidebar">
+      <div className="flex items-center gap-2 px-[18px] pb-3 pt-4" data-testid="app-sidebar-brand">
+        <span aria-hidden="true" className="size-2 shrink-0 rotate-45 rounded-[2px] bg-foreground" />
+        <span className="min-w-0 flex-1 truncate font-serif text-lg font-semibold leading-none tracking-[-0.02em]">
           {props.metadata.productName}
         </span>
         {props.canAddFeed ? (
@@ -319,42 +487,51 @@ function FeedSidebar(props: FeedSidebarProps): ReactElement {
           </DialogTrigger>
         ) : null}
       </div>
-      <Separator />
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-2 [scrollbar-gutter:stable]">
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3 [scrollbar-gutter:stable]">
         <SidebarLabel>Library</SidebarLabel>
-        <SidebarScopeButton
-          active={props.scope === 'all'}
-          count={props.feeds.length}
-          icon={ListIcon}
-          label="全部来源"
-          onClick={() => props.onScopeChange('all')}
+        <SidebarNavButton
+          active={props.selection.kind === 'all-entries'}
+          count={props.entryCount}
+          icon={InboxIcon}
+          label="全部条目"
+          onClick={props.onSelectAllEntries}
         />
-        <SidebarScopeButton
-          active={props.scope === 'needs-attention'}
+        <SidebarNavButton
+          active={props.selection.kind === 'all-sources'}
+          count={props.feeds.length}
+          icon={Layers3Icon}
+          label="全部来源"
+          onClick={props.onSelectAllSources}
+        />
+        <SidebarNavButton
+          active={props.selection.kind === 'needs-attention'}
           count={props.attentionCount}
           icon={TriangleAlertIcon}
           label="需要处理"
-          onClick={() => props.onScopeChange('needs-attention')}
+          onClick={props.onSelectNeedsAttention}
         />
 
         <Separator className="my-2" />
         <SidebarLabel>Sources</SidebarLabel>
         <div className="flex flex-col gap-0.5" data-testid="app-sidebar-sources">
-          {props.visibleFeeds.length === 0 ? (
-            <p className="px-2 py-3 text-xs text-muted-foreground leading-5">
-              {props.scope === 'all' ? '添加订阅后，来源会出现在这里。' : '当前没有需要处理的来源。'}
-            </p>
+          {props.feeds.length === 0 ? (
+            <p className="px-2 py-3 text-xs leading-5 text-muted-foreground">添加订阅后，来源会在这里持续更新。</p>
           ) : (
-            props.visibleFeeds.map((feed) => (
-              <Button
-                aria-current={feed.id === props.selectedFeedId ? 'true' : undefined}
-                className="h-auto w-full justify-start px-2 py-1.5 aria-current:bg-accent aria-current:text-accent-foreground"
-                key={feed.id}
-                onClick={() => props.onSelectFeed(feed.id)}
-                variant="ghost"
-              >
-                <span className="flex min-w-0 flex-1 items-center gap-2 text-left">
+            props.feeds.map((feed) => {
+              const isActive = props.selection.kind === 'feed' && props.selection.feedId === feed.id;
+              return (
+                <button
+                  aria-current={isActive ? 'true' : undefined}
+                  aria-label={`阅读来源 ${feed.title}`}
+                  className={cn(
+                    'flex min-h-9 w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] transition-colors',
+                    isActive ? 'bg-accent font-medium text-foreground' : 'hover:bg-muted',
+                  )}
+                  key={feed.id}
+                  onClick={() => props.onSelectFeed(feed.id)}
+                  type="button"
+                >
                   <span
                     aria-hidden="true"
                     className={cn(
@@ -365,28 +542,31 @@ function FeedSidebar(props: FeedSidebarProps): ReactElement {
                   <span className="min-w-0 flex-1">
                     <span className="block truncate">{feed.title}</span>
                     <span className="block truncate font-mono text-[10px] text-muted-foreground">
-                      {domainFor(feed.url)} · {feed.entryCount}
+                      {domainFor(feed.url)}
                     </span>
                   </span>
-                </span>
-                <span className="sr-only">{feed.lastError === null ? '抓取正常' : '抓取失败'}</span>
-              </Button>
-            ))
+                  <span className={cn('font-mono text-[10px]', isActive ? 'text-foreground' : 'text-muted-foreground')}>
+                    {feed.entryCount}
+                  </span>
+                </button>
+              );
+            })
           )}
         </div>
       </div>
 
-      <Separator />
-      <div className="flex items-center gap-2.5 px-3.5 py-3">
-        <ServerIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-xs">本地 SQLite</div>
-          <div className="font-mono text-[10px] text-muted-foreground">
-            <span data-testid="app-version">v{props.metadata.version}</span> ·{' '}
-            <span data-testid="app-platform">{platformLabels[props.metadata.platform]}</span>
+      <div className="border-t px-3.5 py-3">
+        <div className="flex items-center gap-2.5">
+          <ServerIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-xs">本地 SQLite</div>
+            <div className="font-mono text-[10px] text-muted-foreground">
+              <span data-testid="app-version">v{props.metadata.version}</span> ·{' '}
+              <span data-testid="app-platform">{platformLabels[props.metadata.platform]}</span>
+            </div>
           </div>
+          <ServiceStatusBadge status={props.serviceStatus} />
         </div>
-        <ServiceStatusBadge status={props.serviceStatus} />
       </div>
     </aside>
   );
@@ -394,13 +574,13 @@ function FeedSidebar(props: FeedSidebarProps): ReactElement {
 
 function SidebarLabel({ children }: { children: string }): ReactElement {
   return (
-    <div className="px-2 pb-1 pt-2 font-mono text-[10px] text-muted-foreground uppercase tracking-[0.14em]">
+    <div className="px-2 pb-1 pt-3 font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
       {children}
     </div>
   );
 }
 
-function SidebarScopeButton({
+function SidebarNavButton({
   active,
   count,
   icon: Icon,
@@ -414,284 +594,431 @@ function SidebarScopeButton({
   onClick: () => void;
 }): ReactElement {
   return (
-    <Button
+    <button
       aria-current={active ? 'page' : undefined}
       aria-label={`${label} ${count}`}
-      className="h-7 w-full justify-start px-2 aria-current:bg-accent aria-current:text-accent-foreground"
+      className={cn(
+        'flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-[13px] transition-colors',
+        active ? 'bg-accent font-medium text-foreground' : 'text-secondary-foreground hover:bg-muted',
+      )}
       onClick={onClick}
-      variant="ghost"
+      type="button"
     >
-      <Icon data-icon="inline-start" />
+      <Icon aria-hidden="true" className="size-3.5 text-muted-foreground" />
       <span className="min-w-0 flex-1 truncate text-left">{label}</span>
       <span className="font-mono text-[10px] text-muted-foreground">{count}</span>
-    </Button>
+    </button>
   );
 }
 
-function AppTitlebar({
-  feedCount,
-  metadata,
-  selectedFeed,
-}: {
-  feedCount: number;
-  metadata: AppMetadata;
-  selectedFeed: Feed | null;
-}): ReactElement {
-  return (
-    <header
-      aria-label="应用标题栏"
-      className="app-titlebar drag-region flex h-10 shrink-0 items-center gap-3 border-border border-b bg-background px-3.5"
-      role="banner"
-    >
-      <div className="flex min-w-0 items-center gap-1.5 text-xs" data-testid="titlebar-content">
-        <span className="shrink-0 font-medium text-foreground">订阅</span>
-        <ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
-        <span className="truncate text-muted-foreground">{selectedFeed?.title ?? `${feedCount} 个来源`}</span>
-      </div>
-      <div className="no-drag ml-auto flex h-10 items-center">
-        <ToggleTheme />
-        {metadata.platform === 'darwin' ? null : <WindowControls />}
-      </div>
-    </header>
-  );
-}
-
-type WorkspaceContentProps = {
+type EntryListPaneProps = {
+  entries: Entry[];
+  error: Notice | null;
+  feed: Feed | null;
+  feedsById: Map<string, Feed>;
+  isLoading: boolean;
+  isLoadingMore: boolean;
+  isRefreshing: boolean;
+  nextCursor: string | null;
   notice: Notice | null;
-  onRefresh: (feedId: string) => void;
-  onScopeChange: (scope: FeedScope) => void;
-  refreshingFeedId: string | null;
-  scope: FeedScope;
-  selectedFeed: Feed | null;
-  serviceStatus: LocalServiceStatus;
+  onLoadMore: () => void;
+  onRefresh: (() => void) | null;
+  onRetry: () => void;
+  onSelectEntry: (entryId: string) => void;
+  selectedEntryId: string | null;
+  selection: Extract<WorkspaceSelection, { kind: 'all-entries' | 'feed' }>;
+  showAddFeed: boolean;
 };
 
-function WorkspaceContent(props: WorkspaceContentProps): ReactElement {
-  if (props.serviceStatus.status === 'starting') {
-    return <StartingState />;
-  }
-  if (props.serviceStatus.status === 'failed' || props.serviceStatus.status === 'interrupted') {
-    return <LifecycleFailure status={props.serviceStatus} />;
-  }
+function EntryListPane(props: EntryListPaneProps): ReactElement {
+  const title = props.selection.kind === 'all-entries' ? '全部条目' : (props.feed?.title ?? '来源条目');
 
   return (
-    <div className="grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_288px] overflow-hidden">
-      {props.selectedFeed === null ? (
-        <WorkspaceEmpty onScopeChange={props.onScopeChange} scope={props.scope} />
-      ) : (
-        <FeedDetailPane
-          feed={props.selectedFeed}
-          isRefreshing={props.refreshingFeedId === props.selectedFeed.id}
-          notice={props.notice}
-          onRefresh={props.onRefresh}
-        />
+    <section className="flex min-h-0 min-w-0 flex-col border-r bg-background" data-testid="entries-pane">
+      <header className="flex min-h-[66px] items-start gap-3 border-b px-5 py-3.5">
+        <div className="min-w-0 flex-1">
+          <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Reading</div>
+          <h1 className="truncate font-serif text-xl font-semibold tracking-[-0.02em]">{title}</h1>
+        </div>
+        {props.onRefresh === null ? null : (
+          <Button
+            aria-label="刷新来源"
+            disabled={props.isRefreshing}
+            onClick={props.onRefresh}
+            size="sm"
+            variant="outline"
+          >
+            {props.isRefreshing ? <Spinner /> : <RefreshCwIcon />}
+            {props.isRefreshing ? '正在刷新' : '刷新来源'}
+          </Button>
+        )}
+      </header>
+
+      {props.notice === null ? null : (
+        <div className="border-b p-3">
+          <NoticeAlert notice={props.notice} />
+        </div>
+      )}
+      {props.error === null ? null : (
+        <div className="border-b p-3">
+          <NoticeAlert notice={props.error} />
+          <Button className="mt-2" onClick={props.onRetry} size="sm" variant="outline">
+            <RefreshCwIcon />
+            重试读取
+          </Button>
+        </div>
       )}
 
-      <aside aria-label="抓取诊断" className="min-h-0 overflow-y-auto border-border border-l bg-secondary/60 px-5 py-7">
-        <div className="font-mono text-[10px] text-muted-foreground uppercase tracking-[0.14em]">Diagnostics</div>
-        <h2 className="mt-1 font-semibold text-base">抓取诊断</h2>
-        <Separator className="my-5" />
-        {props.selectedFeed === null ? (
-          <EmptyDiagnostics scope={props.scope} />
+      <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
+        {props.isLoading ? (
+          <EntryListSkeleton />
+        ) : props.entries.length === 0 ? (
+          <EntryListEmpty showAddFeed={props.showAddFeed} />
         ) : (
-          <FeedDiagnostics feed={props.selectedFeed} />
+          <ol>
+            {props.entries.map((entry) => {
+              const source = props.feedsById.get(entry.feedId);
+              const isSelected = entry.id === props.selectedEntryId;
+              return (
+                <li className="entry-list-item border-b" key={entry.id}>
+                  <button
+                    aria-current={isSelected ? 'true' : undefined}
+                    aria-label={`阅读条目 ${entry.title}`}
+                    className={cn(
+                      'w-full px-5 py-4 text-left transition-colors',
+                      isSelected ? 'bg-accent' : 'hover:bg-secondary/70',
+                    )}
+                    onClick={() => props.onSelectEntry(entry.id)}
+                    type="button"
+                  >
+                    <div className="truncate font-mono text-[10px] uppercase tracking-[0.08em] text-primary">
+                      {source?.title ?? domainForNullable(entry.url) ?? '未知来源'}
+                    </div>
+                    <h2 className="mt-1.5 line-clamp-2 font-serif text-[17px] font-semibold leading-[1.22] tracking-[-0.015em]">
+                      {entry.title}
+                    </h2>
+                    {entry.summary === null ? null : (
+                      <p className="mt-1.5 line-clamp-2 text-xs leading-5 text-muted-foreground">{entry.summary}</p>
+                    )}
+                    <div className="mt-2.5 flex items-center gap-2 font-mono text-[10px] text-muted-foreground">
+                      <span>{formatCompactTimestamp(entry.publishedAtMs ?? entry.createdAtMs)}</span>
+                      {entry.author === null ? null : (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="truncate">{entry.author}</span>
+                        </>
+                      )}
+                    </div>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
         )}
-      </aside>
-    </div>
-  );
-}
-
-function WorkspaceEmpty({
-  onScopeChange,
-  scope,
-}: {
-  onScopeChange: (scope: FeedScope) => void;
-  scope: FeedScope;
-}): ReactElement {
-  const needsAttention = scope === 'needs-attention';
-  return (
-    <section aria-label="来源详情" className="min-h-0 min-w-0 overflow-y-auto">
-      <Empty className="min-h-full rounded-none px-8 py-12">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">{needsAttention ? <CircleCheckIcon /> : <RssIcon />}</EmptyMedia>
-          <h1 className="font-serif text-3xl font-semibold tracking-[-0.03em]">
-            {needsAttention ? '当前没有需要处理的来源' : '订阅你的第一份 Feed'}
-          </h1>
-          <EmptyDescription>
-            {needsAttention
-              ? '所有来源最近一次检查都没有记录抓取或解析错误。'
-              : '添加公开的 RSS、Atom 或 JSON Feed，内容会真实抓取并保存到本地。'}
-          </EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent>
-          {needsAttention ? (
-            <Button onClick={() => onScopeChange('all')} variant="outline">
-              查看全部来源
+        {props.nextCursor === null ? null : (
+          <div className="p-4 text-center">
+            <Button disabled={props.isLoadingMore} onClick={props.onLoadMore} variant="outline">
+              {props.isLoadingMore ? <Spinner /> : null}
+              {props.isLoadingMore ? '正在读取' : '加载更多'}
             </Button>
-          ) : (
-            <DialogTrigger asChild>
-              <Button data-testid="empty-add-feed">
-                <PlusIcon data-icon="inline-start" />
-                添加订阅
-              </Button>
-            </DialogTrigger>
-          )}
-        </EmptyContent>
-      </Empty>
+          </div>
+        )}
+      </div>
     </section>
   );
 }
 
-function FeedDetailPane({
+function EntryListEmpty({ showAddFeed }: { showAddFeed: boolean }): ReactElement {
+  return (
+    <div className="flex min-h-full flex-col items-center justify-center px-8 py-12 text-center">
+      <BookOpenIcon aria-hidden="true" className="size-8 text-muted-foreground" />
+      <h2 className="mt-5 font-serif text-2xl font-semibold tracking-[-0.025em]">还没有可阅读的条目</h2>
+      <p className="mt-2 max-w-xs text-sm leading-6 text-muted-foreground">
+        {showAddFeed ? '添加一份公开 Feed，真实内容会保存在本地数据库中。' : '这个范围当前没有保存的条目。'}
+      </p>
+      {showAddFeed ? (
+        <DialogTrigger asChild>
+          <Button className="mt-5" data-testid="empty-add-feed">
+            <PlusIcon />
+            添加订阅
+          </Button>
+        </DialogTrigger>
+      ) : null}
+    </div>
+  );
+}
+
+function EntryListSkeleton(): ReactElement {
+  return (
+    <div className="space-y-0">
+      {Array.from({ length: 5 }, (_, index) => (
+        <div className="border-b px-5 py-4" key={index}>
+          <Skeleton className="h-2.5 w-24" />
+          <Skeleton className="mt-3 h-5 w-full" />
+          <Skeleton className="mt-2 h-3.5 w-4/5" />
+          <Skeleton className="mt-3 h-2.5 w-20" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+type ArticlePaneProps = {
+  entry: Entry | null;
+  feed: Feed | null;
+};
+
+function ArticlePane(props: ArticlePaneProps): ReactElement {
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const content = useMemo(() => {
+    if (props.entry === null) return null;
+    return sanitizeEntryContent({
+      html: props.entry.contentHtml ?? textAsHtml(props.entry.contentText ?? props.entry.summary ?? ''),
+      baseUrl: props.entry.url,
+      imageMode: 'automatic',
+    });
+  }, [props.entry]);
+  const sanitizedHtml = useMemo(() => ({ __html: content?.html ?? '' }), [content?.html]);
+
+  const handleArticleClick = (event: MouseEvent<HTMLElement>): void => {
+    if (!(event.target instanceof Element)) return;
+    const anchor = event.target.closest<HTMLAnchorElement>('a[href]');
+    if (anchor === null || !event.currentTarget.contains(anchor)) return;
+    event.preventDefault();
+    setLinkError(null);
+    void openExternalLink(anchor.href).catch((error: unknown) => {
+      setLinkError(error instanceof Error ? error.message : String(error));
+    });
+  };
+
+  const handleArticleImageError = (event: SyntheticEvent<HTMLElement>): void => {
+    if (!(event.target instanceof HTMLImageElement)) return;
+    const failed = document.createElement('span');
+    failed.dataset.blockedImage = '';
+    failed.textContent = `图片加载失败：${event.target.alt || '远程图片'}`;
+    event.target.replaceWith(failed);
+  };
+
+  return (
+    <section className="flex min-h-0 min-w-0 flex-col bg-background" data-testid="article-pane">
+      {props.entry === null || content === null ? (
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-10 text-center">
+          <FileTextIcon aria-hidden="true" className="size-8 text-muted-foreground" />
+          <h2 className="mt-5 font-serif text-2xl font-semibold tracking-[-0.025em]">选择一篇文章开始阅读</h2>
+          <p className="mt-2 max-w-sm text-sm leading-6 text-muted-foreground">
+            正文会在这个阅读区展开，不会离开本地应用。
+          </p>
+        </div>
+      ) : (
+        <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
+          <article
+            className="mx-auto max-w-[640px] px-12 pb-24 pt-12"
+            onClick={handleArticleClick}
+            onErrorCapture={handleArticleImageError}
+          >
+            <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-primary">
+              {props.feed?.title ?? domainForNullable(props.entry.url) ?? '订阅文章'}
+            </div>
+            <h1 className="mt-3 text-balance font-serif text-[42px] font-semibold leading-[1.1] tracking-[-0.02em]">
+              {props.entry.title}
+            </h1>
+            <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+              {props.entry.author === null ? null : <span>{props.entry.author}</span>}
+              <span>{formatTimestamp(props.entry.publishedAtMs ?? props.entry.createdAtMs)}</span>
+              {props.entry.url === null ? null : (
+                <a className="inline-flex items-center gap-1 text-primary hover:underline" href={props.entry.url}>
+                  原文 <ExternalLinkIcon className="size-3" />
+                </a>
+              )}
+            </div>
+            {props.entry.summary === null ? null : (
+              <p className="mt-8 border-l-2 border-primary pl-5 font-serif text-xl leading-8 text-muted-foreground">
+                {props.entry.summary}
+              </p>
+            )}
+            {linkError === null ? null : (
+              <Alert className="mt-6" variant="destructive">
+                <TriangleAlertIcon />
+                <AlertTitle>无法打开外部链接</AlertTitle>
+                <AlertDescription>{linkError}</AlertDescription>
+              </Alert>
+            )}
+            <div className="entry-article mt-10" dangerouslySetInnerHTML={sanitizedHtml} />
+          </article>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function SourceListPane({
+  feeds,
+  mode,
+  onSelectFeed,
+  selectedFeedId,
+}: {
+  feeds: Feed[];
+  mode: 'all-sources' | 'needs-attention';
+  onSelectFeed: (feedId: string) => void;
+  selectedFeedId: string | null;
+}): ReactElement {
+  return (
+    <section className="flex min-h-0 min-w-0 flex-col border-r bg-background" data-testid="sources-pane">
+      <header className="min-h-[66px] border-b px-5 py-3.5">
+        <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Sources</div>
+        <h1 className="font-serif text-xl font-semibold tracking-[-0.02em]">
+          {mode === 'needs-attention' ? '需要处理' : '全部来源'}
+        </h1>
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
+        {feeds.length === 0 ? (
+          <div className="flex min-h-full flex-col items-center justify-center px-8 text-center">
+            {mode === 'needs-attention' ? (
+              <CircleCheckIcon aria-hidden="true" className="size-8 text-signal" />
+            ) : (
+              <RssIcon aria-hidden="true" className="size-8 text-muted-foreground" />
+            )}
+            <h2 className="mt-5 font-serif text-2xl font-semibold">
+              {mode === 'needs-attention' ? '当前没有需要处理的来源' : '还没有订阅来源'}
+            </h2>
+            <p className="mt-2 text-sm leading-6 text-muted-foreground">
+              {mode === 'needs-attention'
+                ? '所有来源最近一次检查都没有记录错误。'
+                : '使用左上角的添加按钮订阅公开 Feed。'}
+            </p>
+          </div>
+        ) : (
+          feeds.map((feed) => {
+            const isSelected = feed.id === selectedFeedId;
+            return (
+              <button
+                aria-current={isSelected ? 'true' : undefined}
+                aria-label={`管理来源 ${feed.title}`}
+                className={cn(
+                  'source-list-item flex w-full items-start gap-3 border-b px-5 py-4 text-left transition-colors',
+                  isSelected ? 'bg-accent' : 'hover:bg-secondary/70',
+                )}
+                key={feed.id}
+                onClick={() => onSelectFeed(feed.id)}
+                type="button"
+              >
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    'mt-1.5 size-2 shrink-0 rounded-full',
+                    feed.lastError === null ? 'bg-signal' : 'bg-destructive',
+                  )}
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-serif text-[17px] font-semibold">{feed.title}</span>
+                  <span className="mt-1 block truncate text-xs text-muted-foreground">{feed.url}</span>
+                  <span className="mt-2 block font-mono text-[10px] text-muted-foreground">
+                    {feed.entryCount} 篇 · {formatLabel(feed.format)}
+                  </span>
+                </span>
+                {feed.lastError === null ? null : <TriangleAlertIcon className="size-4 shrink-0 text-destructive" />}
+              </button>
+            );
+          })
+        )}
+      </div>
+    </section>
+  );
+}
+
+function SourceDetailPane({
   feed,
   isRefreshing,
   notice,
+  onRead,
   onRefresh,
 }: {
-  feed: Feed;
+  feed: Feed | null;
   isRefreshing: boolean;
   notice: Notice | null;
+  onRead: (feedId: string) => void;
   onRefresh: (feedId: string) => void;
 }): ReactElement {
-  return (
-    <section aria-label="来源详情" className="min-h-0 min-w-0 overflow-y-auto">
-      <div className="flex min-h-full flex-col px-8 py-7">
-        <header className="flex items-start gap-6">
-          <div className="min-w-0 flex-1">
-            <div className="font-mono text-[10px] text-primary uppercase tracking-[0.16em]">
-              {formatLabel(feed.format)} · {domainFor(feed.url)}
-            </div>
-            <h1 className="mt-2 font-serif text-[36px] font-semibold leading-[1.08] tracking-[-0.035em]">
-              {feed.title}
-            </h1>
-            <p className="mt-3 max-w-2xl text-sm text-muted-foreground leading-6">
-              {feed.description ?? '该来源没有提供描述。'}
-            </p>
-          </div>
-          <Button disabled={isRefreshing} onClick={() => onRefresh(feed.id)} variant="outline">
-            {isRefreshing ? (
-              <Spinner aria-hidden="true" data-icon="inline-start" />
-            ) : (
-              <RefreshCwIcon data-icon="inline-start" />
-            )}
-            {isRefreshing ? '正在刷新' : '刷新来源'}
-          </Button>
-        </header>
-
-        {notice === null ? null : (
-          <div className="mt-6">
-            <NoticeAlert notice={notice} />
-          </div>
-        )}
-
-        <Separator className="my-7" />
-
-        <section aria-labelledby="latest-fetch-heading">
-          <div className="flex items-start gap-3">
-            {feed.lastError === null ? (
-              <CircleCheckIcon aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-signal" />
-            ) : (
-              <TriangleAlertIcon aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-destructive" />
-            )}
-            <div>
-              <h2 className="font-semibold text-base" id="latest-fetch-heading">
-                {feed.lastError === null ? '最近抓取成功' : '最近抓取失败'}
-              </h2>
-              <p className="mt-1 text-sm text-muted-foreground">
-                {feed.lastError === null
-                  ? `完成于 ${formatTimestamp(feed.lastSuccessfulAtMs)}`
-                  : `${feed.lastError.code} · ${formatTimestamp(feed.lastError.atMs)}`}
-              </p>
-            </div>
-          </div>
-        </section>
-
-        <Separator className="my-7" />
-
-        <section aria-labelledby="source-facts-heading">
-          <h2 className="font-semibold text-sm" id="source-facts-heading">
-            来源信息
-          </h2>
-          <dl className="mt-5 grid grid-cols-3 gap-6">
-            <Metric icon={FileTextIcon} label="已保存条目" value={String(feed.entryCount)} />
-            <Metric icon={Clock3Icon} label="最近检查" value={formatTimestamp(feed.lastCheckedAtMs)} />
-            <Metric icon={DatabaseIcon} label="订阅格式" value={formatLabel(feed.format)} />
-          </dl>
-        </section>
-
-        <div className="mt-auto pt-10 font-mono text-[10px] text-muted-foreground">source {feed.id}</div>
-      </div>
-    </section>
-  );
-}
-
-function Metric({ icon: Icon, label, value }: { icon: LucideIcon; label: string; value: string }): ReactElement {
-  return (
-    <div className="flex min-w-0 gap-2.5">
-      <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-      <div className="min-w-0">
-        <dt className="text-[11px] text-muted-foreground">{label}</dt>
-        <dd className="mt-0.5 font-medium text-sm leading-snug">{value}</dd>
-      </div>
-    </div>
-  );
-}
-
-function FeedDiagnostics({ feed }: { feed: Feed }): ReactElement {
-  if (feed.lastError !== null) {
+  if (feed === null) {
     return (
-      <Alert variant="destructive">
-        <TriangleAlertIcon />
-        <AlertTitle>{feed.lastError.code}</AlertTitle>
-        <AlertDescription>
-          <p>{feed.lastError.message}</p>
-          <p className="mt-2 font-mono text-[10px]">{formatTimestamp(feed.lastError.atMs)}</p>
-        </AlertDescription>
-      </Alert>
+      <section
+        className="flex min-h-0 min-w-0 flex-col items-center justify-center px-10 text-center"
+        data-testid="source-detail-pane"
+      >
+        <RssIcon aria-hidden="true" className="size-8 text-muted-foreground" />
+        <h2 className="mt-5 font-serif text-2xl font-semibold">没有可显示的来源</h2>
+      </section>
     );
   }
 
   return (
-    <div className="flex flex-col">
-      <div className="flex items-start gap-2.5">
-        <CircleCheckIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-signal" />
-        <div>
-          <div className="font-medium text-sm">来源状态正常</div>
-          <p className="mt-1 text-xs text-muted-foreground leading-5">最近一次抓取和解析已经成功完成。</p>
+    <section className="min-h-0 min-w-0 overflow-y-auto" data-testid="source-detail-pane">
+      <div className="mx-auto flex min-h-full max-w-[820px] flex-col px-10 py-10">
+        <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-primary">
+          {formatLabel(feed.format)} · {domainFor(feed.url)}
         </div>
+        <h1 className="mt-3 text-balance font-serif text-[42px] font-semibold leading-[1.1] tracking-[-0.02em]">
+          {feed.title}
+        </h1>
+        <p className="mt-5 max-w-2xl text-sm leading-6 text-muted-foreground">
+          {feed.description ?? '该来源没有提供描述。'}
+        </p>
+        <div className="mt-6 flex flex-wrap gap-2">
+          <Button onClick={() => onRead(feed.id)}>
+            <BookOpenIcon />
+            阅读条目
+          </Button>
+          <Button disabled={isRefreshing} onClick={() => onRefresh(feed.id)} variant="outline">
+            {isRefreshing ? <Spinner /> : <RefreshCwIcon />}
+            {isRefreshing ? '正在刷新' : '刷新来源'}
+          </Button>
+        </div>
+        {notice === null ? null : (
+          <div className="mt-6 max-w-xl">
+            <NoticeAlert notice={notice} />
+          </div>
+        )}
+
+        <Separator className="my-8" />
+        <dl className="grid max-w-2xl grid-cols-2 gap-x-8 gap-y-6 text-sm">
+          <SourceFact icon={DatabaseIcon} label="Feed URL" value={feed.url} />
+          <SourceFact icon={FileTextIcon} label="已保存条目" value={String(feed.entryCount)} />
+          <SourceFact icon={RefreshCwIcon} label="最近检查" value={formatTimestamp(feed.lastCheckedAtMs)} />
+          <SourceFact icon={CircleCheckIcon} label="最近成功" value={formatTimestamp(feed.lastSuccessfulAtMs)} />
+        </dl>
+
+        {feed.lastError === null ? (
+          <div className="mt-10 flex max-w-2xl items-start gap-3 border-t pt-6">
+            <CircleCheckIcon className="mt-0.5 size-5 shrink-0 text-signal" />
+            <div>
+              <h2 className="font-medium">来源状态正常</h2>
+              <p className="mt-1 text-sm text-muted-foreground">最近一次抓取与解析已成功完成。</p>
+            </div>
+          </div>
+        ) : (
+          <Alert className="mt-10 max-w-2xl" variant="destructive">
+            <TriangleAlertIcon />
+            <AlertTitle>{feed.lastError.code}</AlertTitle>
+            <AlertDescription>
+              <p>{feed.lastError.message}</p>
+              <p className="mt-2 font-mono text-[10px]">{formatTimestamp(feed.lastError.atMs)}</p>
+            </AlertDescription>
+          </Alert>
+        )}
       </div>
-      <Separator className="my-5" />
-      <dl className="text-xs">
-        <DiagnosticRow label="最近检查" value={formatTimestamp(feed.lastCheckedAtMs)} />
-        <Separator className="my-3" />
-        <DiagnosticRow label="最近成功" value={formatTimestamp(feed.lastSuccessfulAtMs)} />
-        <Separator className="my-3" />
-        <DiagnosticRow label="来源域名" value={domainFor(feed.url)} />
-        <Separator className="my-3" />
-        <DiagnosticRow label="解析格式" value={formatLabel(feed.format)} />
-        <Separator className="my-3" />
-        <DiagnosticRow label="保存条目" value={String(feed.entryCount)} />
-      </dl>
-    </div>
+    </section>
   );
 }
 
-function DiagnosticRow({ label, value }: { label: string; value: string }): ReactElement {
+function SourceFact({ icon: Icon, label, value }: { icon: LucideIcon; label: string; value: string }): ReactElement {
   return (
-    <div className="flex items-start justify-between gap-4">
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="text-right font-mono text-[11px]">{value}</dd>
+    <div className="flex min-w-0 gap-3">
+      <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+      <div className="min-w-0">
+        <dt className="text-xs text-muted-foreground">{label}</dt>
+        <dd className="mt-1 break-all font-medium">{value}</dd>
+      </div>
     </div>
-  );
-}
-
-function EmptyDiagnostics({ scope }: { scope: FeedScope }): ReactElement {
-  return (
-    <p className="text-xs text-muted-foreground leading-5">
-      {scope === 'needs-attention'
-        ? '当前筛选没有异常来源。切回全部来源可以查看最近检查信息。'
-        : '添加来源后，这里会显示最近检查、解析格式和明确的抓取错误。'}
-    </p>
   );
 }
 
@@ -740,11 +1067,7 @@ function AddFeedDialogContent(props: AddFeedDialogContentProps): ReactElement {
             </Button>
           </DialogClose>
           <Button disabled={props.isSubmitting} type="submit">
-            {props.isSubmitting ? (
-              <Spinner aria-hidden="true" data-icon="inline-start" />
-            ) : (
-              <PlusIcon data-icon="inline-start" />
-            )}
+            {props.isSubmitting ? <Spinner /> : <PlusIcon />}
             {props.isSubmitting ? '正在添加' : '确认添加'}
           </Button>
         </DialogFooter>
@@ -755,8 +1078,8 @@ function AddFeedDialogContent(props: AddFeedDialogContentProps): ReactElement {
 
 function StartingState(): ReactElement {
   return (
-    <div className="mx-auto flex min-h-0 flex-1 max-w-2xl flex-col justify-center gap-6 px-8 py-12">
-      <div className="flex items-center gap-2 font-mono text-[10px] text-primary uppercase tracking-[0.16em]">
+    <div className="col-span-2 mx-auto flex min-h-0 w-full max-w-2xl flex-col justify-center gap-6 px-8 py-12">
+      <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.16em] text-primary">
         <Spinner /> Initializing local service
       </div>
       <div className="flex flex-col gap-3">
@@ -764,7 +1087,7 @@ function StartingState(): ReactElement {
         <Skeleton className="h-4 w-full max-w-lg" />
         <Skeleton className="h-4 w-4/5 max-w-md" />
       </div>
-      <p className="text-sm text-muted-foreground">正在启动随应用打包的本地服务并打开用户数据库…</p>
+      <p className="text-sm text-muted-foreground">正在启动随应用打包的本地服务并打开用户数据库...</p>
     </div>
   );
 }
@@ -776,15 +1099,15 @@ function LifecycleFailure({
 }): ReactElement {
   const startupFailure = status.status === 'failed';
   return (
-    <div className="mx-auto flex min-h-0 flex-1 max-w-2xl flex-col justify-center gap-6 px-8 py-12">
-      <div className="font-mono text-[10px] text-destructive uppercase tracking-[0.16em]">
+    <div className="col-span-2 mx-auto flex min-h-0 w-full max-w-2xl flex-col justify-center gap-6 px-8 py-12">
+      <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-destructive">
         Local service unavailable
       </div>
       <div>
         <h1 className="font-serif text-3xl font-semibold tracking-[-0.035em]">
           {startupFailure ? '本地服务启动失败' : '本地服务运行中断'}
         </h1>
-        <p className="mt-2 text-sm text-muted-foreground leading-6">
+        <p className="mt-2 text-sm leading-6 text-muted-foreground">
           {startupFailure ? '订阅功能尚未开放，数据库没有被伪装成可用状态。' : '已有本地数据不会被替换为模拟结果。'}
         </p>
       </div>
@@ -801,12 +1124,8 @@ function LifecycleFailure({
 }
 
 function ServiceStatusBadge({ status }: { status: LocalServiceStatus }): ReactElement {
-  if (status.status === 'ready') {
-    return <Badge variant="secondary">就绪</Badge>;
-  }
-  if (status.status === 'starting') {
-    return <Badge variant="outline">启动中</Badge>;
-  }
+  if (status.status === 'ready') return <Badge variant="secondary">就绪</Badge>;
+  if (status.status === 'starting') return <Badge variant="outline">启动中</Badge>;
   return <Badge variant="destructive">异常</Badge>;
 }
 
@@ -825,11 +1144,7 @@ function NoticeAlert({ notice }: { notice: Notice }): ReactElement {
   );
 }
 
-function feedsForScope(feeds: Feed[], scope: FeedScope): Feed[] {
-  return scope === 'all' ? feeds : feeds.filter((feed) => feed.lastError !== null);
-}
-
-function toErrorNotice(error: unknown): Notice {
+function toErrorNotice(error: unknown, title: string): Notice {
   if (error instanceof FeedActionError) {
     return {
       kind: 'error',
@@ -840,7 +1155,7 @@ function toErrorNotice(error: unknown): Notice {
   }
   return {
     kind: 'error',
-    title: '订阅操作失败',
+    title,
     description: error instanceof Error ? error.message : String(error),
   };
 }
@@ -858,10 +1173,33 @@ function domainFor(value: string): string {
   return new URL(value).hostname;
 }
 
+function domainForNullable(value: string | null): string | null {
+  if (value === null) return null;
+  try {
+    return new URL(value).hostname;
+  } catch {
+    return null;
+  }
+}
+
 function formatLabel(format: Feed['format']): string {
   return format === 'json-feed' ? 'JSON Feed' : format.toUpperCase();
 }
 
 function formatTimestamp(value: number | null): string {
   return value === null ? '尚无成功记录' : dateTimeFormatter.format(value);
+}
+
+function formatCompactTimestamp(value: number): string {
+  return compactDateFormatter.format(value);
+}
+
+function textAsHtml(value: string): string {
+  return `<p>${value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#039;')
+    .replaceAll('\n', '<br>')}</p>`;
 }

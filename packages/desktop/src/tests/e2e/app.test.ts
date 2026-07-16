@@ -32,20 +32,34 @@ test.describe.serial('packaged local application', () => {
     await expect(page.locator('html')).toHaveAttribute('data-platform', 'darwin');
     await expect(page.getByRole('group', { name: '窗口控制' })).toBeHidden();
     const titlebar = page.getByRole('banner', { name: '应用标题栏' });
-    await expect(titlebar).toContainText('订阅');
+    await expect(titlebar).toContainText('阅读器');
+    await expect(titlebar).toContainText('全部条目');
     const sidebarBox = await page.getByTestId('app-sidebar').boundingBox();
+    const entriesBox = await page.getByTestId('entries-pane').boundingBox();
+    const articleBox = await page.getByTestId('article-pane').boundingBox();
     const titlebarBox = await titlebar.boundingBox();
     const sidebarBrandBox = await page.getByTestId('app-sidebar-brand').boundingBox();
     const titlebarContentBox = await page.getByTestId('titlebar-content').boundingBox();
     expect(sidebarBox).not.toBeNull();
+    expect(entriesBox).not.toBeNull();
+    expect(articleBox).not.toBeNull();
     expect(titlebarBox).not.toBeNull();
     expect(sidebarBrandBox).not.toBeNull();
     expect(titlebarContentBox).not.toBeNull();
-    expect(sidebarBox?.width).toBe(216);
-    expect(titlebarBox?.x).toBeGreaterThanOrEqual(216);
-    expect(sidebarBrandBox?.y).toBeGreaterThanOrEqual(46);
-    expect(titlebarContentBox?.x).toBeGreaterThanOrEqual(230);
-    await expect(page.getByRole('heading', { level: 1, name: '订阅你的第一份 Feed' })).toBeVisible();
+    expect(titlebarBox?.x).toBe(0);
+    expect(titlebarBox?.y).toBe(0);
+    expect(titlebarBox?.height).toBe(36);
+    // PingFang/Geist glyphs sit optically high inside their line box; the title receives a 1px visual correction.
+    expect((titlebarContentBox?.y ?? 0) + (titlebarContentBox?.height ?? 0) / 2).toBe(19);
+    expect(sidebarBox?.x).toBe(0);
+    expect(sidebarBox?.y).toBe(36);
+    expect(sidebarBox?.width).toBe(260);
+    expect(entriesBox?.x).toBe(260);
+    expect(entriesBox?.width).toBe(400);
+    expect(articleBox?.x).toBe(660);
+    expect(sidebarBrandBox?.y).toBeGreaterThanOrEqual(36);
+    expect(titlebarContentBox?.x).toBeGreaterThanOrEqual(76);
+    await expect(page.getByRole('heading', { level: 2, name: '还没有可阅读的条目' })).toBeVisible();
     await expect(page.getByTestId('app-version')).toHaveText(`v${packageJson.version}`);
     await expect(page.getByTestId('app-platform')).toHaveText('macOS');
     await expect(page.getByRole('textbox', { name: 'Feed URL' })).toHaveCount(0);
@@ -64,7 +78,10 @@ test.describe.serial('packaged local application', () => {
     await input.fill(LIVE_FEED_URL);
     await expect(input).toHaveValue(LIVE_FEED_URL);
     await dialog.getByRole('button', { name: '确认添加' }).click();
-    await expect(page.getByRole('button', { name: new RegExp(LIVE_FEED_TITLE) })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('button', { name: `阅读来源 ${LIVE_FEED_TITLE}` })).toBeVisible({ timeout: 30_000 });
+    const firstEntry = page.getByRole('button', { name: /^阅读条目 / }).first();
+    await expect(firstEntry).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('article-pane').getByRole('heading', { level: 1 })).toBeVisible();
     await expect(page.getByText(/新增 \d+ 篇条目/)).toBeVisible();
 
     await page.getByTestId('sidebar-add-feed').click();
@@ -83,8 +100,9 @@ test.describe.serial('packaged local application', () => {
     ({ browser, packagedApp, page } = await launchPackagedApp(userDataDirectory));
     page.on('pageerror', (error) => pageErrors.push(error.message));
 
-    await expect(page.getByRole('button', { name: new RegExp(LIVE_FEED_TITLE) })).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByRole('heading', { level: 1, name: LIVE_FEED_TITLE })).toBeVisible();
+    await expect(page.getByRole('button', { name: `阅读来源 ${LIVE_FEED_TITLE}` })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('button', { name: /^阅读条目 / }).first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId('article-pane').getByRole('heading', { level: 1 })).toBeVisible();
     expect(pageErrors).toEqual([]);
   });
 });
