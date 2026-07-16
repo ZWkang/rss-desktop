@@ -78,6 +78,10 @@ describe('feed service', () => {
     expect(service.listFeeds()).toEqual([updated.feed]);
     expect(service.getFeed(created.feed.id)).toEqual(updated.feed);
     expect(service.listEntries(created.feed.id, { limit: 1 }).entries).toHaveLength(1);
+    expect(service.listAllEntries({ limit: 1 })).toEqual({
+      entries: [expect.objectContaining({ feedId: created.feed.id, title: 'Second' })],
+      nextCursor: expect.any(String),
+    });
   });
 
   test('does not create a subscription when parsing fails', async () => {

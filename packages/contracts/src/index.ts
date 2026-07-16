@@ -186,6 +186,8 @@ export const feedEntriesQuerySchema = z.object({
   cursor: z.string().min(1).optional(),
 });
 
+export const entriesQuerySchema = feedEntriesQuerySchema;
+
 export const feedEntriesResponseSchema = z.object({
   success: z.literal(true),
   data: z.object({
@@ -193,6 +195,8 @@ export const feedEntriesResponseSchema = z.object({
     nextCursor: z.string().min(1).nullable(),
   }),
 });
+
+export const entriesResponseSchema = feedEntriesResponseSchema;
 
 export const feedAlreadyExistsErrorResponseSchema = z.object({
   success: z.literal(false),
@@ -213,6 +217,20 @@ export const refreshFeedActionResultSchema = z.union([refreshFeedResponseSchema,
 export const feedListActionResultSchema = z.union([feedListResponseSchema, apiErrorResponseSchema]);
 export const feedActionResultSchema = z.union([feedResponseSchema, apiErrorResponseSchema]);
 export const feedEntriesActionResultSchema = z.union([feedEntriesResponseSchema, apiErrorResponseSchema]);
+export const entriesActionResultSchema = z.union([entriesResponseSchema, apiErrorResponseSchema]);
+
+export const mediaCacheStatusSchema = z.object({
+  byteCount: z.number().int().nonnegative(),
+  entryCount: z.number().int().nonnegative(),
+  maxByteCount: z.number().int().positive(),
+});
+
+export const mediaCacheResponseSchema = z.object({
+  success: z.literal(true),
+  data: mediaCacheStatusSchema,
+});
+
+export const mediaCacheActionResultSchema = z.union([mediaCacheResponseSchema, apiErrorResponseSchema]);
 
 export type ApiErrorResponse = z.infer<typeof apiErrorResponseSchema>;
 export type AppMetadata = z.infer<typeof appMetadataSchema>;
@@ -220,6 +238,9 @@ export type CreateFeedRequest = z.infer<typeof createFeedRequestSchema>;
 export type CreateFeedActionResult = z.infer<typeof createFeedActionResultSchema>;
 export type CreateFeedResponse = z.infer<typeof createFeedResponseSchema>;
 export type Entry = z.infer<typeof entrySchema>;
+export type EntriesActionResult = z.infer<typeof entriesActionResultSchema>;
+export type EntriesQuery = z.infer<typeof entriesQuerySchema>;
+export type EntriesResponse = z.infer<typeof entriesResponseSchema>;
 export type Feed = z.infer<typeof feedSchema>;
 export type FeedAlreadyExistsErrorResponse = z.infer<typeof feedAlreadyExistsErrorResponseSchema>;
 export type FeedActionResult = z.infer<typeof feedActionResultSchema>;
@@ -236,6 +257,9 @@ export type FeedResponse = z.infer<typeof feedResponseSchema>;
 export type HealthResponse = z.infer<typeof healthResponseSchema>;
 export type LocalServiceError = z.infer<typeof localServiceErrorSchema>;
 export type LocalServiceStatus = z.infer<typeof localServiceStatusSchema>;
+export type MediaCacheActionResult = z.infer<typeof mediaCacheActionResultSchema>;
+export type MediaCacheResponse = z.infer<typeof mediaCacheResponseSchema>;
+export type MediaCacheStatus = z.infer<typeof mediaCacheStatusSchema>;
 export type ServerEnvironment = z.infer<typeof serverEnvironmentSchema>;
 export type ServiceIndexResponse = z.infer<typeof serviceIndexResponseSchema>;
 export type SidecarFailureEvent = z.infer<typeof sidecarFailureEventSchema>;

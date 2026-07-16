@@ -1,5 +1,6 @@
 import {
   createFeedActionResultSchema,
+  entriesActionResultSchema,
   feedActionResultSchema,
   feedEntriesActionResultSchema,
   feedListActionResultSchema,
@@ -7,6 +8,8 @@ import {
   refreshFeedActionResultSchema,
   type CreateFeedRequest,
   type CreateFeedResponse,
+  type EntriesQuery,
+  type EntriesResponse,
   type FeedEntriesQuery,
   type FeedEntriesResponse,
   type FeedListResponse,
@@ -50,6 +53,11 @@ export async function getFeed(feedId: string): Promise<FeedResponse['data']['fee
 
 export async function refreshFeed(feedId: string): Promise<RefreshFeedResponse['data']> {
   const result = refreshFeedActionResultSchema.parse(await ipc.client.feed.refreshFeed({ feedId }));
+  return unwrap(result);
+}
+
+export async function listAllEntries(query: EntriesQuery): Promise<EntriesResponse['data']> {
+  const result = entriesActionResultSchema.parse(await ipc.client.feed.listAllEntries(query));
   return unwrap(result);
 }
 

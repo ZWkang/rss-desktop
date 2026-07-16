@@ -4,6 +4,7 @@ const feedClient = vi.hoisted(() => ({
   createFeed: vi.fn(),
   getFeed: vi.fn(),
   getLocalServiceStatus: vi.fn(),
+  listAllEntries: vi.fn(),
   listEntries: vi.fn(),
   listFeeds: vi.fn(),
   refreshFeed: vi.fn(),
@@ -11,7 +12,7 @@ const feedClient = vi.hoisted(() => ({
 
 vi.mock('@/ipc/manager', () => ({ ipc: { client: { feed: feedClient } } }));
 
-import { createFeed, FeedActionError, getLocalServiceStatus, listFeeds } from '@/actions/feed';
+import { createFeed, FeedActionError, getLocalServiceStatus, listAllEntries, listFeeds } from '@/actions/feed';
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -28,6 +29,13 @@ describe('feed renderer actions', () => {
   test('parses successful feed data again after crossing IPC', async () => {
     feedClient.listFeeds.mockResolvedValue({ success: true, data: { feeds: [] } });
     await expect(listFeeds()).resolves.toEqual([]);
+  });
+
+  test('parses a global entry page through one typed IPC action', async () => {
+    feedClient.listAllEntries.mockResolvedValue({ success: true, data: { entries: [], nextCursor: null } });
+
+    await expect(listAllEntries({ limit: 25 })).resolves.toEqual({ entries: [], nextCursor: null });
+    expect(feedClient.listAllEntries).toHaveBeenCalledWith({ limit: 25 });
   });
 
   test('preserves duplicate feed details as a typed action error', async () => {

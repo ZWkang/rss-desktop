@@ -8,6 +8,7 @@ describe('loadServerConfig', () => {
 
     expect(config.serviceName).toBe('@agent-collab/server');
     expect(config.databasePath).toBe('data/agent-collab-dev.sqlite');
+    expect(config.mediaCachePath).toBe('data/agent-collab-media-cache');
     expect(config.host).toBe('127.0.0.1');
     expect(config.port).toBe(8787);
   });
@@ -23,16 +24,19 @@ describe('loadServerConfig', () => {
     const config = loadServerConfig({
       NODE_ENV: 'test',
       DATABASE_PATH: ':memory:',
+      MEDIA_CACHE_PATH: '/tmp/agent-collab-media-cache',
       LOCAL_API_TOKEN: 'test-token',
     });
 
     expect(config.databasePath).toBe(':memory:');
+    expect(config.mediaCachePath).toBe('/tmp/agent-collab-media-cache');
   });
 
   test('accepts port zero so the desktop sidecar can use an operating-system assigned port', () => {
     const config = loadServerConfig({
       NODE_ENV: 'development',
       DATABASE_PATH: '/tmp/agent-collab-sidecar.sqlite',
+      MEDIA_CACHE_PATH: '/tmp/agent-collab-media-cache',
       SERVER_PORT: '0',
     });
 
@@ -41,12 +45,17 @@ describe('loadServerConfig', () => {
 
   test('requires and exposes a local API token for a production sidecar', () => {
     expect(() =>
-      loadServerConfig({ NODE_ENV: 'production', DATABASE_PATH: '/tmp/agent-collab-sidecar.sqlite' }),
+      loadServerConfig({
+        NODE_ENV: 'production',
+        DATABASE_PATH: '/tmp/agent-collab-sidecar.sqlite',
+        MEDIA_CACHE_PATH: '/tmp/agent-collab-media-cache',
+      }),
     ).toThrow('LOCAL_API_TOKEN is required when NODE_ENV is production');
 
     const config = loadServerConfig({
       NODE_ENV: 'production',
       DATABASE_PATH: '/tmp/agent-collab-sidecar.sqlite',
+      MEDIA_CACHE_PATH: '/tmp/agent-collab-media-cache',
       LOCAL_API_TOKEN: 'desktop-launch-token',
     });
 

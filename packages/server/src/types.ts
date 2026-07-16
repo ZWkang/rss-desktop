@@ -10,6 +10,7 @@ export type ServerConfig = {
   serviceName: string;
   serviceVersion: string;
   databasePath: string;
+  mediaCachePath: string;
   localApiToken?: string;
 };
 

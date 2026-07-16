@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
-import { app, BrowserWindow, Menu, shell, type MenuItemConstructorOptions } from 'electron';
+import { app, BrowserWindow, Menu, protocol, shell, type MenuItemConstructorOptions } from 'electron';
 import { ipcMain } from 'electron/main';
 import { installExtension, REACT_DEVELOPER_TOOLS } from 'electron-devtools-installer';
 
@@ -10,6 +10,7 @@ import { ipcContext } from './ipc/context';
 import { rpcHandler } from './ipc/handler';
 import { createLocalServiceManager, type LocalServiceManager } from './local-service/manager';
 import { resolveLocalSidecarPaths } from './local-service/path';
+import { createMediaProtocolHandler, MEDIA_PROTOCOL_SCHEME } from './media/protocol';
 import { getBasePath } from './utils/path';
 
 const requireFromMain = createRequire(path.join(getBasePath(), 'main.js'));
@@ -21,6 +22,9 @@ if (isSquirrelStartup) {
 }
 
 app.setName(PRODUCT_NAME);
+protocol.registerSchemesAsPrivileged([
+  { scheme: MEDIA_PROTOCOL_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } },
+]);
 
 let localServiceManager: LocalServiceManager | undefined;
 let shutdownStarted = false;
@@ -44,7 +48,7 @@ function createWindow(): BrowserWindow {
       sandbox: true,
     },
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : undefined,
-    trafficLightPosition: process.platform === 'darwin' ? { x: 14, y: 14 } : undefined,
+    trafficLightPosition: process.platform === 'darwin' ? { x: 14, y: 12 } : undefined,
   });
   ipcContext.setMainWindow(mainWindow);
 
@@ -165,9 +169,17 @@ void app.whenReady().then(async () => {
         desktopPackagePath: app.getAppPath(),
       }),
       databasePath: path.join(app.getPath('userData'), 'agent-collab.sqlite'),
+      mediaCachePath: path.join(app.getPath('userData'), 'media-cache'),
       startupTimeoutMs: 10_000,
     });
     ipcContext.setLocalServiceManager(localServiceManager);
+    await protocol.handle(
+      MEDIA_PROTOCOL_SCHEME,
+      createMediaProtocolHandler(() => {
+        if (localServiceManager === undefined) throw new Error('Local service manager is not available');
+        return localServiceManager;
+      }),
+    );
     createWindow();
     void localServiceManager.start().catch((error: unknown) => {
       console.error('本地服务启动失败：', error);

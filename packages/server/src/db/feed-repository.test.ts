@@ -53,6 +53,24 @@ const ENTRIES: Entry[] = [
   },
 ];
 
+const SECOND_FEED: Feed = {
+  ...FEED,
+  id: 'feed-2',
+  url: 'https://second.example.com/feed.xml',
+  siteUrl: 'https://second.example.com/',
+  title: 'Second Feed',
+  createdAtMs: 500,
+};
+
+const SECOND_FEED_ENTRY: Entry = {
+  ...ENTRIES[0],
+  id: 'entry-3',
+  feedId: SECOND_FEED.id,
+  sourceKey: 'guid:3',
+  url: 'https://second.example.com/posts/3',
+  title: 'Third',
+};
+
 describe('feed repository', () => {
   test('persists subscriptions transactionally and returns stable data after reopening the file', () => {
     const directory = mkdtempSync(join(tmpdir(), 'agent-collab-feed-repository-'));
@@ -81,6 +99,16 @@ describe('feed repository', () => {
         entries: [ENTRIES[1]],
         nextCursor: null,
       });
+
+      reopenedRepository.createFeed(SECOND_FEED, [SECOND_FEED_ENTRY]);
+      const allEntriesFirstPage = reopenedRepository.listAllEntries({ limit: 2 });
+      expect(allEntriesFirstPage).toEqual({
+        entries: [SECOND_FEED_ENTRY, ENTRIES[0]],
+        nextCursor: expect.any(String),
+      });
+      expect(
+        reopenedRepository.listAllEntries({ limit: 2, cursor: allEntriesFirstPage.nextCursor ?? undefined }),
+      ).toEqual({ entries: [ENTRIES[1]], nextCursor: null });
       reopenedDatabase.close();
     } finally {
       rmSync(directory, { recursive: true, force: true });

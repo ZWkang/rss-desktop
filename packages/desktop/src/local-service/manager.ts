@@ -16,6 +16,7 @@ export type CreateLocalServiceManagerOptions = {
   runtimePath: string;
   entrypointPath: string;
   databasePath: string;
+  mediaCachePath: string;
   startupTimeoutMs: number;
   shutdownTimeoutMs?: number;
   onProcessStarted?: (pid: number) => void;
@@ -90,6 +91,7 @@ export function createLocalServiceManager(options: CreateLocalServiceManagerOpti
         env: {
           ...process.env,
           DATABASE_PATH: options.databasePath,
+          MEDIA_CACHE_PATH: options.mediaCachePath,
           LOCAL_API_TOKEN: localApiToken,
           NODE_ENV: 'production',
           SERVER_HOST: '127.0.0.1',

@@ -23,6 +23,7 @@ describe('startServer', () => {
           serviceName: '@agent-collab/server',
           serviceVersion: '0.1.0',
           databasePath: directory,
+          mediaCachePath: join(directory, 'media-cache'),
         });
       } catch (error) {
         startupError = error;
@@ -43,6 +44,7 @@ describe('startServer', () => {
       serviceName: '@agent-collab/server',
       serviceVersion: '0.1.0',
       databasePath: join(directory, 'server.sqlite'),
+      mediaCachePath: join(directory, 'media-cache'),
     };
     const runningServer = startServer(config);
 
@@ -78,6 +80,7 @@ describe('startServer', () => {
         serviceName: '@agent-collab/server',
         serviceVersion: '0.1.0',
         databasePath: join(directory, 'server.sqlite'),
+        mediaCachePath: join(directory, 'media-cache'),
       },
       { logger },
     );

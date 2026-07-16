@@ -8,6 +8,7 @@ const DEFAULT_SERVER_PORT = 8787;
 const DEFAULT_SERVICE_NAME = '@agent-collab/server';
 const DEFAULT_SERVICE_VERSION = '0.1.0';
 const DEFAULT_DEVELOPMENT_DATABASE_PATH = 'data/agent-collab-dev.sqlite';
+const DEFAULT_DEVELOPMENT_MEDIA_CACHE_PATH = 'data/agent-collab-media-cache';
 
 function emptyStringToUndefined(value: unknown): unknown {
   return value === '' ? undefined : value;
@@ -25,6 +26,7 @@ const rawServerConfigSchema = z.object({
   SERVICE_VERSION: optionalTextSchema,
   npm_package_version: optionalTextSchema,
   DATABASE_PATH: optionalTextSchema,
+  MEDIA_CACHE_PATH: optionalTextSchema,
   LOCAL_API_TOKEN: optionalTextSchema,
 });
 
@@ -51,8 +53,15 @@ function toServerConfig(rawConfig: RawServerConfig): ServerConfig {
     serviceName: rawConfig.SERVICE_NAME,
     serviceVersion: rawConfig.SERVICE_VERSION ?? rawConfig.npm_package_version ?? DEFAULT_SERVICE_VERSION,
     databasePath: resolveDatabasePath(rawConfig.NODE_ENV, rawConfig.DATABASE_PATH),
+    mediaCachePath: resolveMediaCachePath(rawConfig.NODE_ENV, rawConfig.MEDIA_CACHE_PATH),
     localApiToken: resolveLocalApiToken(rawConfig.NODE_ENV, rawConfig.LOCAL_API_TOKEN),
   };
+}
+
+function resolveMediaCachePath(environment: ServerEnvironment, mediaCachePath: string | undefined): string {
+  if (mediaCachePath !== undefined) return mediaCachePath;
+  if (environment === 'development') return DEFAULT_DEVELOPMENT_MEDIA_CACHE_PATH;
+  throw new Error(`MEDIA_CACHE_PATH is required when NODE_ENV is ${environment}`);
 }
 
 function resolveDatabasePath(environment: ServerEnvironment, databasePath: string | undefined): string {

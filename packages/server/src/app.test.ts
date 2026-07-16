@@ -6,6 +6,7 @@ import { createDatabase, type AgentCollabDatabase } from './db/client';
 import { createFeedRepository } from './db/feed-repository';
 import { createFeedService, type FeedService } from './feed/service';
 import type { Logger } from './lib/logger';
+import type { MediaService } from './media/service';
 import type { ServerConfig } from './types';
 
 const testConfig: ServerConfig = {
@@ -15,6 +16,7 @@ const testConfig: ServerConfig = {
   serviceName: '@agent-collab/server',
   serviceVersion: '0.1.0',
   databasePath: ':memory:',
+  mediaCachePath: '/tmp/agent-collab-test-media-cache',
 };
 
 const noop = (): void => {};
@@ -28,6 +30,13 @@ const noopLogger: Logger = {
 
 let database: AgentCollabDatabase;
 let feedService: FeedService;
+const mediaService: MediaService = {
+  get: async () => {
+    throw new Error('Media is not requested by app index tests');
+  },
+  getCacheStatus: async () => ({ byteCount: 0, entryCount: 0, maxByteCount: 1_073_741_824 }),
+  clearCache: async () => ({ byteCount: 0, entryCount: 0, maxByteCount: 1_073_741_824 }),
+};
 
 beforeAll(() => {
   database = createDatabase({ path: ':memory:' });
@@ -38,7 +47,7 @@ beforeAll(() => {
 afterAll(() => database.close());
 
 function createTestApp(config: ServerConfig = testConfig) {
-  return createApp({ config, logger: noopLogger, feedService });
+  return createApp({ config, logger: noopLogger, feedService, mediaService });
 }
 
 describe('createApp', () => {
@@ -49,7 +58,7 @@ describe('createApp', () => {
     const parsed = serviceIndexResponseSchema.parse(await response.json());
 
     expect(response.status).toBe(200);
-    expect(parsed.data.endpoints).toEqual(['/api', '/api/health', '/api/feeds']);
+    expect(parsed.data.endpoints).toEqual(['/api', '/api/health', '/api/feeds', '/api/entries', '/api/media']);
     expect(parsed.data.requestId).toBe('root-request');
   });
 
@@ -58,7 +67,7 @@ describe('createApp', () => {
     const parsed = serviceIndexResponseSchema.parse(await response.json());
 
     expect(response.status).toBe(200);
-    expect(parsed.data.endpoints).toEqual(['/api/health', '/api/feeds']);
+    expect(parsed.data.endpoints).toEqual(['/api/health', '/api/feeds', '/api/entries', '/api/media']);
   });
 
   test('responds to health checks with real configuration and request context', async () => {

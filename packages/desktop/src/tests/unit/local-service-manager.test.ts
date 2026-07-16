@@ -53,10 +53,12 @@ describe('local service manager', () => {
     expect(existsSync(SIDECAR_ENTRYPOINT)).toBe(true);
     testDirectory = mkdtempSync(join(tmpdir(), 'agent-collab-desktop-sidecar-'));
     const databasePath = join(testDirectory, 'rss-reader.sqlite');
+    const mediaCachePath = join(testDirectory, 'media-cache');
     manager = createLocalServiceManager({
       runtimePath: SIDECAR_RUNTIME,
       entrypointPath: SIDECAR_ENTRYPOINT,
       databasePath,
+      mediaCachePath,
       startupTimeoutMs: 10_000,
     });
 
@@ -71,7 +73,13 @@ describe('local service manager', () => {
     expect(health.data.status).toBe('ok');
     const feedsResponse = await manager.request('/api/feeds');
     expect(feedListResponseSchema.parse(await feedsResponse.json()).data.feeds).toEqual([]);
+    const mediaCacheResponse = await manager.request('/api/media/cache');
+    expect(await mediaCacheResponse.json()).toEqual({
+      success: true,
+      data: { byteCount: 0, entryCount: 0, maxByteCount: 1_073_741_824 },
+    });
     expect(existsSync(databasePath)).toBe(true);
+    expect(existsSync(mediaCachePath)).toBe(true);
     expect(Object.keys(manager)).not.toContain('localApiToken');
     expect(Object.keys(manager)).not.toContain('baseUrl');
   });
@@ -87,6 +95,7 @@ describe('local service manager', () => {
       runtimePath,
       entrypointPath,
       databasePath: join(testDirectory, 'rss-reader.sqlite'),
+      mediaCachePath: join(testDirectory, 'media-cache'),
       startupTimeoutMs: 10,
     });
 
@@ -105,6 +114,7 @@ describe('local service manager', () => {
       runtimePath: join(testDirectory, 'missing-sidecar-runtime'),
       entrypointPath: join(testDirectory, 'missing-sidecar-entrypoint.js'),
       databasePath: join(testDirectory, 'rss-reader.sqlite'),
+      mediaCachePath: join(testDirectory, 'media-cache'),
       startupTimeoutMs: 100,
     });
 
@@ -121,6 +131,7 @@ describe('local service manager', () => {
       runtimePath: SIDECAR_RUNTIME,
       entrypointPath: SIDECAR_ENTRYPOINT,
       databasePath: testDirectory,
+      mediaCachePath: join(testDirectory, 'media-cache'),
       startupTimeoutMs: 10_000,
     });
 
@@ -138,6 +149,7 @@ describe('local service manager', () => {
       runtimePath: SIDECAR_RUNTIME,
       entrypointPath: SIDECAR_ENTRYPOINT,
       databasePath: join(testDirectory, 'rss-reader.sqlite'),
+      mediaCachePath: join(testDirectory, 'media-cache'),
       startupTimeoutMs: 10_000,
       onProcessStarted: (pid) => {
         sidecarPid = pid;

@@ -10,11 +10,13 @@ import { createRequestLogger } from './middleware/request-logger';
 import { createApiRoutes } from './routes';
 import type { Logger } from './lib/logger';
 import type { FeedService } from './feed/service';
+import type { MediaService } from './media/service';
 import type { App, AppBindings, ServerConfig } from './types';
 
 export type CreateAppOptions = {
   config: ServerConfig;
   feedService: FeedService;
+  mediaService: MediaService;
   logger?: Logger;
 };
 
@@ -33,13 +35,13 @@ export function createApp(options: CreateAppOptions): App {
       data: {
         serviceName: options.config.serviceName,
         serviceVersion: options.config.serviceVersion,
-        endpoints: ['/api', '/api/health', '/api/feeds'],
+        endpoints: ['/api', '/api/health', '/api/feeds', '/api/entries', '/api/media'],
         requestId: context.get('requestId'),
       },
     };
     return context.json(response);
   });
-  app.route('/api', createApiRoutes(options.config, options.feedService));
+  app.route('/api', createApiRoutes(options.config, options.feedService, options.mediaService));
   app.notFound((context) =>
     context.json(
       createErrorResponse({

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import {
   apiErrorResponseSchema,
   createFeedResponseSchema,
+  entriesResponseSchema,
   feedAlreadyExistsErrorResponseSchema,
   feedEntriesResponseSchema,
   feedListResponseSchema,
@@ -15,6 +16,7 @@ import { createDatabase, type AgentCollabDatabase } from '../db/client';
 import { createFeedRepository } from '../db/feed-repository';
 import { createFeedService } from '../feed/service';
 import type { Logger } from '../lib/logger';
+import type { MediaService } from '../media/service';
 import type { App, ServerConfig } from '../types';
 
 const noop = (): void => {};
@@ -32,6 +34,14 @@ const config: ServerConfig = {
   serviceName: '@agent-collab/server',
   serviceVersion: '0.1.0',
   databasePath: ':memory:',
+  mediaCachePath: '/tmp/agent-collab-route-media-cache',
+};
+const mediaService: MediaService = {
+  get: async () => {
+    throw new Error('Media is not requested by feed route tests');
+  },
+  getCacheStatus: async () => ({ byteCount: 0, entryCount: 0, maxByteCount: 1_073_741_824 }),
+  clearCache: async () => ({ byteCount: 0, entryCount: 0, maxByteCount: 1_073_741_824 }),
 };
 
 let database: AgentCollabDatabase;
@@ -65,6 +75,7 @@ beforeEach(() => {
       repository: createFeedRepository(database.connection),
       addressPolicy: { assertAllowed: async () => {} },
     }),
+    mediaService,
   });
 });
 
@@ -102,6 +113,9 @@ describe('/api/feeds', () => {
     );
     expect(entries.data.entries).toHaveLength(1);
 
+    const allEntries = entriesResponseSchema.parse(await (await app.request('/api/entries?limit=1')).json());
+    expect(allEntries.data.entries).toEqual([expect.objectContaining({ feedId: created.data.feed.id })]);
+
     const refresh = refreshFeedResponseSchema.parse(
       await (await app.request(`/api/feeds/${created.data.feed.id}/refresh`, { method: 'POST' })).json(),
     );
@@ -131,5 +145,14 @@ describe('/api/feeds', () => {
     });
     expect(invalidFeed.status).toBe(422);
     expect(apiErrorResponseSchema.parse(await invalidFeed.json()).error.code).toBe('FEED_FORMAT_UNSUPPORTED');
+
+    const invalidEntries = await app.request('/api/entries?limit=101', {
+      headers: { 'x-request-id': 'invalid-entries-request' },
+    });
+    expect(invalidEntries.status).toBe(400);
+    expect(apiErrorResponseSchema.parse(await invalidEntries.json()).error).toMatchObject({
+      code: 'INVALID_REQUEST',
+      requestId: 'invalid-entries-request',
+    });
   });
 });

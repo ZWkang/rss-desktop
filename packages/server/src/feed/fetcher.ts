@@ -1,11 +1,13 @@
-import { lookup } from 'node:dns/promises';
-import { isIP } from 'node:net';
-
 import type { FeedErrorCode } from '@agent-collab/contracts';
 
-export type FeedAddressPolicy = {
-  assertAllowed: (url: URL) => Promise<void>;
-};
+import {
+  defaultPublicAddressPolicy,
+  REDIRECT_STATUSES,
+  safeUrlLabel,
+  type PublicAddressPolicy,
+} from '../net/public-address';
+
+export type FeedAddressPolicy = PublicAddressPolicy;
 
 export type FetchFeedDocumentOptions = {
   addressPolicy?: FeedAddressPolicy;
@@ -38,38 +40,7 @@ export class FeedFetchError extends Error {
 const DEFAULT_TIMEOUT_MS = 15_000;
 const DEFAULT_MAX_REDIRECTS = 5;
 const DEFAULT_MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
-const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
-
-export const defaultFeedAddressPolicy: FeedAddressPolicy = {
-  assertAllowed: async (url) => {
-    assertHttpProtocol(url);
-    const hostname = stripIpv6Brackets(url.hostname).toLowerCase();
-    if (hostname === 'localhost' || hostname.endsWith('.localhost')) {
-      throw new Error(`Local hostname is blocked: ${hostname}`);
-    }
-
-    let addresses: string[];
-    if (isIP(hostname) !== 0) {
-      addresses = [hostname];
-    } else {
-      try {
-        addresses = (await lookup(hostname, { all: true, verbatim: true })).map((result) => result.address);
-      } catch (error) {
-        throw new FeedFetchError('FEED_FETCH_FAILED', `Failed to resolve feed hostname: ${hostname}`, null, {
-          cause: error,
-        });
-      }
-    }
-    if (addresses.length === 0) {
-      throw new FeedFetchError('FEED_FETCH_FAILED', `Feed hostname resolved to no addresses: ${hostname}`);
-    }
-    for (const address of addresses) {
-      if (!isPublicAddress(address)) {
-        throw new Error(`Feed hostname resolves to a blocked address: ${address}`);
-      }
-    }
-  },
-};
+export const defaultFeedAddressPolicy: FeedAddressPolicy = defaultPublicAddressPolicy;
 
 export function normalizeFeedUrl(input: string): string {
   let url: URL;
@@ -226,46 +197,6 @@ function assertHttpProtocol(url: URL): void {
   }
 }
 
-function stripIpv6Brackets(hostname: string): string {
-  return hostname.startsWith('[') && hostname.endsWith(']') ? hostname.slice(1, -1) : hostname;
-}
-
-function isPublicAddress(address: string): boolean {
-  const family = isIP(address);
-  if (family === 4) {
-    const octets = address.split('.').map(Number);
-    const [first = -1, second = -1, third = -1] = octets;
-    return !(
-      first === 0 ||
-      first === 10 ||
-      first === 127 ||
-      (first === 100 && second >= 64 && second <= 127) ||
-      (first === 169 && second === 254) ||
-      (first === 172 && second >= 16 && second <= 31) ||
-      (first === 192 && second === 0 && third === 0) ||
-      (first === 192 && second === 0 && third === 2) ||
-      (first === 192 && second === 168) ||
-      (first === 198 && (second === 18 || second === 19 || (second === 51 && third === 100))) ||
-      (first === 203 && second === 0 && third === 113) ||
-      first >= 224
-    );
-  }
-  if (family === 6) {
-    const normalized = address.toLowerCase();
-    return !(
-      normalized === '::' ||
-      normalized === '::1' ||
-      normalized.startsWith('::ffff:') ||
-      normalized.startsWith('fc') ||
-      normalized.startsWith('fd') ||
-      /^fe[89ab]/.test(normalized) ||
-      normalized.startsWith('ff') ||
-      normalized.startsWith('2001:db8:')
-    );
-  }
-  return false;
-}
-
 function assertPositiveInteger(value: number, name: string): void {
   if (!Number.isInteger(value) || value <= 0) {
     throw new Error(`${name} must be a positive integer`);
@@ -276,10 +207,6 @@ function assertNonnegativeInteger(value: number, name: string): void {
   if (!Number.isInteger(value) || value < 0) {
     throw new Error(`${name} must be a nonnegative integer`);
   }
-}
-
-function safeUrlLabel(url: URL): string {
-  return `${url.origin}${url.pathname}`;
 }
 
 function errorMessage(error: unknown): string {

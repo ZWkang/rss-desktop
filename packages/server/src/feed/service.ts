@@ -5,6 +5,8 @@ import {
   type CreateFeedRequest,
   type CreateFeedResponse,
   type Entry,
+  type EntriesQuery,
+  type EntriesResponse,
   type Feed,
   type FeedEntriesQuery,
   type FeedEntriesResponse,
@@ -37,6 +39,7 @@ export type FeedService = {
   refreshFeed: (feedId: string) => Promise<RefreshFeedResponse['data']>;
   listFeeds: () => FeedListResponse['data']['feeds'];
   getFeed: (feedId: string) => FeedResponse['data']['feed'];
+  listAllEntries: (query: EntriesQuery) => EntriesResponse['data'];
   listEntries: (feedId: string, query: FeedEntriesQuery) => FeedEntriesResponse['data'];
 };
 
@@ -136,6 +139,7 @@ export function createFeedService(options: CreateFeedServiceOptions): FeedServic
       }
       return feed;
     },
+    listAllEntries: (query) => repository.listAllEntries(query),
     listEntries: (feedId, query) => {
       if (repository.getFeed(feedId) === null) {
         throw notFound(feedId);

@@ -1,6 +1,8 @@
 import {
   createFeedActionResultSchema,
   createFeedRequestSchema,
+  entriesActionResultSchema,
+  entriesQuerySchema,
   feedActionResultSchema,
   feedEntriesActionResultSchema,
   feedEntriesQuerySchema,
@@ -49,16 +51,26 @@ export const refreshFeed = os
     ),
   );
 
+export const listAllEntries = os
+  .input(entriesQuerySchema)
+  .handler(async ({ input }) =>
+    entriesActionResultSchema.parse(await requestJson(`/api/entries?${entrySearchParams(input).toString()}`)),
+  );
+
 export const listEntries = os.input(feedEntriesInputSchema).handler(async ({ input }) => {
   const query = feedEntriesQuerySchema.parse(input);
+  return feedEntriesActionResultSchema.parse(
+    await requestJson(`/api/feeds/${encodeURIComponent(input.feedId)}/entries?${entrySearchParams(query).toString()}`),
+  );
+});
+
+function entrySearchParams(query: { limit: number; cursor?: string }): URLSearchParams {
   const search = new URLSearchParams({ limit: String(query.limit) });
   if (query.cursor !== undefined) {
     search.set('cursor', query.cursor);
   }
-  return feedEntriesActionResultSchema.parse(
-    await requestJson(`/api/feeds/${encodeURIComponent(input.feedId)}/entries?${search.toString()}`),
-  );
-});
+  return search;
+}
 
 async function requestJson(path: string, init?: RequestInit): Promise<unknown> {
   const response = await ipcContext.localService.request(path, init);

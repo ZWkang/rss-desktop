@@ -55,6 +55,7 @@ export type FeedRepository = {
   getFeed: (id: string) => Feed | null;
   getFeedByUrl: (url: string) => Feed | null;
   listFeeds: () => Feed[];
+  listAllEntries: (options: { limit: number; cursor?: string }) => EntryPage;
   listEntries: (feedId: string, options: { limit: number; cursor?: string }) => EntryPage;
   recordSuccessfulFetch: (feed: Feed, entries: Entry[]) => { feed: Feed; insertedEntryCount: number };
   recordFetchFailure: (feedId: string, error: FeedLastError) => Feed;
@@ -161,7 +162,8 @@ export function createFeedRepository(connection: Database): FeedRepository {
         .query<FeedRow, []>(`${FEED_SELECT} GROUP BY feeds.id ORDER BY feeds.created_at_ms DESC, feeds.id ASC`)
         .all()
         .map(mapFeedRow),
-    listEntries: (feedId, options) => listEntries(connection, feedId, options),
+    listAllEntries: (options) => listEntryPage(connection, null, options),
+    listEntries: (feedId, options) => listEntryPage(connection, feedId, options),
     recordSuccessfulFetch: (feed, entries) => successfulFetchTransaction(feed, entries),
     recordFetchFailure: (feedId, error) => {
       const parsedError = feedLastErrorSchema.parse(error);
@@ -277,7 +279,11 @@ function mapFeedRow(row: FeedRow): Feed {
   });
 }
 
-function listEntries(connection: Database, feedId: string, options: { limit: number; cursor?: string }): EntryPage {
+function listEntryPage(
+  connection: Database,
+  feedId: string | null,
+  options: { limit: number; cursor?: string },
+): EntryPage {
   if (!Number.isInteger(options.limit) || options.limit < 1 || options.limit > 100) {
     throw new Error(`Entry page limit must be an integer between 1 and 100: ${options.limit}`);
   }
@@ -287,7 +293,7 @@ function listEntries(connection: Database, feedId: string, options: { limit: num
     .query<EntryRow, EntryPageBindings>(
       `
       SELECT * FROM entries
-      WHERE feed_id = $feedId
+      WHERE ($feedId IS NULL OR feed_id = $feedId)
         AND (
           $cursorCreatedAtMs IS NULL
           OR created_at_ms < $cursorCreatedAtMs
@@ -316,7 +322,7 @@ function listEntries(connection: Database, feedId: string, options: { limit: num
 }
 
 type EntryPageBindings = {
-  $feedId: string;
+  $feedId: string | null;
   $cursorCreatedAtMs: number | null;
   $cursorId: string | null;
   $limit: number;

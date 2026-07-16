@@ -6,6 +6,8 @@ import { createDatabase } from './db/client';
 import { createFeedRepository } from './db/feed-repository';
 import { createFeedService } from './feed/service';
 import { createLogger } from './lib/logger';
+import { createMediaCache } from './media/cache';
+import { createMediaService } from './media/service';
 import type { Logger } from './lib/logger';
 import type { RunningServer, ServerConfig } from './types';
 
@@ -54,6 +56,7 @@ export function startServer(
     config,
     logger,
     feedService: createFeedService({ repository: createFeedRepository(database.connection) }),
+    mediaService: createMediaService({ cache: createMediaCache({ directory: config.mediaCachePath }) }),
   });
   let server: ReturnType<typeof Bun.serve>;
   try {

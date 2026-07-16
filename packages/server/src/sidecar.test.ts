@@ -20,6 +20,7 @@ describe('bundled local sidecar', () => {
     const child = spawn(SIDECAR_RUNTIME, [SIDECAR_ENTRYPOINT], {
       env: {
         DATABASE_PATH: join(directory, 'sidecar.sqlite'),
+        MEDIA_CACHE_PATH: join(directory, 'media-cache'),
         LOCAL_API_TOKEN: localApiToken,
         NODE_ENV: 'test',
         PATH: '/usr/bin:/bin',

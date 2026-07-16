@@ -6,11 +6,16 @@ import {
   createFeedRequestSchema,
   createFeedResponseSchema,
   entrySchema,
+  entriesActionResultSchema,
+  entriesQuerySchema,
+  entriesResponseSchema,
   feedEntriesResponseSchema,
   feedListResponseSchema,
   feedResponseSchema,
   healthResponseSchema,
   localServiceStatusSchema,
+  mediaCacheActionResultSchema,
+  mediaCacheResponseSchema,
   refreshFeedResponseSchema,
   serviceIndexResponseSchema,
   sidecarFailureEventSchema,
@@ -184,6 +189,18 @@ describe('shared contracts', () => {
     expect(
       feedEntriesResponseSchema.parse({ success: true, data: { entries: [entry], nextCursor: null } }).data.entries[0],
     ).toEqual(entry);
+    expect(entriesQuerySchema.parse({})).toEqual({ limit: 50 });
+    expect(entriesQuerySchema.parse({ limit: '1', cursor: 'cursor-1' })).toEqual({ limit: 1, cursor: 'cursor-1' });
+    expect(
+      entriesResponseSchema.parse({ success: true, data: { entries: [entry], nextCursor: 'cursor-2' } }).data,
+    ).toEqual({ entries: [entry], nextCursor: 'cursor-2' });
+    expect(
+      entriesActionResultSchema.parse({
+        success: false,
+        error: { code: 'INVALID_REQUEST', message: 'Invalid entry page', requestId: 'request-entries' },
+      }).success,
+    ).toBe(false);
+    expect(() => entriesQuerySchema.parse({ limit: 101 })).toThrow();
   });
 
   test('rejects invalid feed URLs, formats, timestamps, entries, and refresh results', () => {
@@ -232,5 +249,25 @@ describe('shared contracts', () => {
         data: { feed: {}, status: 'failed', checkedAtMs: 1, insertedEntryCount: 0 },
       }),
     ).toThrow();
+  });
+
+  test('validates media cache status and its action result', () => {
+    const response = mediaCacheResponseSchema.parse({
+      success: true,
+      data: { byteCount: 1024, entryCount: 2, maxByteCount: 1_073_741_824 },
+    });
+    expect(response.data.maxByteCount).toBe(1_073_741_824);
+    expect(() =>
+      mediaCacheResponseSchema.parse({
+        success: true,
+        data: { byteCount: -1, entryCount: 2, maxByteCount: 1_073_741_824 },
+      }),
+    ).toThrow();
+    expect(
+      mediaCacheActionResultSchema.parse({
+        success: false,
+        error: { code: 'MEDIA_CACHE_FAILED', message: 'Cannot clear cache', requestId: 'media-request' },
+      }).success,
+    ).toBe(false);
   });
 });
