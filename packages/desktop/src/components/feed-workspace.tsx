@@ -24,6 +24,7 @@ import {
   type ReactElement,
   type SyntheticEvent,
 } from 'react';
+import { toast } from 'sonner';
 
 import {
   createFeed,
@@ -245,9 +246,7 @@ export default function FeedWorkspace({ metadata, initialFeeds, initialStatus }:
       setFeeds((current) => [result.feed, ...current.filter((feed) => feed.id !== result.feed.id)]);
       setSelection({ kind: 'feed', feedId: result.feed.id });
       setEntriesVersion((current) => current + 1);
-      setNotice({
-        kind: 'success',
-        title: `已订阅 ${result.feed.title}`,
+      toast.success(`已订阅 ${result.feed.title}`, {
         description:
           result.insertedEntryCount > 0 ? `新增 ${result.insertedEntryCount} 篇条目` : '订阅成功，当前来源暂时没有条目',
       });
@@ -256,11 +255,8 @@ export default function FeedWorkspace({ metadata, initialFeeds, initialStatus }:
       if (error instanceof FeedActionError && error.code === 'FEED_ALREADY_EXISTS') {
         const existingFeedId = error.existingFeedId;
         if (existingFeedId !== undefined) setSelection({ kind: 'feed', feedId: existingFeedId });
-        setNotice({
-          kind: 'info',
-          title: '这个来源已经在订阅列表中',
+        toast.info('这个来源已经在订阅列表中', {
           description: '已定位到现有来源，没有重复写入。',
-          requestId: error.requestId,
         });
         closeAddDialog();
       } else {
@@ -277,11 +273,12 @@ export default function FeedWorkspace({ metadata, initialFeeds, initialStatus }:
     try {
       const result = await refreshFeed(feedId);
       setFeeds((current) => current.map((feed) => (feed.id === result.feed.id ? result.feed : feed)));
-      setNotice({
-        kind: result.status === 'updated' ? 'success' : 'info',
-        title: result.status === 'updated' ? `新增 ${result.insertedEntryCount} 篇条目` : '本次检查没有发现新条目',
+      const title = result.status === 'updated' ? `新增 ${result.insertedEntryCount} 篇条目` : '本次检查没有发现新条目';
+      const toastOptions = {
         description: `检查完成于 ${formatTimestamp(result.checkedAtMs)}`,
-      });
+      };
+      if (result.status === 'updated') toast.success(title, toastOptions);
+      else toast.info(title, toastOptions);
       if (selection.kind === 'feed' && selection.feedId === feedId) {
         setEntriesVersion((current) => current + 1);
       }
@@ -438,7 +435,7 @@ function AppTitlebar({
   return (
     <header
       aria-label="应用标题栏"
-      className="app-titlebar drag-region relative z-10 flex h-9 items-center bg-background pl-[76px] text-xs text-muted-foreground"
+      className="app-titlebar drag-region relative z-10 flex h-9 items-center bg-background pl-[84px] text-xs text-muted-foreground"
       data-testid="app-titlebar"
       role="banner"
     >

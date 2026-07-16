@@ -58,7 +58,7 @@ test.describe.serial('packaged local application', () => {
     expect(entriesBox?.width).toBe(400);
     expect(articleBox?.x).toBe(660);
     expect(sidebarBrandBox?.y).toBeGreaterThanOrEqual(36);
-    expect(titlebarContentBox?.x).toBeGreaterThanOrEqual(76);
+    expect(titlebarContentBox?.x).toBeGreaterThanOrEqual(84);
     await expect(page.getByRole('heading', { level: 2, name: '还没有可阅读的条目' })).toBeVisible();
     await expect(page.getByTestId('app-version')).toHaveText(`v${packageJson.version}`);
     await expect(page.getByTestId('app-platform')).toHaveText('macOS');
@@ -82,7 +82,10 @@ test.describe.serial('packaged local application', () => {
     const firstEntry = page.getByRole('button', { name: /^阅读条目 / }).first();
     await expect(firstEntry).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId('article-pane').getByRole('heading', { level: 1 })).toBeVisible();
-    await expect(page.getByText(/新增 \d+ 篇条目/)).toBeVisible();
+    const subscriptionToast = page.locator('[data-sonner-toast]', { hasText: LIVE_FEED_TITLE });
+    await expect(subscriptionToast.getByText(/新增 \d+ 篇条目/)).toBeVisible();
+    await subscriptionToast.getByRole('button', { name: '关闭提醒' }).click();
+    await expect(subscriptionToast).not.toBeVisible();
 
     await page.getByTestId('sidebar-add-feed').click();
     const duplicateDialog = page.getByRole('dialog', { name: '添加订阅' });
@@ -93,7 +96,11 @@ test.describe.serial('packaged local application', () => {
     await expect(page.getByText('这个来源已经在订阅列表中')).toBeVisible();
 
     await page.getByRole('button', { name: '刷新来源' }).click();
-    await expect(page.getByText(/本次检查没有发现新条目|新增 \d+ 篇条目/)).toBeVisible({ timeout: 30_000 });
+    const refreshNotice = page
+      .locator('[data-sonner-toast] [data-title]')
+      .filter({ hasText: /本次检查没有发现新条目|新增 \d+ 篇条目/ });
+    await expect(refreshNotice).toBeVisible({ timeout: 30_000 });
+    await expect(refreshNotice).not.toBeVisible({ timeout: 5_000 });
     await page.screenshot({ path: testInfo.outputPath('p1-feed-subscription.png'), fullPage: true });
 
     await closePackagedApp(browser, packagedApp);

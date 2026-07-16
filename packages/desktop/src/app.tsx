@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import { updateAppLanguage } from './actions/language';
 import { syncWithLocalTheme } from './actions/theme';
+import { Toaster } from './components/ui/sonner';
 import './localization/i18n';
 import { router } from './utils/routes';
 
@@ -21,7 +22,18 @@ export default function App(): ReactElement {
     });
   }, [i18n]);
 
-  return <RouterProvider router={router} />;
+  return (
+    <>
+      <RouterProvider router={router} />
+      <Toaster
+        closeButton
+        duration={3_000}
+        offset={{ right: 16, top: 48 }}
+        position="top-right"
+        toastOptions={{ closeButtonAriaLabel: '关闭提醒' }}
+      />
+    </>
+  );
 }
 
 const container = document.getElementById('app');

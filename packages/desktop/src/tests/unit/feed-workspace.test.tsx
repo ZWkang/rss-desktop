@@ -12,12 +12,14 @@ const feedActions = vi.hoisted(() => ({
   refreshFeed: vi.fn(),
 }));
 const shellActions = vi.hoisted(() => ({ openExternalLink: vi.fn() }));
+const toastActions = vi.hoisted(() => ({ info: vi.fn(), success: vi.fn() }));
 
 vi.mock('@/actions/feed', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/actions/feed')>();
   return { ...original, ...feedActions };
 });
 vi.mock('@/actions/shell', () => shellActions);
+vi.mock('sonner', () => ({ toast: toastActions }));
 
 import { FeedActionError } from '@/actions/feed';
 import FeedWorkspace from '@/components/feed-workspace';
@@ -202,7 +204,10 @@ describe('FeedWorkspace', () => {
 
     expect(await screen.findByRole('heading', { level: 1, name: ENTRY.title })).toBeInTheDocument();
     expect(screen.queryByRole('dialog', { name: '添加订阅' })).not.toBeInTheDocument();
-    expect(screen.getByText('新增 1 篇条目')).toBeInTheDocument();
+    expect(toastActions.success).toHaveBeenCalledWith('已订阅 Example Feed', {
+      description: '新增 1 篇条目',
+    });
+    expect(screen.queryByText('新增 1 篇条目')).not.toBeInTheDocument();
   });
 
   test('keeps creation errors visible in the dialog with request context', async () => {
@@ -235,7 +240,13 @@ describe('FeedWorkspace', () => {
     await screen.findByRole('heading', { level: 1, name: ENTRY.title });
 
     await user.click(screen.getByRole('button', { name: '刷新来源' }));
-    expect(await screen.findByText('本次检查没有发现新条目')).toBeInTheDocument();
+    expect(toastActions.info).toHaveBeenCalledWith('本次检查没有发现新条目', {
+      description: `检查完成于 ${new Intl.DateTimeFormat('zh-CN', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      }).format(FEED.lastCheckedAtMs)}`,
+    });
+    expect(screen.queryByText('本次检查没有发现新条目')).not.toBeInTheDocument();
     expect(feedActions.listEntries).toHaveBeenCalledTimes(2);
   });
 
