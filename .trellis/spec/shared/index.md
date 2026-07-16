@@ -183,7 +183,7 @@ spawn(runtimePath, [entrypointPath], { env: productionSidecarEnv });
 - Sanitizer unit：恶意标签/属性/URL 被移除；合法正文结构、相对链接和 figure 保留；三种图片模式只有 automatic 含协议 `src`。
 - Server unit/integration：逐跳地址策略、请求头、类型与 magic bytes、15s/5 redirects/20 MiB 边界；临时目录覆盖 hit/miss、并发合并、原子写入、重启恢复和 LRU 顺序。
 - Desktop unit：协议编解码、handler 只通过认证 manager 转发、media action 再解析 schema、缓存清空错误与正文外链错误可见。
-- Package E2E：真实 `app.asar` 断言 36px 标题栏、260/400/余宽三栏、76px 原生按钮安全区；真实 Feed 验证条目与正文，受控 fixture 验证媒体协议和缓存。
+- Package E2E：真实 `app.asar` 断言 36px 标题栏、260/400/余宽三栏、84px 原生按钮安全区；真实 Feed 验证条目与正文，受控 fixture 验证媒体协议和缓存。
 
 ### 7. Wrong vs Correct
 
