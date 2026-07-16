@@ -152,3 +152,39 @@
 ### Next Steps
 
 - None - task complete
+
+
+## Session 5: 完成 P1 三栏阅读首页
+
+**Date**: 2026-07-16
+**Task**: 完成 P1 三栏阅读首页
+**Package**: desktop
+**Branch**: `main`
+
+### Summary
+
+参考 reader-home.html 完成真实三栏阅读首页，接通全局条目、正文清洗、远程图片代理与 1 GiB LRU 缓存；保持根 design.md 不变，通过完整质量门和真实打包 RSS E2E，并保留运行中的开发环境。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `558f049` | (see git log) |
+| `ef21ffc` | (see git log) |
+| `efa4ef1` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
