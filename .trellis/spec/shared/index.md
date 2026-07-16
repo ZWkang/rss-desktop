@@ -72,8 +72,8 @@ bun run --filter @agent-collab/desktop test:e2e
 
 ### 2. Signatures
 
-- HTTP：`POST /api/feeds`、`GET /api/feeds`、`GET /api/feeds/:feedId`、`GET /api/feeds/:feedId/entries?limit=&cursor=`、`POST /api/feeds/:feedId/refresh`。
-- Desktop IPC：`feed.getLocalServiceStatus`、`feed.createFeed`、`feed.listFeeds`、`feed.getFeed`、`feed.listEntries`、`feed.refreshFeed`。
+- HTTP：`POST /api/feeds`、`GET /api/feeds`、`GET /api/feeds/:feedId`、`GET /api/feeds/:feedId/entries?limit=&cursor=`、`GET /api/entries?limit=&cursor=`、`POST /api/feeds/:feedId/refresh`。
+- Desktop IPC：`feed.getLocalServiceStatus`、`feed.createFeed`、`feed.listFeeds`、`feed.getFeed`、`feed.listEntries`、`feed.listAllEntries`、`feed.refreshFeed`。
 - SQLite：`feeds.url` 唯一，`entries(feed_id, source_key)` 唯一，`entries.feed_id` 外键指向 `feeds.id`。
 - Sidecar：`agent-collab-bun agent-collab-server.js`，以结构化 `sidecar-ready` 或 `sidecar-failure` stdout 事件报告生命周期。
 
@@ -81,7 +81,7 @@ bun run --filter @agent-collab/desktop test:e2e
 
 - 创建请求：`{ url: string }`，只接受无内嵌凭据的公开 `http:` / `https:` URL。
 - Feed/Entry、刷新结论、分页、稳定错误和生命周期状态只由 `@agent-collab/contracts` 的 Zod schema 定义；HTTP 生产者、IPC handler 和 Renderer action 都要解析对应 schema。
-- 生产 sidecar 必需环境变量：`NODE_ENV=production`、`SERVER_HOST=127.0.0.1`、`SERVER_PORT=0`、`DATABASE_PATH`、`LOCAL_API_TOKEN`。
+- 生产 sidecar 必需环境变量：`NODE_ENV=production`、`SERVER_HOST=127.0.0.1`、`SERVER_PORT=0`、`DATABASE_PATH`、`MEDIA_CACHE_PATH`、`LOCAL_API_TOKEN`。
 - `DATABASE_PATH` 由 Electron `userData` 派生；端口和 token 只存在于主进程，Renderer 不可见。
 - 打包资源必须同时包含可执行的 `agent-collab-bun` 与可读的 `agent-collab-server.js`。macOS 打包必须保留 Bun runtime 的有效签名，不能改用 ad-hoc compiled 二进制或用户 `PATH` 中的 Bun。
 
@@ -134,4 +134,69 @@ const result = feedListActionResultSchema.parse(await ipc.client.feed.listFeeds(
 
 // 主进程只执行已验证的应用资源，并显式暴露缺失/退出状态。
 spawn(runtimePath, [entrypointPath], { env: productionSidecarEnv });
+```
+
+## 场景：桌面文章正文与远程图片闭环
+
+### 1. Scope / Trigger
+
+- 触发条件：变更文章 HTML 清洗、图片加载模式、`agent-collab-media` 协议、媒体 HTTP 路由、磁盘缓存或对应 IPC/action。
+- 这是 Renderer、Electron 主进程、认证 loopback HTTP、公网抓取与本地磁盘之间的跨层安全链路，不能用浏览器直连或静默回退跳过任何一层。
+
+### 2. Signatures
+
+- HTTP：`GET /api/media?url=<encoded-http-url>`、`GET /api/media/cache`、`DELETE /api/media/cache`。
+- Electron protocol：`agent-collab-media://image/<encodeURIComponent(normalizedSourceUrl)>`。
+- Desktop IPC：`media.getCacheStatus()`、`media.clearCache()`。
+- Renderer：`sanitizeEntryContent({ html, baseUrl, imageMode })`，其中 `imageMode` 为 `automatic | on-demand | blocked`。
+- Cache：`createMediaCache({ directory, maxBytes?, now? })`，生产 `maxBytes=1_073_741_824`。
+
+### 3. Contracts
+
+- 媒体缓存响应为 `{ success: true, data: { byteCount, entryCount, maxByteCount } }`；三个数字都是非负整数，`maxByteCount` 必须为正整数。
+- `MEDIA_CACHE_PATH` 在 test/production 必填；桌面端从 `app.getPath('userData')/media-cache` 派生，Renderer 不可获得该路径、loopback token 或端口。
+- `agent-collab-media` 在 `app.ready` 前以 `standard + secure + supportFetchAPI` 注册，ready 后安装 handler；不得设置 `bypassCSP`。CSP 只在 `img-src` 增加 `agent-collab-media:`。
+- sanitizer 只保留阅读所需标签/属性，规范化 HTTP(S) 链接与图片；automatic 才生成协议 URL，on-demand 先生成无 `src` 按钮，blocked 不生成可请求 URL。
+
+### 4. Validation & Error Matrix
+
+| 条件 | 结果 |
+| --- | --- |
+| URL 缺失、协议 URL 形状错误或超过 16384 字符 | `INVALID_REQUEST` 或协议解析错误 |
+| 非 HTTP(S)、带凭据、localhost、私网或保留地址 | `403 MEDIA_URL_BLOCKED` |
+| 重定向进入受限地址 | `403 MEDIA_REDIRECT_BLOCKED` |
+| 上游网络失败、超时、重定向过多或非成功 HTTP | `502 MEDIA_FETCH_FAILED` / `MEDIA_HTTP_ERROR` |
+| SVG、HTML、未知类型或 magic bytes 不匹配 | `415 MEDIA_TYPE_BLOCKED` |
+| `Content-Length` 或流式正文超过 20 MiB | `413 MEDIA_TOO_LARGE` |
+| 缓存元数据、写入、淘汰或清空失败 | `500 MEDIA_CACHE_FAILED`，保留 request id |
+
+错误消息不得包含 URL 查询参数、凭据或媒体正文。
+
+### 5. Good / Base / Bad Cases
+
+- Good：文章图片经应用协议命中 sidecar 缓存；重复查看命中磁盘，不访问上游；缓存达到 1 GiB 前按最近访问时间淘汰旧项。
+- Base：无图片文章正常阅读；automatic、on-demand、blocked 都能切换并以版本化键保存；清空缓存返回真实 0 byte / 0 entry 状态。
+- Bad：恶意 HTML、`javascript:`、SVG、类型伪装、私网重定向、超大响应、损坏元数据和删除失败必须在边界拒绝并显式可见。
+
+### 6. Tests Required
+
+- Sanitizer unit：恶意标签/属性/URL 被移除；合法正文结构、相对链接和 figure 保留；三种图片模式只有 automatic 含协议 `src`。
+- Server unit/integration：逐跳地址策略、请求头、类型与 magic bytes、15s/5 redirects/20 MiB 边界；临时目录覆盖 hit/miss、并发合并、原子写入、重启恢复和 LRU 顺序。
+- Desktop unit：协议编解码、handler 只通过认证 manager 转发、media action 再解析 schema、缓存清空错误与正文外链错误可见。
+- Package E2E：真实 `app.asar` 断言 36px 标题栏、260/400/余宽三栏、76px 原生按钮安全区；真实 Feed 验证条目与正文，受控 fixture 验证媒体协议和缓存。
+
+### 7. Wrong vs Correct
+
+#### Wrong
+
+```tsx
+// Renderer 直连源站，泄露 IP/Cookie/Referer，并绕过本地缓存与地址策略。
+<img src={remoteUrl} />
+```
+
+#### Correct
+
+```tsx
+const { html } = sanitizeEntryContent({ html: entry.contentHtml, baseUrl: entry.url, imageMode });
+// automatic 图片被改写为 agent-collab-media://，主进程再通过认证 sidecar 获取。
 ```

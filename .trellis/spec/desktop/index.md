@@ -26,24 +26,28 @@
 - 路由数据通过 TanStack Router loader 获取，页面组件接收已解析数据。
 - 基础布局使用组合式 `children`，不要用不断增长的布尔属性控制布局变体。
 - shadcn 组件放在 `src/components/ui/`；项目组件放在 `src/components/`。
+- Dialog、Button、Input、Alert、Badge、Separator、Skeleton、Spinner 等通用交互优先复用已有 shadcn 组件；导航行、条目行这类整行选择器在没有匹配的 shadcn 专用组件时使用语义化原生 `button`，不要为套用 Button variant 破坏参考布局。
 - `src/routeTree.gen.ts` 是生成文件，不得手工编辑。
-- 根 `design.md` 是当前视觉合同；`demos/reader-home.html` 是必须实际使用但不能照搬的 UI 参考。当前 P1 页面只呈现添加订阅、来源选择、手动刷新、SQLite 统计和抓取诊断；文章列表、阅读状态、搜索和 AI 不创建占位入口。
-- “参考 `reader-home.html`”至少包含其独立标题栏、来源栏尺度、发丝分隔、暖色表面层级和紧凑信息密度，不能只复制色板后改成通用 Dashboard。
-- 当前 P1 首页使用 `216px` 全高来源栏；左栏只放真实的 `全部来源`、`需要处理` 两个 scope、真实来源列表和本地 SQLite 状态。`需要处理` 只筛选 `lastError !== null` 的来源，计数、选择保持与空结果必须来自当前 Feed 数据，不能用静态导航冒充能力。
-- 添加订阅由左栏 `+` 和空状态 CTA 共同打开同一个受控 Dialog。URL 输入、校验、请求错误和 request id 都留在 Dialog 内；成功或重复订阅后关闭 Dialog 并定位真实来源。首页不得常驻添加表单。
-- 主内容采用连续详情面与约 `288px` 抓取诊断栏，不用 Dashboard 卡片或装饰性统计。来源标题、最近抓取、条目数、格式和错误都必须来自真实 `Feed` 数据。
-- macOS `hiddenInset` 标题栏使用原生红黄绿按钮：`BrowserWindow` 的 `trafficLightPosition` 保持 `{ x: 14, y: 14 }`。当前布局复用经验证的本地应用模式，来源栏贯穿窗口全高并以 `46px` 顶部内边距形成不可占用区，内容标题栏从来源栏右侧开始。该区域内不得放品牌、输入或按钮，也不得绘制假的 traffic lights。
+- 根 `design.md` 是用户拥有的视觉合同，默认只读；`demos/reader-home.html` 是产品结构参考，不是可复制的假数据页面。视觉取 `design.md`，窗口骨架、三栏关系、密度与分隔取 `reader-home.html`。
+- 首页不是 Dashboard 卡片网格。应用壳使用连续 pane、暖色语义 token 和发丝分隔：全局 `36px` 标题栏，下方默认 `260px / 400px / minmax(0, 1fr)` 的来源导航、条目列表、正文阅读区；窗口小于 `1100px` 时使用 `220px / 340px / minmax(360px, 1fr)`。
+- `WorkspaceSelection` 是 `all-entries | feed | all-sources | needs-attention` 判别联合。前两种显示 `EntryListPane + ArticlePane`，后两种显示 `SourceListPane + SourceDetailPane`；抓取诊断只属于来源管理详情，不能常驻挤占阅读区。
+- 左栏必须真实填满 `全部条目`、`全部来源`、`需要处理`、真实 Sources 和本地 SQLite 状态。`需要处理` 只取 `lastError !== null`；搜索、未读、AI 等尚无数据契约的能力不得因为参考 HTML 中存在就创建入口。
+- 左栏当前导航/来源使用不透明 `surface-cream-strong` 暖底、圆角和中等字重；中栏当前条目使用同一不透明暖底铺满整行、不加卡片圆角。不能用半透明背景、描边卡片或主色实底替代 `reader-home.html` 的选择层级。
+- 添加订阅由左栏 `+` 和空状态 CTA 共同打开同一个受控 Dialog。URL 校验、请求错误和 request id 留在 Dialog；成功后进入新 Feed 并加载第一条真实 Entry，重复订阅定位现有 Feed。首页不得常驻添加表单。
+- Article 只渲染经过 `sanitizeEntryContent()` 的 HTML；外链统一调用 `openExternalLink`。首页默认以 `automatic` 通过本地媒体代理加载远程图片，不放图片模式、缓存用量或清空缓存控件；`automatic / on-demand / blocked` 的全局选择及缓存管理只属于后续独立设置页。任何状态都不能让 Renderer 直连源站。
+- macOS `hiddenInset` 使用原生红黄绿按钮：36px 标题栏下 `trafficLightPosition` 保持 `{ x: 14, y: 12 }`。标题内容先按 flex 几何居中，再针对 PingFang/Geist 字面偏高做 `translateY(1px)` 光学校正，使真实截图中的圆点与文字视觉中心重合。标题栏必须横跨整个窗口，首个产品内容的横向起点不小于 `76px`；来源栏从标题栏下方 `y=36px` 开始。不得绘制假的 traffic lights，也不得把品牌或按钮放进原生按钮安全区。
 
 参考实现：
 
 ```ts
-trafficLightPosition: process.platform === 'darwin' ? { x: 14, y: 14 } : undefined;
+trafficLightPosition: process.platform === 'darwin' ? { x: 14, y: 12 } : undefined;
 ```
 
-```css
-.platform-mac .app-sidebar {
-  padding-top: 46px;
-}
+```tsx
+<div className="grid grid-rows-[36px_minmax(0,1fr)]">
+  <AppTitlebar className="pl-[76px]" />
+  <div className="grid grid-cols-[260px_400px_minmax(0,1fr)]">...</div>
+</div>
 ```
 
 ## 测试和打包
@@ -52,7 +56,7 @@ trafficLightPosition: process.platform === 'darwin' ? { x: 14, y: 14 } : undefin
 - IPC、窗口加载、本地 sidecar、真实 Feed 和重启持久化由 `src/tests/e2e/app.test.ts` 覆盖。
 - E2E 前必须先执行 `electron-forge package`，并从产物的 `app.asar` 启动；不能直接以 Electron 自身版本冒充应用版本。
 - 打包 E2E 使用收窄到 `/usr/bin:/bin` 的 `PATH`，并验证 resources 中 `agent-collab-bun` 可执行、`agent-collab-server.js` 可读；测试退出后不能留下 Electron 或 sidecar 孤儿进程。
-- macOS UI 验证需要断言来源栏宽度为 `216px`、首个产品内容的纵向起点不小于 `46px`、标题栏横向起点不小于 `216px`，并用真实 Electron 窗口检查原生红黄绿按钮没有与内容重叠；CDP 页面截图不能单独证明原生窗口控件正确。
+- macOS UI 验证需要断言标题栏为 `x=0, y=0, height=36px`，默认来源栏为 `x=0, y=36px, width=260px`，条目栏为 `x=260px, width=400px`，正文从 `x=660px` 开始，标题栏内容 `x>=76px`。CDP 截图只能证明 Web 内容安全区，原生红黄绿按钮仍需真实 Electron 窗口检查。
 
 标准验证顺序：
 
