@@ -95,7 +95,9 @@
 
 ### Main Changes
 
-(Add details)
+- 将 macOS 原生窗口按钮安全区从 76px 调整为 84px，保持 36px 标题栏垂直居中。
+- 接入 Sonner；订阅、重复订阅和刷新结果改为右上角 toast，3 秒自动消失并支持“关闭提醒”按钮；错误信息继续保持可见。
+- 更新桌面端规约，禁止通过通用 Electron bundle ID 操作窗口，只允许核验当前仓库绝对路径和精确 PID。
 
 ### Git Commits
 
@@ -143,7 +145,11 @@
 
 ### Testing
 
-- [OK] (Add test results)
+- [OK] `bun run check`
+- [OK] `bun run --filter @agent-collab/desktop package`
+- [OK] `bun run --filter @agent-collab/desktop test:e2e`（2/2）
+- [OK] `git diff --check`
+- [OK] 根 `design.md` 哈希保持 `9dc8f1c5115a1a79d104699732136872e1e97ed1a894ae89da62cda37913e3b4`
 
 ### Status
 
@@ -176,6 +182,41 @@
 | `558f049` | (see git log) |
 | `ef21ffc` | (see git log) |
 | `efa4ef1` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
+
+
+## Session 6: 优化标题栏与操作提醒
+
+**Date**: 2026-07-16
+**Task**: 优化标题栏与操作提醒
+**Package**: desktop
+**Branch**: `main`
+
+### Summary
+
+将标题栏原生按钮安全区调整为 84px；接入 Sonner，把成功和信息反馈改为右上角 3 秒自动消失且可手动关闭的 toast，保留错误为持续状态；补充精确 PID 管理 Electron 窗口的规约，完成完整质量门、真实打包与 E2E 验证。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `50b0a5c` | (see git log) |
+| `1c746ad` | (see git log) |
 
 ### Testing
 
