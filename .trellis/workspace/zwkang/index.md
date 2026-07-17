@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 9
+- **Total Sessions**: 10
 - **Last Active**: 2026-07-17
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~342 | Active |
+| `journal-1.md` | ~378 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 10 | 2026-07-17 | 完成网页 Feed 自动发现 | `0f7b1dc`, `b952023`, `2a2919a` | `main` |
 | 9 | 2026-07-17 | 完成后台 Feed 刷新调度 | `6f95883`, `c565c09`, `5ddfc88` | `main` |
 | 8 | 2026-07-17 | 完成 Feed 条件请求与抓取诊断 | `2dcaa03`, `ff2eed0`, `c1d8c04` | `main` |
 | 7 | 2026-07-17 | 完成 P1 OPML 导入导出 | `a68f61b` | `main` |

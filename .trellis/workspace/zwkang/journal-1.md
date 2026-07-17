@@ -340,3 +340,39 @@
 ### Next Steps
 
 - None - task complete
+
+
+## Session 10: 完成网页 Feed 自动发现
+
+**Date**: 2026-07-17
+**Task**: 完成网页 Feed 自动发现
+**Package**: desktop
+**Branch**: `main`
+
+### Summary
+
+接入直接 Feed 与 HTML alternate 发现、安全候选校验和多候选明确选择，并完成全仓、真实打包与 E2E 验证。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `0f7b1dc` | (see git log) |
+| `b952023` | (see git log) |
+| `2a2919a` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
