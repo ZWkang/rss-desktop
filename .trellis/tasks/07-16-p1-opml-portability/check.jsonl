@@ -1,0 +1,7 @@
+{"file": ".trellis/spec/shared/index.md", "reason": "跨包契约、错误策略、真实边界与全仓质量门"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "OPML 跨 Renderer、IPC、HTTP、服务和 SQLite 的数据流检查"}
+{"file": ".trellis/spec/guides/code-reuse-thinking-guide.md", "reason": "复用现有 Feed 契约、错误响应、IPC 和 UI 模式"}
+{"file": ".trellis/spec/contracts/backend/index.md", "reason": "新增 Folder 与 OPML 运行时契约的生产者规范"}
+{"file": ".trellis/spec/contracts/frontend/index.md", "reason": "桌面消费 OPML 与 Folder 契约的解析边界"}
+{"file": ".trellis/spec/server/backend/index.md", "reason": "OPML 路由、SQLite migration、repository 和生命周期规范"}
+{"file": ".trellis/spec/desktop/frontend/index.md", "reason": "Electron 文件边界、Renderer 安全、反馈和单元测试规范"}

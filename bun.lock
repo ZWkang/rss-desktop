@@ -97,8 +97,10 @@
       "version": "0.1.0",
       "dependencies": {
         "@agent-collab/contracts": "workspace:*",
+        "fast-xml-parser": "5.10.0",
         "feedsmith": "2.9.6",
         "hono": "^4.12.27",
+        "saxes": "6.0.0",
       },
       "devDependencies": {
         "@types/bun": "^1.2.19",

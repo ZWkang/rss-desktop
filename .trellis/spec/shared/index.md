@@ -63,6 +63,10 @@ bun run --filter @agent-collab/desktop test:e2e
 
 测试必须覆盖真实边界。服务端烟测使用真实监听端口，桌面 E2E 使用实际生成的 `app.asar`，不能用假响应代替。
 
+## 跨层专题
+
+- [OPML 订阅迁移闭环](./opml-portability.md)：Folder/Feed 契约、严格 XML、导入去重、Electron 原生文件边界与测试验收边界。
+
 ## 场景：打包桌面应用中的 Feed 订阅闭环
 
 ### 1. Scope / Trigger

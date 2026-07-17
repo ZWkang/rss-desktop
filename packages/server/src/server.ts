@@ -4,10 +4,12 @@ import { createApp } from './app';
 import { loadServerConfig } from './config/env';
 import { createDatabase } from './db/client';
 import { createFeedRepository } from './db/feed-repository';
+import { createFolderRepository } from './db/folder-repository';
 import { createFeedService } from './feed/service';
 import { createLogger } from './lib/logger';
 import { createMediaCache } from './media/cache';
 import { createMediaService } from './media/service';
+import { createOpmlService } from './opml/service';
 import type { Logger } from './lib/logger';
 import type { RunningServer, ServerConfig } from './types';
 
@@ -52,11 +54,16 @@ export function startServer(
     });
   }
 
+  const feedRepository = createFeedRepository(database.connection);
+  const folderRepository = createFolderRepository(database.connection);
+  const feedService = createFeedService({ repository: feedRepository });
   const app = createApp({
     config,
     logger,
-    feedService: createFeedService({ repository: createFeedRepository(database.connection) }),
+    feedService,
+    folderRepository,
     mediaService: createMediaService({ cache: createMediaCache({ directory: config.mediaCachePath }) }),
+    opmlService: createOpmlService({ feedRepository, folderRepository, feedService }),
   });
   let server: ReturnType<typeof Bun.serve>;
   try {

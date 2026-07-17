@@ -14,9 +14,11 @@ import {
 import { createApp } from '../app';
 import { createDatabase, type AgentCollabDatabase } from '../db/client';
 import { createFeedRepository } from '../db/feed-repository';
+import { createFolderRepository } from '../db/folder-repository';
 import { createFeedService } from '../feed/service';
 import type { Logger } from '../lib/logger';
 import type { MediaService } from '../media/service';
+import { createOpmlService } from '../opml/service';
 import type { App, ServerConfig } from '../types';
 
 const noop = (): void => {};
@@ -68,14 +70,19 @@ beforeEach(() => {
     },
   });
   feedUrl = `http://${fixtureServer.hostname}:${fixtureServer.port}/feed`;
+  const feedRepository = createFeedRepository(database.connection);
+  const folderRepository = createFolderRepository(database.connection);
+  const feedService = createFeedService({
+    repository: feedRepository,
+    addressPolicy: { assertAllowed: async () => {} },
+  });
   app = createApp({
     config,
     logger: noopLogger,
-    feedService: createFeedService({
-      repository: createFeedRepository(database.connection),
-      addressPolicy: { assertAllowed: async () => {} },
-    }),
+    feedService,
+    folderRepository,
     mediaService,
+    opmlService: createOpmlService({ feedRepository, folderRepository, feedService }),
   });
 });
 

@@ -1,7 +1,8 @@
 import { createRequire } from 'node:module';
+import { promises as fileSystem } from 'node:fs';
 import path from 'node:path';
 
-import { app, BrowserWindow, Menu, protocol, shell, type MenuItemConstructorOptions } from 'electron';
+import { app, BrowserWindow, dialog, Menu, protocol, shell, type MenuItemConstructorOptions } from 'electron';
 import { ipcMain } from 'electron/main';
 import { installExtension, REACT_DEVELOPER_TOOLS } from 'electron-devtools-installer';
 
@@ -11,6 +12,7 @@ import { rpcHandler } from './ipc/handler';
 import { createLocalServiceManager, type LocalServiceManager } from './local-service/manager';
 import { resolveLocalSidecarPaths } from './local-service/path';
 import { createMediaProtocolHandler, MEDIA_PROTOCOL_SCHEME } from './media/protocol';
+import { createOpmlFileCoordinator } from './opml/file-coordinator';
 import { getBasePath } from './utils/path';
 
 const requireFromMain = createRequire(path.join(getBasePath(), 'main.js'));
@@ -173,6 +175,21 @@ void app.whenReady().then(async () => {
       startupTimeoutMs: 10_000,
     });
     ipcContext.setLocalServiceManager(localServiceManager);
+    ipcContext.setOpmlFileCoordinator(
+      createOpmlFileCoordinator({
+        dialog: {
+          showOpenDialog: (window, options) => dialog.showOpenDialog(window, options),
+          showSaveDialog: (window, options) => dialog.showSaveDialog(window, options),
+        },
+        fileSystem: {
+          readFile: (filePath) => fileSystem.readFile(filePath),
+          rename: (oldPath, newPath) => fileSystem.rename(oldPath, newPath),
+          unlink: (filePath) => fileSystem.unlink(filePath),
+          writeFile: (filePath, data, options) => fileSystem.writeFile(filePath, data, options),
+        },
+        localService: localServiceManager,
+      }),
+    );
     await protocol.handle(
       MEDIA_PROTOCOL_SCHEME,
       createMediaProtocolHandler(() => {

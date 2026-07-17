@@ -53,6 +53,21 @@ export const FEED_SCHEMA_SQL: readonly string[] = [
   'CREATE INDEX entries_feed_order_idx ON entries(feed_id, created_at_ms DESC, id DESC)',
 ];
 
+export const OPML_FOLDER_SCHEMA_MIGRATION_ID = '003_opml_folders';
+
+export const OPML_FOLDER_SCHEMA_SQL: readonly string[] = [
+  `
+  CREATE TABLE folders (
+    id TEXT PRIMARY KEY,
+    parent_id TEXT REFERENCES folders(id) ON DELETE RESTRICT,
+    name TEXT NOT NULL,
+    path_key TEXT NOT NULL UNIQUE,
+    created_at_ms INTEGER NOT NULL
+  )
+  `,
+  'ALTER TABLE feeds ADD COLUMN folder_id TEXT REFERENCES folders(id) ON DELETE SET NULL',
+];
+
 export type SchemaMigration = {
   id: string;
   statements: readonly string[];
@@ -61,4 +76,5 @@ export type SchemaMigration = {
 export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
   { id: INITIAL_SCHEMA_MIGRATION_ID, statements: INITIAL_SCHEMA_SQL },
   { id: FEED_SCHEMA_MIGRATION_ID, statements: FEED_SCHEMA_SQL },
+  { id: OPML_FOLDER_SCHEMA_MIGRATION_ID, statements: OPML_FOLDER_SCHEMA_SQL },
 ];

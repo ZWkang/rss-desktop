@@ -8,10 +8,12 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { createApp } from '../app';
 import { createDatabase, type AgentCollabDatabase } from '../db/client';
 import { createFeedRepository } from '../db/feed-repository';
+import { createFolderRepository } from '../db/folder-repository';
 import { createFeedService } from '../feed/service';
 import type { Logger } from '../lib/logger';
 import { createMediaCache } from '../media/cache';
 import { createMediaService } from '../media/service';
+import { createOpmlService } from '../opml/service';
 import type { App, ServerConfig } from '../types';
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
@@ -48,14 +50,19 @@ beforeEach(() => {
     databasePath: ':memory:',
     mediaCachePath: directory,
   };
+  const feedRepository = createFeedRepository(database.connection);
+  const folderRepository = createFolderRepository(database.connection);
+  const feedService = createFeedService({ repository: feedRepository });
   app = createApp({
     config,
     logger: noopLogger,
-    feedService: createFeedService({ repository: createFeedRepository(database.connection) }),
+    feedService,
+    folderRepository,
     mediaService: createMediaService({
       cache: createMediaCache({ directory }),
       addressPolicy: { assertAllowed: async () => {} },
     }),
+    opmlService: createOpmlService({ feedRepository, folderRepository, feedService }),
   });
 });
 

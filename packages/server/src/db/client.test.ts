@@ -5,6 +5,12 @@ import { join } from 'node:path';
 import { describe, expect, test } from 'bun:test';
 
 import { createDatabase } from './client';
+import {
+  FEED_SCHEMA_MIGRATION_ID,
+  FEED_SCHEMA_SQL,
+  INITIAL_SCHEMA_MIGRATION_ID,
+  SCHEMA_MIGRATIONS_TABLE_SQL,
+} from './schema';
 
 type SqliteNameRow = { name: string };
 type ForeignKeysRow = { foreign_keys: number };
@@ -25,10 +31,68 @@ describe('createDatabase', () => {
         .query<CountRow, []>('SELECT COUNT(*) AS count FROM schema_migrations')
         .get();
 
-      expect(tables.map((table) => table.name)).toEqual(['entries', 'feeds', 'schema_migrations']);
-      expect(migrationCount?.count).toBe(2);
+      expect(tables.map((table) => table.name)).toEqual(['entries', 'feeds', 'folders', 'schema_migrations']);
+      expect(migrationCount?.count).toBe(3);
     } finally {
       database.close();
+    }
+  });
+
+  test('upgrades an existing feed database with the folders table and nullable folder_id', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'agent-collab-server-upgrade-test-'));
+    const databasePath = join(directory, 'control-plane.sqlite');
+
+    try {
+      const first = createDatabase({ path: databasePath });
+      first.connection.run(SCHEMA_MIGRATIONS_TABLE_SQL);
+      for (const statement of FEED_SCHEMA_SQL) first.connection.run(statement);
+      const recordMigration = first.connection.query('INSERT INTO schema_migrations (id, applied_at_ms) VALUES (?, ?)');
+      recordMigration.run(INITIAL_SCHEMA_MIGRATION_ID, 1);
+      recordMigration.run(FEED_SCHEMA_MIGRATION_ID, 2);
+      first.connection
+        .query(
+          `INSERT INTO feeds (
+            id, url, site_url, title, description, format,
+            last_checked_at_ms, last_successful_at_ms,
+            last_error_code, last_error_message, last_error_at_ms, created_at_ms
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          'legacy-feed',
+          'https://legacy.example/feed.xml',
+          null,
+          'Legacy Feed',
+          null,
+          'rss',
+          1,
+          1,
+          null,
+          null,
+          null,
+          1,
+        );
+      first.close();
+
+      const reopened = createDatabase({ path: databasePath });
+      reopened.initialize();
+      const folderColumn = reopened.connection
+        .query<{ name: string; dflt_value: string | null }, []>("PRAGMA table_info('feeds')")
+        .all()
+        .find((column) => column.name === 'folder_id');
+      const folderTable = reopened.connection
+        .query<CountRow, []>("SELECT COUNT(*) AS count FROM sqlite_schema WHERE type = 'table' AND name = 'folders'")
+        .get();
+      const legacyFeed = reopened.connection
+        .query<{ folder_id: string | null }, []>("SELECT folder_id FROM feeds WHERE id = 'legacy-feed'")
+        .get();
+
+      expect(folderColumn).toBeDefined();
+      expect(folderColumn?.dflt_value).toBeNull();
+      expect(folderTable?.count).toBe(1);
+      expect(legacyFeed?.folder_id).toBeNull();
+      reopened.close();
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
     }
   });
 

@@ -2,10 +2,12 @@ import { os } from '@orpc/server';
 import type { BrowserWindow } from 'electron';
 
 import type { LocalServiceManager } from '@/local-service/manager';
+import type { OpmlFileCoordinator } from '@/opml/file-coordinator';
 
 class IPCContext {
   private mainWindow: BrowserWindow | undefined;
   private localServiceManager: LocalServiceManager | undefined;
+  private opmlFileCoordinator: OpmlFileCoordinator | undefined;
 
   setMainWindow(window: BrowserWindow): void {
     this.mainWindow = window;
@@ -15,11 +17,22 @@ class IPCContext {
     this.localServiceManager = manager;
   }
 
+  setOpmlFileCoordinator(coordinator: OpmlFileCoordinator): void {
+    this.opmlFileCoordinator = coordinator;
+  }
+
   get localService(): LocalServiceManager {
     if (this.localServiceManager === undefined) {
       throw new Error('Local service manager is not set in IPC context.');
     }
     return this.localServiceManager;
+  }
+
+  get opml(): OpmlFileCoordinator {
+    if (this.opmlFileCoordinator === undefined) {
+      throw new Error('OPML file coordinator is not set in IPC context.');
+    }
+    return this.opmlFileCoordinator;
   }
 
   get mainWindowContext() {

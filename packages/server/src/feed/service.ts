@@ -34,8 +34,12 @@ export class FeedServiceError extends Error {
   }
 }
 
+export type CreateFeedInternalOptions = {
+  folderPath?: readonly string[];
+};
+
 export type FeedService = {
-  createFeed: (request: CreateFeedRequest) => Promise<CreateFeedResponse['data']>;
+  createFeed: (request: CreateFeedRequest, options?: CreateFeedInternalOptions) => Promise<CreateFeedResponse['data']>;
   refreshFeed: (feedId: string) => Promise<RefreshFeedResponse['data']>;
   listFeeds: () => FeedListResponse['data']['feeds'];
   getFeed: (feedId: string) => FeedResponse['data']['feed'];
@@ -52,7 +56,7 @@ export function createFeedService(options: CreateFeedServiceOptions): FeedServic
   const { repository, addressPolicy } = options;
 
   return {
-    createFeed: async (request) => {
+    createFeed: async (request, createOptions) => {
       const parsedRequest = createFeedRequestSchema.parse(request);
       let requestedUrl: string;
       try {
@@ -85,7 +89,7 @@ export function createFeedService(options: CreateFeedServiceOptions): FeedServic
       const feedId = randomUUID();
       const feed = buildFeed(document, canonicalUrl, feedId, checkedAtMs, checkedAtMs);
       const entries = buildEntries(document, feedId, checkedAtMs);
-      const createdFeed = repository.createFeed(feed, entries);
+      const createdFeed = repository.createFeed(feed, entries, { folderPath: createOptions?.folderPath });
 
       return {
         feed: createdFeed,
@@ -163,6 +167,7 @@ function buildFeed(
     title: document.feed.title,
     description: document.feed.description,
     format: document.feed.format,
+    folderId: null,
     lastCheckedAtMs: checkedAtMs,
     lastSuccessfulAtMs: checkedAtMs,
     lastError: null,

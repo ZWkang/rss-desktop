@@ -15,6 +15,7 @@ const FEED: Feed = {
   title: 'Example Feed',
   description: 'A feed used by the repository test',
   format: 'rss',
+  folderId: null,
   lastCheckedAtMs: 2_000,
   lastSuccessfulAtMs: 2_000,
   lastError: null,
@@ -112,6 +113,44 @@ describe('feed repository', () => {
       reopenedDatabase.close();
     } finally {
       rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  test('creates the folder path atomically and assigns the new feed to the deepest folder', () => {
+    const database = createDatabase({ path: ':memory:' });
+    database.initialize();
+    const repository = createFeedRepository(database.connection);
+
+    try {
+      const created = repository.createFeed(FEED, [ENTRIES[1]], { folderPath: ['Tech', 'Nested'] });
+      expect(created.folderId).not.toBeNull();
+
+      const folders = database.connection.query<{ name: string; id: string }, []>('SELECT id, name FROM folders').all();
+      const nested = folders.find((folder) => folder.name === 'Nested');
+      expect(created.folderId).toBe(nested?.id ?? '');
+      expect(repository.getFeed(FEED.id)?.folderId).toBe(created.folderId);
+    } finally {
+      database.close();
+    }
+  });
+
+  test('rolls back the folder when the feed transaction fails', () => {
+    const database = createDatabase({ path: ':memory:' });
+    database.initialize();
+    const repository = createFeedRepository(database.connection);
+
+    try {
+      expect(() =>
+        repository.createFeed(FEED, [ENTRIES[0], { ...ENTRIES[0], id: 'entry-copy' }], {
+          folderPath: ['Orphan'],
+        }),
+      ).toThrow();
+      expect(
+        database.connection.query<{ count: number }, []>('SELECT COUNT(*) AS count FROM folders').get()?.count,
+      ).toBe(0);
+      expect(repository.getFeed(FEED.id)).toBeNull();
+    } finally {
+      database.close();
     }
   });
 

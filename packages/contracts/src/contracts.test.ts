@@ -12,7 +12,19 @@ import {
   feedEntriesResponseSchema,
   feedListResponseSchema,
   feedResponseSchema,
+  feedSchema,
+  folderSchema,
+  folderListActionResultSchema,
   healthResponseSchema,
+  OPML_MAX_DOCUMENT_BYTES,
+  opmlDocumentRequestSchema,
+  opmlExportFileResultSchema,
+  opmlExportResponseSchema,
+  opmlImportItemSchema,
+  opmlImportResultSchema,
+  opmlPreviewItemSchema,
+  opmlPreviewSchema,
+  opmlSelectImportResultSchema,
   localServiceStatusSchema,
   mediaCacheActionResultSchema,
   mediaCacheResponseSchema,
@@ -150,6 +162,7 @@ describe('shared contracts', () => {
       title: 'Example Feed',
       description: null,
       format: 'rss' as const,
+      folderId: null,
       lastCheckedAtMs: 1_750_000_000_000,
       lastSuccessfulAtMs: 1_750_000_000_000,
       lastError: null,
@@ -269,5 +282,299 @@ describe('shared contracts', () => {
         error: { code: 'MEDIA_CACHE_FAILED', message: 'Cannot clear cache', requestId: 'media-request' },
       }).success,
     ).toBe(false);
+  });
+});
+
+describe('folder and OPML contracts', () => {
+  const opmlItemError = { code: 'INVALID_ITEM', message: 'Invalid subscription' };
+
+  const previewItemBase = {
+    index: 0,
+    title: 'Example',
+    xmlUrl: 'https://example.com/feed.xml',
+    siteUrl: 'https://example.com/',
+    folderPath: ['Tech'],
+  };
+
+  const importItemBase = {
+    index: 0,
+    normalizedUrl: 'https://example.com/feed.xml',
+    folderPath: ['Tech'],
+  };
+
+  const validFeed = {
+    id: 'feed-1',
+    url: 'https://example.com/feed.xml',
+    siteUrl: 'https://example.com/',
+    title: 'Example',
+    description: null,
+    format: 'rss' as const,
+    folderId: null,
+    lastCheckedAtMs: 1,
+    lastSuccessfulAtMs: 1,
+    lastError: null,
+    entryCount: 0,
+    createdAtMs: 1,
+  };
+
+  test('feed requires folderId as an explicit null or non-empty folder id', () => {
+    expect(feedSchema.parse(validFeed).folderId).toBeNull();
+    expect(feedSchema.parse({ ...validFeed, folderId: 'folder-1' }).folderId).toBe('folder-1');
+    const { folderId: _folderId, ...withoutFolderId } = validFeed;
+    expect(() => feedSchema.parse(withoutFolderId)).toThrow();
+    expect(() => feedSchema.parse({ ...validFeed, folderId: '' })).toThrow();
+  });
+
+  test('parses a folder and rejects empty names', () => {
+    const parsed = folderSchema.parse({ id: 'folder-1', parentId: null, name: 'Tech', createdAtMs: 5 });
+    expect(parsed.parentId).toBeNull();
+    expect(() => folderSchema.parse({ id: 'folder-1', parentId: null, name: '', createdAtMs: 5 })).toThrow();
+    expect(() => folderSchema.parse({ id: 'folder-1', parentId: null, name: ' Tech ', createdAtMs: 5 })).toThrow();
+    expect(() => folderSchema.parse({ id: 'folder-1', parentId: null, name: '   ', createdAtMs: 5 })).toThrow();
+    expect(() => folderSchema.parse({ id: 'folder-1', parentId: '', name: 'Tech', createdAtMs: 5 })).toThrow();
+  });
+
+  test('rejects an empty, oversized, or unknown-field OPML document request by UTF-8 bytes', () => {
+    expect(opmlDocumentRequestSchema.parse({ document: '<opml/>' }).document).toBe('<opml/>');
+    expect(() => opmlDocumentRequestSchema.parse({ document: '' })).toThrow();
+    expect(() => opmlDocumentRequestSchema.parse({ document: 'x'.repeat(OPML_MAX_DOCUMENT_BYTES + 1) })).toThrow();
+    expect(() =>
+      opmlDocumentRequestSchema.parse({ document: `é${'x'.repeat(OPML_MAX_DOCUMENT_BYTES - 1)}` }),
+    ).toThrow();
+    expect(() => opmlDocumentRequestSchema.parse({ document: '<opml/>', path: '/private/input.opml' })).toThrow();
+  });
+
+  test.each([
+    ['candidate', { ...previewItemBase, status: 'candidate', existingFeedId: null, error: null }],
+    ['duplicate', { ...previewItemBase, status: 'duplicate', existingFeedId: 'feed-1', error: null }],
+    ['invalid', { ...previewItemBase, status: 'invalid', existingFeedId: null, error: opmlItemError }],
+  ] as const)('parses a status-consistent %s preview item', (_status, item) => {
+    expect(opmlPreviewItemSchema.safeParse(item).success).toBe(true);
+  });
+
+  test('parses a same-document duplicate preview item without an existing feed', () => {
+    const item = { ...previewItemBase, status: 'duplicate', existingFeedId: null, error: null };
+    expect(opmlPreviewItemSchema.safeParse(item).success).toBe(true);
+  });
+
+  test.each([
+    [
+      'candidate with an existing feed',
+      { ...previewItemBase, status: 'candidate', existingFeedId: 'feed-1', error: null },
+    ],
+    [
+      'candidate with an error',
+      { ...previewItemBase, status: 'candidate', existingFeedId: null, error: opmlItemError },
+    ],
+    [
+      'candidate without a normalized URL',
+      { ...previewItemBase, xmlUrl: null, status: 'candidate', existingFeedId: null, error: null },
+    ],
+    [
+      'duplicate with an invalid URL',
+      { ...previewItemBase, xmlUrl: 'not a url', status: 'duplicate', existingFeedId: null, error: null },
+    ],
+    [
+      'duplicate with an error',
+      { ...previewItemBase, status: 'duplicate', existingFeedId: 'feed-1', error: opmlItemError },
+    ],
+    [
+      'invalid with an existing feed',
+      { ...previewItemBase, status: 'invalid', existingFeedId: 'feed-1', error: opmlItemError },
+    ],
+    ['invalid without an error', { ...previewItemBase, status: 'invalid', existingFeedId: null, error: null }],
+  ] as const)('rejects a preview item that is %s', (_case, item) => {
+    expect(opmlPreviewItemSchema.safeParse(item).success).toBe(false);
+  });
+
+  test.each([
+    ['created', { ...importItemBase, status: 'created', feedId: 'feed-1', error: null }],
+    ['duplicate', { ...importItemBase, status: 'duplicate', feedId: 'feed-1', error: null }],
+    ['same-document duplicate', { ...importItemBase, status: 'duplicate', feedId: null, error: null }],
+    ['failed', { ...importItemBase, status: 'failed', feedId: null, error: opmlItemError }],
+  ] as const)('parses a status-consistent %s import item', (_status, item) => {
+    expect(opmlImportItemSchema.safeParse(item).success).toBe(true);
+  });
+
+  test.each([
+    ['created without a feed', { ...importItemBase, status: 'created', feedId: null, error: null }],
+    [
+      'created without a normalized URL',
+      { ...importItemBase, normalizedUrl: null, status: 'created', feedId: 'feed-1', error: null },
+    ],
+    [
+      'duplicate with an invalid normalized URL',
+      { ...importItemBase, normalizedUrl: 'not a url', status: 'duplicate', feedId: 'feed-1', error: null },
+    ],
+    ['created with an error', { ...importItemBase, status: 'created', feedId: 'feed-1', error: opmlItemError }],
+    ['duplicate with an error', { ...importItemBase, status: 'duplicate', feedId: 'feed-1', error: opmlItemError }],
+    ['failed with a feed', { ...importItemBase, status: 'failed', feedId: 'feed-1', error: opmlItemError }],
+    ['failed without an error', { ...importItemBase, status: 'failed', feedId: null, error: null }],
+  ] as const)('rejects an import item that is %s', (_case, item) => {
+    expect(opmlImportItemSchema.safeParse(item).success).toBe(false);
+  });
+
+  test('parses a consistent preview and enforces count consistency', () => {
+    const preview = {
+      summary: {
+        folderCount: 1,
+        subscriptionCount: 2,
+        candidateCount: 1,
+        duplicateCount: 1,
+        invalidCount: 0,
+      },
+      items: [
+        {
+          index: 0,
+          title: 'A',
+          xmlUrl: 'https://a.example.com/feed.xml',
+          siteUrl: 'https://a.example.com/',
+          folderPath: ['Tech'],
+          status: 'candidate' as const,
+          existingFeedId: null,
+          error: null,
+        },
+        {
+          index: 1,
+          title: 'B',
+          xmlUrl: 'https://b.example.com/feed.xml',
+          siteUrl: null,
+          folderPath: [],
+          status: 'duplicate' as const,
+          existingFeedId: 'feed-9',
+          error: null,
+        },
+      ],
+    };
+    expect(opmlPreviewSchema.parse(preview).items).toHaveLength(2);
+    expect(() => opmlPreviewSchema.parse({ ...preview, summary: { ...preview.summary, candidateCount: 2 } })).toThrow();
+    expect(() =>
+      opmlPreviewSchema.parse({ ...preview, summary: { ...preview.summary, subscriptionCount: 3 } }),
+    ).toThrow();
+  });
+
+  test('parses an empty preview as zero items', () => {
+    const parsed = opmlPreviewSchema.parse({
+      summary: { folderCount: 0, subscriptionCount: 0, candidateCount: 0, duplicateCount: 0, invalidCount: 0 },
+      items: [],
+    });
+    expect(parsed.items).toHaveLength(0);
+  });
+
+  test('parses an import result and enforces summary consistency', () => {
+    const result = {
+      summary: { createdCount: 1, duplicateCount: 0, failedCount: 1 },
+      items: [
+        {
+          index: 0,
+          normalizedUrl: 'https://a.example.com/feed.xml',
+          folderPath: [],
+          status: 'created' as const,
+          feedId: 'feed-1',
+          error: null,
+        },
+        {
+          index: 1,
+          normalizedUrl: null,
+          folderPath: ['Bad'],
+          status: 'failed' as const,
+          feedId: null,
+          error: { code: 'FEED_FETCH_FAILED', message: 'timeout' },
+        },
+      ],
+    };
+    expect(opmlImportResultSchema.parse(result).items).toHaveLength(2);
+    expect(() => opmlImportResultSchema.parse({ ...result, summary: { ...result.summary, failedCount: 0 } })).toThrow();
+  });
+
+  test('parses export payload and desktop IPC results', () => {
+    expect(
+      opmlExportResponseSchema.parse({
+        success: true,
+        data: { document: '<opml version="2.0"/>', suggestedFileName: 'agent-collab.opml' },
+      }).data.suggestedFileName,
+    ).toBe('agent-collab.opml');
+    expect(() =>
+      opmlExportResponseSchema.parse({
+        success: true,
+        data: { document: 'x'.repeat(OPML_MAX_DOCUMENT_BYTES + 1), suggestedFileName: 'agent-collab.opml' },
+      }),
+    ).toThrow();
+
+    expect(opmlSelectImportResultSchema.parse({ status: 'canceled' }).status).toBe('canceled');
+    const selected = opmlSelectImportResultSchema.parse({
+      status: 'selected',
+      session: {
+        sessionId: 'session-1',
+        fileName: 'import.opml',
+        preview: {
+          summary: { folderCount: 0, subscriptionCount: 0, candidateCount: 0, duplicateCount: 0, invalidCount: 0 },
+          items: [],
+        },
+      },
+    });
+    expect(selected.status).toBe('selected');
+    if (selected.status !== 'selected') throw new Error('Expected selected OPML import result');
+    expect(selected.session.sessionId).toBe('session-1');
+    expect(() =>
+      opmlSelectImportResultSchema.parse({
+        ...selected,
+        path: '/private/input.opml',
+      }),
+    ).toThrow();
+    expect(() =>
+      opmlSelectImportResultSchema.parse({
+        ...selected,
+        session: { ...selected.session, document: '<opml />' },
+      }),
+    ).toThrow();
+    expect(opmlExportFileResultSchema.parse({ status: 'saved', fileName: 'x.opml' }).status).toBe('saved');
+    expect(() => opmlExportFileResultSchema.parse({ status: 'saved' })).toThrow();
+    expect(() =>
+      opmlExportFileResultSchema.parse({ status: 'saved', fileName: 'x.opml', path: '/private/x.opml' }),
+    ).toThrow();
+  });
+
+  test('folder list action result carries errors', () => {
+    expect(
+      folderListActionResultSchema.parse({
+        success: true,
+        data: { folders: [{ id: 'f1', parentId: null, name: 'Tech', createdAtMs: 1 }] },
+      }).success,
+    ).toBe(true);
+    expect(
+      folderListActionResultSchema.parse({
+        success: false,
+        error: { code: 'INTERNAL_ERROR', message: 'boom', requestId: 'r1' },
+      }).success,
+    ).toBe(false);
+    expect(() =>
+      folderListActionResultSchema.parse({
+        success: true,
+        data: { folders: [{ id: 'child', parentId: 'missing', name: 'Child', createdAtMs: 1 }] },
+      }),
+    ).toThrow();
+    expect(() =>
+      folderListActionResultSchema.parse({
+        success: true,
+        data: {
+          folders: [
+            { id: 'a', parentId: 'b', name: 'A', createdAtMs: 1 },
+            { id: 'b', parentId: 'a', name: 'B', createdAtMs: 2 },
+          ],
+        },
+      }),
+    ).toThrow();
+    expect(() =>
+      folderListActionResultSchema.parse({
+        success: true,
+        data: {
+          folders: [
+            { id: 'duplicate', parentId: null, name: 'First', createdAtMs: 1 },
+            { id: 'duplicate', parentId: null, name: 'Second', createdAtMs: 2 },
+          ],
+        },
+      }),
+    ).toThrow();
   });
 });

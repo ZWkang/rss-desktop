@@ -101,7 +101,10 @@ export const localServiceStatusSchema = z.discriminatedUnion('status', [
 const unixTimestampMsSchema = z.number().int().nonnegative();
 const nullableHttpUrlSchema = z
   .url()
-  .refine((value) => ['http:', 'https:'].includes(new URL(value).protocol), 'Expected an HTTP(S) URL')
+  .refine(
+    (value) => URL.canParse(value) && ['http:', 'https:'].includes(new URL(value).protocol),
+    'Expected an HTTP(S) URL',
+  )
   .nullable();
 
 export const feedFormatSchema = z.enum(['rss', 'atom', 'json-feed']);
@@ -128,6 +131,7 @@ export const feedSchema = z.object({
   title: z.string().min(1),
   description: z.string().min(1).nullable(),
   format: feedFormatSchema,
+  folderId: z.string().min(1).nullable(),
   lastCheckedAtMs: unixTimestampMsSchema,
   lastSuccessfulAtMs: unixTimestampMsSchema.nullable(),
   lastError: feedLastErrorSchema.nullable(),
@@ -219,6 +223,264 @@ export const feedActionResultSchema = z.union([feedResponseSchema, apiErrorRespo
 export const feedEntriesActionResultSchema = z.union([feedEntriesResponseSchema, apiErrorResponseSchema]);
 export const entriesActionResultSchema = z.union([entriesResponseSchema, apiErrorResponseSchema]);
 
+const folderNameSchema = z
+  .string()
+  .min(1)
+  .refine((value) => value === value.trim(), 'Folder names must not have leading or trailing whitespace');
+
+export const folderSchema = z
+  .object({
+    id: z.string().min(1),
+    parentId: z.string().min(1).nullable(),
+    name: folderNameSchema,
+    createdAtMs: unixTimestampMsSchema,
+  })
+  .strict();
+
+export const folderListSchema = z.array(folderSchema).superRefine((folders, context) => {
+  const indexById = new Map<string, number>();
+  for (const [index, folder] of folders.entries()) {
+    const existingIndex = indexById.get(folder.id);
+    if (existingIndex !== undefined) {
+      context.addIssue({
+        code: 'custom',
+        message: `Cannot list folders because the folder id duplicates item ${existingIndex}.`,
+        path: [index, 'id'],
+      });
+      continue;
+    }
+    indexById.set(folder.id, index);
+  }
+
+  for (const [index, folder] of folders.entries()) {
+    const visited = new Set<string>();
+    let current = folder;
+    while (current.parentId !== null) {
+      if (visited.has(current.id)) {
+        context.addIssue({
+          code: 'custom',
+          message: 'Cannot list folders because the folder hierarchy contains a cycle.',
+          path: [index, 'parentId'],
+        });
+        break;
+      }
+      visited.add(current.id);
+      const parentIndex = indexById.get(current.parentId);
+      if (parentIndex === undefined) {
+        context.addIssue({
+          code: 'custom',
+          message: 'Cannot list folders because a folder references a missing parent.',
+          path: [index, 'parentId'],
+        });
+        break;
+      }
+      const parent = folders[parentIndex];
+      if (parent === undefined) {
+        context.addIssue({
+          code: 'custom',
+          message: 'Cannot list folders because a resolved parent is missing.',
+          path: [index, 'parentId'],
+        });
+        break;
+      }
+      current = parent;
+    }
+  }
+});
+
+export const folderListResponseSchema = z.object({
+  success: z.literal(true),
+  data: z.object({ folders: folderListSchema }),
+});
+
+export const folderListActionResultSchema = z.union([folderListResponseSchema, apiErrorResponseSchema]);
+
+export const OPML_MAX_DOCUMENT_BYTES = 5 * 1024 * 1024;
+
+const utf8Encoder = new TextEncoder();
+
+export function isOpmlDocumentWithinByteLimit(document: string): boolean {
+  return utf8Encoder.encode(document).byteLength <= OPML_MAX_DOCUMENT_BYTES;
+}
+
+export const opmlDocumentRequestSchema = z
+  .object({
+    document: z
+      .string()
+      .min(1)
+      .refine(isOpmlDocumentWithinByteLimit, `OPML document exceeds ${OPML_MAX_DOCUMENT_BYTES} bytes`),
+  })
+  .strict();
+
+export const opmlItemErrorSchema = z.object({
+  code: z.string().min(1),
+  message: z.string().min(1),
+});
+
+export const opmlFolderPathSchema = z.array(folderNameSchema);
+
+export const opmlPreviewItemStatusSchema = z.enum(['candidate', 'duplicate', 'invalid']);
+
+export const opmlPreviewItemSchema = z
+  .object({
+    index: z.number().int().nonnegative(),
+    title: z.string().min(1).nullable(),
+    xmlUrl: z.string().min(1).nullable(),
+    siteUrl: z.string().min(1).nullable(),
+    folderPath: opmlFolderPathSchema,
+    status: opmlPreviewItemStatusSchema,
+    existingFeedId: z.string().min(1).nullable(),
+    error: opmlItemErrorSchema.nullable(),
+  })
+  .refine((value) => value.status === 'duplicate' || value.existingFeedId === null, {
+    message: 'existingFeedId must be null for candidate or invalid preview items',
+    path: ['existingFeedId'],
+  })
+  .refine((value) => (value.status === 'invalid') === (value.error !== null), {
+    message: 'error must be present only for invalid preview items',
+    path: ['error'],
+  })
+  .refine(
+    (value) =>
+      value.status === 'invalid' ||
+      (value.xmlUrl !== null && nullableHttpUrlSchema.unwrap().safeParse(value.xmlUrl).success),
+    {
+      message: 'candidate and duplicate preview items must carry a normalized HTTP(S) URL',
+      path: ['xmlUrl'],
+    },
+  );
+
+export const opmlPreviewSummarySchema = z.object({
+  folderCount: z.number().int().nonnegative(),
+  subscriptionCount: z.number().int().nonnegative(),
+  candidateCount: z.number().int().nonnegative(),
+  duplicateCount: z.number().int().nonnegative(),
+  invalidCount: z.number().int().nonnegative(),
+});
+
+export const opmlPreviewSchema = z
+  .object({
+    summary: opmlPreviewSummarySchema,
+    items: z.array(opmlPreviewItemSchema),
+  })
+  .refine((value) => value.summary.subscriptionCount === value.items.length, {
+    message: 'subscriptionCount must match the number of preview items',
+    path: ['summary', 'subscriptionCount'],
+  })
+  .refine(
+    (value) => value.summary.candidateCount === value.items.filter((item) => item.status === 'candidate').length,
+    { message: 'candidateCount must match candidate items', path: ['summary', 'candidateCount'] },
+  )
+  .refine(
+    (value) => value.summary.duplicateCount === value.items.filter((item) => item.status === 'duplicate').length,
+    { message: 'duplicateCount must match duplicate items', path: ['summary', 'duplicateCount'] },
+  )
+  .refine((value) => value.summary.invalidCount === value.items.filter((item) => item.status === 'invalid').length, {
+    message: 'invalidCount must match invalid items',
+    path: ['summary', 'invalidCount'],
+  });
+
+export const opmlPreviewResponseSchema = z.object({
+  success: z.literal(true),
+  data: opmlPreviewSchema,
+});
+
+export const opmlImportItemStatusSchema = z.enum(['created', 'duplicate', 'failed']);
+
+export const opmlImportItemSchema = z
+  .object({
+    index: z.number().int().nonnegative(),
+    normalizedUrl: nullableHttpUrlSchema,
+    folderPath: opmlFolderPathSchema,
+    status: opmlImportItemStatusSchema,
+    feedId: z.string().min(1).nullable(),
+    error: opmlItemErrorSchema.nullable(),
+  })
+  .refine(
+    (value) =>
+      (value.status === 'created' && value.feedId !== null) ||
+      value.status === 'duplicate' ||
+      (value.status === 'failed' && value.feedId === null),
+    {
+      message: 'feedId is required for created, optional for duplicate, and forbidden for failed import items',
+      path: ['feedId'],
+    },
+  )
+  .refine((value) => (value.status === 'failed') === (value.error !== null), {
+    message: 'error must be present only for failed import items',
+    path: ['error'],
+  })
+  .refine((value) => value.status === 'failed' || value.normalizedUrl !== null, {
+    message: 'normalizedUrl must be present for created or duplicate import items',
+    path: ['normalizedUrl'],
+  });
+
+export const opmlImportSummarySchema = z.object({
+  createdCount: z.number().int().nonnegative(),
+  duplicateCount: z.number().int().nonnegative(),
+  failedCount: z.number().int().nonnegative(),
+});
+
+export const opmlImportResultSchema = z
+  .object({
+    summary: opmlImportSummarySchema,
+    items: z.array(opmlImportItemSchema),
+  })
+  .refine((value) => value.summary.createdCount === value.items.filter((item) => item.status === 'created').length, {
+    message: 'createdCount must match created items',
+    path: ['summary', 'createdCount'],
+  })
+  .refine(
+    (value) => value.summary.duplicateCount === value.items.filter((item) => item.status === 'duplicate').length,
+    { message: 'duplicateCount must match duplicate items', path: ['summary', 'duplicateCount'] },
+  )
+  .refine((value) => value.summary.failedCount === value.items.filter((item) => item.status === 'failed').length, {
+    message: 'failedCount must match failed items',
+    path: ['summary', 'failedCount'],
+  });
+
+export const opmlImportResponseSchema = z.object({
+  success: z.literal(true),
+  data: opmlImportResultSchema,
+});
+
+export const opmlExportSchema = z.object({
+  document: z
+    .string()
+    .min(1)
+    .refine(isOpmlDocumentWithinByteLimit, `OPML document exceeds ${OPML_MAX_DOCUMENT_BYTES} bytes`),
+  suggestedFileName: z.string().min(1),
+});
+
+export const opmlExportResponseSchema = z.object({
+  success: z.literal(true),
+  data: opmlExportSchema,
+});
+
+export const opmlPreviewActionResultSchema = z.union([opmlPreviewResponseSchema, apiErrorResponseSchema]);
+export const opmlImportActionResultSchema = z.union([opmlImportResponseSchema, apiErrorResponseSchema]);
+export const opmlExportActionResultSchema = z.union([opmlExportResponseSchema, apiErrorResponseSchema]);
+
+export const opmlImportSessionSchema = z
+  .object({
+    sessionId: z.string().min(1),
+    fileName: z.string().min(1),
+    preview: opmlPreviewSchema,
+  })
+  .strict();
+
+export const opmlSelectImportResultSchema = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('canceled') }).strict(),
+  z.object({ status: z.literal('selected'), session: opmlImportSessionSchema }).strict(),
+]);
+
+export const opmlCancelImportResultSchema = z.object({ status: z.literal('canceled') }).strict();
+
+export const opmlExportFileResultSchema = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('canceled') }).strict(),
+  z.object({ status: z.literal('saved'), fileName: z.string().min(1) }).strict(),
+]);
+
 export const mediaCacheStatusSchema = z.object({
   byteCount: z.number().int().nonnegative(),
   entryCount: z.number().int().nonnegative(),
@@ -257,6 +519,30 @@ export type FeedResponse = z.infer<typeof feedResponseSchema>;
 export type HealthResponse = z.infer<typeof healthResponseSchema>;
 export type LocalServiceError = z.infer<typeof localServiceErrorSchema>;
 export type LocalServiceStatus = z.infer<typeof localServiceStatusSchema>;
+export type Folder = z.infer<typeof folderSchema>;
+export type FolderListResponse = z.infer<typeof folderListResponseSchema>;
+export type FolderListActionResult = z.infer<typeof folderListActionResultSchema>;
+export type OpmlDocumentRequest = z.infer<typeof opmlDocumentRequestSchema>;
+export type OpmlItemError = z.infer<typeof opmlItemErrorSchema>;
+export type OpmlPreviewItem = z.infer<typeof opmlPreviewItemSchema>;
+export type OpmlPreviewItemStatus = z.infer<typeof opmlPreviewItemStatusSchema>;
+export type OpmlPreviewSummary = z.infer<typeof opmlPreviewSummarySchema>;
+export type OpmlPreview = z.infer<typeof opmlPreviewSchema>;
+export type OpmlPreviewResponse = z.infer<typeof opmlPreviewResponseSchema>;
+export type OpmlPreviewActionResult = z.infer<typeof opmlPreviewActionResultSchema>;
+export type OpmlImportItem = z.infer<typeof opmlImportItemSchema>;
+export type OpmlImportItemStatus = z.infer<typeof opmlImportItemStatusSchema>;
+export type OpmlImportSummary = z.infer<typeof opmlImportSummarySchema>;
+export type OpmlImportResult = z.infer<typeof opmlImportResultSchema>;
+export type OpmlImportResponse = z.infer<typeof opmlImportResponseSchema>;
+export type OpmlImportActionResult = z.infer<typeof opmlImportActionResultSchema>;
+export type OpmlExport = z.infer<typeof opmlExportSchema>;
+export type OpmlExportResponse = z.infer<typeof opmlExportResponseSchema>;
+export type OpmlExportActionResult = z.infer<typeof opmlExportActionResultSchema>;
+export type OpmlImportSession = z.infer<typeof opmlImportSessionSchema>;
+export type OpmlSelectImportResult = z.infer<typeof opmlSelectImportResultSchema>;
+export type OpmlCancelImportResult = z.infer<typeof opmlCancelImportResultSchema>;
+export type OpmlExportFileResult = z.infer<typeof opmlExportFileResultSchema>;
 export type MediaCacheActionResult = z.infer<typeof mediaCacheActionResultSchema>;
 export type MediaCacheResponse = z.infer<typeof mediaCacheResponseSchema>;
 export type MediaCacheStatus = z.infer<typeof mediaCacheStatusSchema>;

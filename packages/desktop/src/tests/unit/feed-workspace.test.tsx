@@ -1,5 +1,5 @@
-import type { Entry, Feed } from '@agent-collab/contracts';
-import { render, screen, within } from '@testing-library/react';
+import type { Entry, Feed, Folder } from '@agent-collab/contracts';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
@@ -12,6 +12,13 @@ const feedActions = vi.hoisted(() => ({
   refreshFeed: vi.fn(),
 }));
 const shellActions = vi.hoisted(() => ({ openExternalLink: vi.fn() }));
+const opmlActions = vi.hoisted(() => ({
+  cancelOpmlImport: vi.fn(),
+  confirmOpmlImport: vi.fn(),
+  exportOpmlToFile: vi.fn(),
+  listFolders: vi.fn(),
+  selectOpmlImportFile: vi.fn(),
+}));
 const toastActions = vi.hoisted(() => ({ info: vi.fn(), success: vi.fn() }));
 
 vi.mock('@/actions/feed', async (importOriginal) => {
@@ -19,9 +26,14 @@ vi.mock('@/actions/feed', async (importOriginal) => {
   return { ...original, ...feedActions };
 });
 vi.mock('@/actions/shell', () => shellActions);
+vi.mock('@/actions/opml', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/actions/opml')>();
+  return { ...original, ...opmlActions };
+});
 vi.mock('sonner', () => ({ toast: toastActions }));
 
 import { FeedActionError } from '@/actions/feed';
+import { OpmlActionError } from '@/actions/opml';
 import FeedWorkspace from '@/components/feed-workspace';
 
 const FEED: Feed = {
@@ -31,6 +43,7 @@ const FEED: Feed = {
   title: 'Example Feed',
   description: 'Example description',
   format: 'rss',
+  folderId: null,
   lastCheckedAtMs: 1_752_566_400_000,
   lastSuccessfulAtMs: 1_752_566_400_000,
   lastError: null,
@@ -50,6 +63,54 @@ const ERROR_FEED: Feed = {
     message: 'Upstream returned 503',
     atMs: FEED.lastCheckedAtMs,
   },
+};
+
+const ROOT_FOLDER: Folder = { id: 'folder-tech', parentId: null, name: 'Tech', createdAtMs: 1 };
+const CHILD_FOLDER: Folder = { id: 'folder-news', parentId: ROOT_FOLDER.id, name: 'News', createdAtMs: 2 };
+const ROOT_FEED: Feed = { ...FEED, id: 'feed-root', title: 'Root Feed', folderId: null };
+const TECH_FEED: Feed = { ...FEED, id: 'feed-tech', title: 'Tech Feed', folderId: ROOT_FOLDER.id };
+const NEWS_FEED: Feed = { ...FEED, id: 'feed-news', title: 'News Feed', folderId: CHILD_FOLDER.id };
+
+const OPML_PREVIEW = {
+  summary: {
+    folderCount: 2,
+    subscriptionCount: 3,
+    candidateCount: 1,
+    duplicateCount: 1,
+    invalidCount: 1,
+  },
+  items: [
+    {
+      index: 0,
+      title: 'New Feed',
+      xmlUrl: 'https://example.com/new.xml',
+      siteUrl: null,
+      folderPath: ['Tech'],
+      status: 'candidate' as const,
+      existingFeedId: null,
+      error: null,
+    },
+    {
+      index: 1,
+      title: 'Existing Feed',
+      xmlUrl: FEED.url,
+      siteUrl: FEED.siteUrl,
+      folderPath: [],
+      status: 'duplicate' as const,
+      existingFeedId: FEED.id,
+      error: null,
+    },
+    {
+      index: 2,
+      title: 'Invalid Feed',
+      xmlUrl: 'file:///private/feed.xml',
+      siteUrl: null,
+      folderPath: ['Tech', 'News'],
+      status: 'invalid' as const,
+      existingFeedId: null,
+      error: { code: 'INVALID_FEED_URL', message: 'Only HTTP(S) URLs are supported' },
+    },
+  ],
 };
 
 const ENTRY: Entry = {
@@ -85,6 +146,8 @@ beforeEach(() => {
   feedActions.listFeeds.mockResolvedValue([]);
   feedActions.listAllEntries.mockResolvedValue({ entries: [], nextCursor: null });
   feedActions.listEntries.mockResolvedValue({ entries: [], nextCursor: null });
+  opmlActions.listFolders.mockResolvedValue([]);
+  opmlActions.exportOpmlToFile.mockResolvedValue({ status: 'canceled' });
   shellActions.openExternalLink.mockResolvedValue(undefined);
 });
 
@@ -265,5 +328,197 @@ describe('FeedWorkspace', () => {
     expect(screen.getByRole('heading', { level: 1, name: '本地服务启动失败' })).toBeInTheDocument();
     expect(screen.getByText('database migration failed')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '添加订阅' })).not.toBeInTheDocument();
+  });
+
+  test('shows an initial source-list error without collapsing the workspace', async () => {
+    vi.useFakeTimers();
+    const { unmount } = render(
+      <FeedWorkspace
+        initialFeeds={[]}
+        initialMonitorError={{
+          kind: 'feed-list',
+          title: '无法读取来源列表',
+          message: 'list feeds request failed',
+        }}
+        initialStatus={{ status: 'ready' }}
+        metadata={metadata}
+      />,
+    );
+
+    try {
+      expect(screen.getByText('无法读取来源列表')).toBeInTheDocument();
+      expect(screen.getByText('list feeds request failed')).toBeInTheDocument();
+      expect(screen.getByTestId('app-titlebar')).toBeInTheDocument();
+      expect(screen.getByTestId('entries-pane')).toBeInTheDocument();
+      expect(screen.getByTestId('article-pane')).toBeInTheDocument();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_000);
+      });
+
+      expect(feedActions.getLocalServiceStatus).toHaveBeenCalledTimes(1);
+      expect(screen.getByText('无法读取来源列表')).toBeInTheDocument();
+      expect(screen.getByText('list feeds request failed')).toBeInTheDocument();
+    } finally {
+      unmount();
+      vi.useRealTimers();
+    }
+  });
+
+  test('renders read-only nested folders and filters the middle pane to directly owned sources', async () => {
+    const user = userEvent.setup();
+    render(
+      <FeedWorkspace
+        initialFeeds={[ROOT_FEED, TECH_FEED, NEWS_FEED]}
+        initialFolders={[ROOT_FOLDER, CHILD_FOLDER]}
+        initialStatus={{ status: 'ready' }}
+        metadata={metadata}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: '查看文件夹 Tech 1' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '查看文件夹 News 1' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: `阅读来源 ${ROOT_FEED.title}` })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /新建文件夹|重命名文件夹|移动来源|删除文件夹/ }),
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '查看文件夹 Tech 1' }));
+    const sourcesPane = screen.getByTestId('sources-pane');
+    expect(within(sourcesPane).getByRole('button', { name: `管理来源 ${TECH_FEED.title}` })).toBeInTheDocument();
+    expect(within(sourcesPane).queryByRole('button', { name: `管理来源 ${NEWS_FEED.title}` })).not.toBeInTheDocument();
+    expect(within(sourcesPane).queryByRole('button', { name: `管理来源 ${ROOT_FEED.title}` })).not.toBeInTheDocument();
+    expect(within(sourcesPane).getByRole('heading', { name: 'Tech' })).toBeInTheDocument();
+  });
+
+  test('previews local OPML counts and item issues, then cancels the exact pending session', async () => {
+    const user = userEvent.setup();
+    opmlActions.selectOpmlImportFile.mockResolvedValue({
+      status: 'selected',
+      session: { sessionId: 'session-preview', fileName: 'subscriptions.opml', preview: OPML_PREVIEW },
+    });
+    opmlActions.cancelOpmlImport.mockResolvedValue({ status: 'canceled' });
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(screen.getByRole('button', { name: '全部来源 1' }));
+    await user.click(screen.getByRole('button', { name: '导入 OPML' }));
+
+    const dialog = await screen.findByRole('dialog', { name: '导入 OPML 预览' });
+    expect(within(dialog).getByText('subscriptions.opml')).toBeInTheDocument();
+    expect(within(dialog).getByText('2 个文件夹')).toBeInTheDocument();
+    expect(within(dialog).getByText('3 个订阅')).toBeInTheDocument();
+    expect(within(dialog).getByText('预计新增 1')).toBeInTheDocument();
+    expect(within(dialog).getByText('已存在 1')).toBeInTheDocument();
+    expect(within(dialog).getByText('无效 1')).toBeInTheDocument();
+    expect(within(dialog).getByText('INVALID_FEED_URL')).toBeInTheDocument();
+    expect(opmlActions.confirmOpmlImport).not.toHaveBeenCalled();
+
+    await user.click(within(dialog).getByRole('button', { name: '取消导入' }));
+    expect(opmlActions.cancelOpmlImport).toHaveBeenCalledWith('session-preview');
+    expect(screen.queryByRole('dialog', { name: '导入 OPML 预览' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '导出 OPML' }));
+    expect(opmlActions.exportOpmlToFile).toHaveBeenCalledTimes(1);
+    expect(toastActions.success).not.toHaveBeenCalledWith(expect.stringContaining('已导出'), expect.anything());
+
+    opmlActions.exportOpmlToFile.mockResolvedValueOnce({ status: 'saved', fileName: 'subscriptions.opml' });
+    await user.click(screen.getByRole('button', { name: '导出 OPML' }));
+    expect(toastActions.success).toHaveBeenCalledWith('已导出 subscriptions.opml', {
+      description: 'OPML 文件已完整保存。',
+    });
+
+    opmlActions.exportOpmlToFile.mockRejectedValueOnce(new Error('disk full'));
+    await user.click(screen.getByRole('button', { name: '导出 OPML' }));
+    expect(await screen.findByText('disk full')).toBeInTheDocument();
+  });
+
+  test('locks the import dialog while confirming, shows the real mixed result, and reloads feeds and folders', async () => {
+    const user = userEvent.setup();
+    let resolveImport!: (value: unknown) => void;
+    opmlActions.selectOpmlImportFile.mockResolvedValue({
+      status: 'selected',
+      session: { sessionId: 'session-import', fileName: 'subscriptions.opml', preview: OPML_PREVIEW },
+    });
+    opmlActions.confirmOpmlImport.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveImport = resolve;
+        }),
+    );
+    feedActions.listFeeds.mockResolvedValue([TECH_FEED]);
+    opmlActions.listFolders.mockResolvedValue([ROOT_FOLDER]);
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(screen.getByRole('button', { name: '全部来源 1' }));
+    await user.click(screen.getByRole('button', { name: '导入 OPML' }));
+    await user.click(await screen.findByRole('button', { name: '确认导入' }));
+    expect(screen.getByRole('dialog', { name: '正在导入 OPML' })).toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('dialog', { name: '正在导入 OPML' })).toBeInTheDocument();
+
+    resolveImport({
+      summary: { createdCount: 1, duplicateCount: 1, failedCount: 1 },
+      items: [
+        {
+          index: 0,
+          normalizedUrl: 'https://example.com/new.xml',
+          folderPath: ['Tech'],
+          status: 'created',
+          feedId: TECH_FEED.id,
+          error: null,
+        },
+        {
+          index: 1,
+          normalizedUrl: FEED.url,
+          folderPath: [],
+          status: 'duplicate',
+          feedId: FEED.id,
+          error: null,
+        },
+        {
+          index: 2,
+          normalizedUrl: null,
+          folderPath: ['Tech', 'News'],
+          status: 'failed',
+          feedId: null,
+          error: { code: 'INVALID_FEED_URL', message: 'Only HTTP(S) URLs are supported' },
+        },
+      ],
+    });
+
+    const resultDialog = await screen.findByRole('dialog', { name: 'OPML 导入结果' });
+    expect(within(resultDialog).getByText('新增 1')).toBeInTheDocument();
+    expect(within(resultDialog).getByText('重复 1')).toBeInTheDocument();
+    expect(within(resultDialog).getByText('失败 1')).toBeInTheDocument();
+    expect(within(resultDialog).getByText('INVALID_FEED_URL')).toBeInTheDocument();
+    expect(feedActions.listFeeds).toHaveBeenCalled();
+    expect(opmlActions.listFolders).toHaveBeenCalled();
+    await user.click(within(resultDialog).getByRole('button', { name: '完成' }));
+    expect(screen.getByRole('button', { name: '查看文件夹 Tech 1' })).toBeInTheDocument();
+  });
+
+  test('keeps OPML selection and confirmation failures visible with request context', async () => {
+    const user = userEvent.setup();
+    opmlActions.selectOpmlImportFile.mockRejectedValueOnce(new Error('permission denied'));
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(screen.getByRole('button', { name: '全部来源 1' }));
+    await user.click(screen.getByRole('button', { name: '导入 OPML' }));
+    expect(await screen.findByText('permission denied')).toBeInTheDocument();
+
+    opmlActions.selectOpmlImportFile.mockResolvedValueOnce({
+      status: 'selected',
+      session: { sessionId: 'session-error', fileName: 'subscriptions.opml', preview: OPML_PREVIEW },
+    });
+    opmlActions.confirmOpmlImport.mockRejectedValueOnce(
+      new OpmlActionError('OPML_NO_SUBSCRIPTIONS', 'No subscriptions', 'request-import'),
+    );
+    await user.click(screen.getByRole('button', { name: '导入 OPML' }));
+    await user.click(await screen.findByRole('button', { name: '确认导入' }));
+
+    const dialog = await screen.findByRole('dialog', { name: '导入 OPML 预览' });
+    expect(within(dialog).getByText('OPML_NO_SUBSCRIPTIONS')).toBeInTheDocument();
+    expect(within(dialog).getByText('request request-import')).toBeInTheDocument();
   });
 });

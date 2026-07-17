@@ -4,9 +4,11 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createApp } from './app';
 import { createDatabase, type AgentCollabDatabase } from './db/client';
 import { createFeedRepository } from './db/feed-repository';
+import { createFolderRepository, type FolderRepository } from './db/folder-repository';
 import { createFeedService, type FeedService } from './feed/service';
 import type { Logger } from './lib/logger';
 import type { MediaService } from './media/service';
+import { createOpmlService, type OpmlService } from './opml/service';
 import type { ServerConfig } from './types';
 
 const testConfig: ServerConfig = {
@@ -30,6 +32,8 @@ const noopLogger: Logger = {
 
 let database: AgentCollabDatabase;
 let feedService: FeedService;
+let folderRepository: FolderRepository;
+let opmlService: OpmlService;
 const mediaService: MediaService = {
   get: async () => {
     throw new Error('Media is not requested by app index tests');
@@ -41,13 +45,16 @@ const mediaService: MediaService = {
 beforeAll(() => {
   database = createDatabase({ path: ':memory:' });
   database.initialize();
-  feedService = createFeedService({ repository: createFeedRepository(database.connection) });
+  const feedRepository = createFeedRepository(database.connection);
+  folderRepository = createFolderRepository(database.connection);
+  feedService = createFeedService({ repository: feedRepository });
+  opmlService = createOpmlService({ feedRepository, folderRepository, feedService });
 });
 
 afterAll(() => database.close());
 
 function createTestApp(config: ServerConfig = testConfig) {
-  return createApp({ config, logger: noopLogger, feedService, mediaService });
+  return createApp({ config, logger: noopLogger, feedService, folderRepository, mediaService, opmlService });
 }
 
 describe('createApp', () => {
@@ -58,7 +65,17 @@ describe('createApp', () => {
     const parsed = serviceIndexResponseSchema.parse(await response.json());
 
     expect(response.status).toBe(200);
-    expect(parsed.data.endpoints).toEqual(['/api', '/api/health', '/api/feeds', '/api/entries', '/api/media']);
+    expect(parsed.data.endpoints).toEqual([
+      '/api',
+      '/api/health',
+      '/api/feeds',
+      '/api/entries',
+      '/api/folders',
+      '/api/media',
+      '/api/opml/preview',
+      '/api/opml/import',
+      '/api/opml/export',
+    ]);
     expect(parsed.data.requestId).toBe('root-request');
   });
 
@@ -67,7 +84,16 @@ describe('createApp', () => {
     const parsed = serviceIndexResponseSchema.parse(await response.json());
 
     expect(response.status).toBe(200);
-    expect(parsed.data.endpoints).toEqual(['/api/health', '/api/feeds', '/api/entries', '/api/media']);
+    expect(parsed.data.endpoints).toEqual([
+      '/api/health',
+      '/api/feeds',
+      '/api/entries',
+      '/api/folders',
+      '/api/media',
+      '/api/opml/preview',
+      '/api/opml/import',
+      '/api/opml/export',
+    ]);
   });
 
   test('responds to health checks with real configuration and request context', async () => {

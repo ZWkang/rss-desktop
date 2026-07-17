@@ -9,6 +9,8 @@ import {
   type FeedLastError,
 } from '@agent-collab/contracts';
 
+import { getOrCreateFolderPath } from './folder-repository';
+
 type FeedRow = {
   id: string;
   url: string;
@@ -16,6 +18,7 @@ type FeedRow = {
   title: string;
   description: string | null;
   format: string;
+  folder_id: string | null;
   last_checked_at_ms: number;
   last_successful_at_ms: number | null;
   last_error_code: string | null;
@@ -50,8 +53,12 @@ export type EntryPage = {
   nextCursor: string | null;
 };
 
+export type CreateFeedOptions = {
+  folderPath?: readonly string[];
+};
+
 export type FeedRepository = {
-  createFeed: (feed: Feed, entries: Entry[]) => Feed;
+  createFeed: (feed: Feed, entries: Entry[], options?: CreateFeedOptions) => Feed;
   getFeed: (id: string) => Feed | null;
   getFeedByUrl: (url: string) => Feed | null;
   listFeeds: () => Feed[];
@@ -69,6 +76,7 @@ SELECT
   feeds.title,
   feeds.description,
   feeds.format,
+  feeds.folder_id,
   feeds.last_checked_at_ms,
   feeds.last_successful_at_ms,
   feeds.last_error_code,
@@ -82,12 +90,12 @@ LEFT JOIN entries ON entries.feed_id = feeds.id
 
 const INSERT_FEED_SQL = `
 INSERT INTO feeds (
-  id, url, site_url, title, description, format,
+  id, url, site_url, title, description, format, folder_id,
   last_checked_at_ms, last_successful_at_ms,
   last_error_code, last_error_message, last_error_at_ms,
   created_at_ms
 ) VALUES (
-  $id, $url, $siteUrl, $title, $description, $format,
+  $id, $url, $siteUrl, $title, $description, $format, $folderId,
   $lastCheckedAtMs, $lastSuccessfulAtMs,
   $lastErrorCode, $lastErrorMessage, $lastErrorAtMs,
   $createdAtMs
@@ -107,16 +115,22 @@ INSERT INTO entries (
 const INSERT_NEW_ENTRY_SQL = INSERT_ENTRY_SQL.replace('INSERT INTO entries', 'INSERT OR IGNORE INTO entries');
 
 export function createFeedRepository(connection: Database): FeedRepository {
-  const createFeedTransaction = connection.transaction((feed: Feed, entries: Entry[]): Feed => {
-    const parsedFeed = feedSchema.parse(feed);
-    const parsedEntries = entries.map((entry) => entrySchema.parse(entry));
-    insertFeed(connection, parsedFeed);
-    for (const entry of parsedEntries) {
-      insertEntry(connection, entry, false);
-    }
+  const createFeedTransaction = connection.transaction(
+    (feed: Feed, entries: Entry[], options: CreateFeedOptions): Feed => {
+      const folderId =
+        options.folderPath !== undefined && options.folderPath.length > 0
+          ? getOrCreateFolderPath(connection, options.folderPath, Date.now())
+          : feed.folderId;
+      const parsedFeed = feedSchema.parse({ ...feed, folderId });
+      const parsedEntries = entries.map((entry) => entrySchema.parse(entry));
+      insertFeed(connection, parsedFeed);
+      for (const entry of parsedEntries) {
+        insertEntry(connection, entry, false);
+      }
 
-    return requireFeed(connection, parsedFeed.id);
-  });
+      return requireFeed(connection, parsedFeed.id);
+    },
+  );
 
   const successfulFetchTransaction = connection.transaction(
     (feed: Feed, entries: Entry[]): { feed: Feed; insertedEntryCount: number } => {
@@ -154,7 +168,7 @@ export function createFeedRepository(connection: Database): FeedRepository {
   );
 
   return {
-    createFeed: (feed, entries) => createFeedTransaction(feed, entries),
+    createFeed: (feed, entries, options) => createFeedTransaction(feed, entries, options ?? {}),
     getFeed: (id) => selectFeed(connection, 'feeds.id = $value', id),
     getFeedByUrl: (url) => selectFeed(connection, 'feeds.url = $value', url),
     listFeeds: () =>
@@ -217,8 +231,12 @@ function feedBindings(feed: Feed) {
   };
 }
 
+type FeedInsertBindings = FeedUpdateBindings & { $folderId: string | null };
+
 function insertFeed(connection: Database, feed: Feed): void {
-  connection.query<unknown, FeedUpdateBindings>(INSERT_FEED_SQL).run(feedBindings(feed));
+  connection
+    .query<unknown, FeedInsertBindings>(INSERT_FEED_SQL)
+    .run({ ...feedBindings(feed), $folderId: feed.folderId });
 }
 
 function insertEntry(connection: Database, entry: Entry, ignoreDuplicate: boolean): number {
@@ -268,6 +286,7 @@ function mapFeedRow(row: FeedRow): Feed {
     title: row.title,
     description: row.description,
     format: row.format,
+    folderId: row.folder_id,
     lastCheckedAtMs: row.last_checked_at_ms,
     lastSuccessfulAtMs: row.last_successful_at_ms,
     lastError:
