@@ -9,6 +9,11 @@ import {
   entriesActionResultSchema,
   entriesQuerySchema,
   entriesResponseSchema,
+  feedDiscoveryActionResultSchema,
+  feedDiscoveryCandidateSchema,
+  feedDiscoveryErrorCodeSchema,
+  feedDiscoveryRequestSchema,
+  feedDiscoveryResponseSchema,
   feedEntriesResponseSchema,
   feedListResponseSchema,
   feedResponseSchema,
@@ -241,6 +246,66 @@ describe('shared contracts', () => {
       }).success,
     ).toBe(false);
     expect(() => entriesQuerySchema.parse({ limit: 101 })).toThrow();
+  });
+
+  test('parses typed feed discovery requests, candidates, responses, actions, and error codes', () => {
+    const candidates = [
+      {
+        url: 'https://example.com/feed.xml',
+        title: 'Example RSS',
+        format: 'rss' as const,
+      },
+      {
+        url: 'https://example.com/atom.xml',
+        title: null,
+        format: 'atom' as const,
+      },
+      {
+        url: 'https://example.com/feed.json',
+        title: 'Example JSON Feed',
+        format: 'json-feed' as const,
+      },
+    ];
+
+    expect(feedDiscoveryRequestSchema.parse({ url: 'https://example.com/' })).toEqual({
+      url: 'https://example.com/',
+    });
+    expect(feedDiscoveryCandidateSchema.parse(candidates[0])).toEqual(candidates[0]);
+    expect(feedDiscoveryResponseSchema.parse({ success: true, data: { candidates } }).data.candidates).toEqual(
+      candidates,
+    );
+    expect(
+      feedDiscoveryActionResultSchema.parse({
+        success: false,
+        error: {
+          code: 'FEED_DISCOVERY_NO_CANDIDATES',
+          message: 'No supported feeds were declared',
+          requestId: 'request-discovery',
+        },
+      }).success,
+    ).toBe(false);
+    expect(
+      ['FEED_DISCOVERY_NO_CANDIDATES', 'FEED_DISCOVERY_UNSUPPORTED_DOCUMENT', 'FEED_DISCOVERY_INVALID_CANDIDATE'].map(
+        (code) => feedDiscoveryErrorCodeSchema.parse(code),
+      ),
+    ).toEqual([
+      'FEED_DISCOVERY_NO_CANDIDATES',
+      'FEED_DISCOVERY_UNSUPPORTED_DOCUMENT',
+      'FEED_DISCOVERY_INVALID_CANDIDATE',
+    ]);
+  });
+
+  test('rejects malformed feed discovery data', () => {
+    expect(() => feedDiscoveryRequestSchema.parse({ url: 'file:///tmp/feed.xml' })).toThrow();
+    expect(() =>
+      feedDiscoveryCandidateSchema.parse({
+        url: 'https://example.com/feed.xml',
+        title: '',
+        format: 'rdf',
+      }),
+    ).toThrow();
+    expect(() => feedDiscoveryResponseSchema.parse({ success: true, data: { candidates: [] } })).toThrow();
+    expect(() => feedDiscoveryErrorCodeSchema.parse('FEED_DISCOVERY_GUESSED_PATH')).toThrow();
   });
 
   test('rejects invalid feed URLs, formats, timestamps, entries, and refresh results', () => {

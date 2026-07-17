@@ -120,6 +120,11 @@ export const feedErrorCodeSchema = z.enum([
   'FEED_FORMAT_UNSUPPORTED',
   'FEED_PARSE_FAILED',
 ]);
+export const feedDiscoveryErrorCodeSchema = z.enum([
+  'FEED_DISCOVERY_NO_CANDIDATES',
+  'FEED_DISCOVERY_UNSUPPORTED_DOCUMENT',
+  'FEED_DISCOVERY_INVALID_CANDIDATE',
+]);
 
 export const feedLastErrorSchema = z.object({
   code: feedErrorCodeSchema,
@@ -162,6 +167,33 @@ export const entrySchema = z.object({
 export const createFeedRequestSchema = z.object({
   url: nullableHttpUrlSchema.unwrap(),
 });
+
+export const feedDiscoveryRequestSchema = z
+  .object({
+    url: nullableHttpUrlSchema.unwrap(),
+  })
+  .strict();
+
+export const feedDiscoveryCandidateSchema = z
+  .object({
+    url: nullableHttpUrlSchema.unwrap(),
+    title: z
+      .string()
+      .min(1)
+      .refine((value) => value === value.trim(), 'Feed discovery candidate titles must be trimmed')
+      .nullable(),
+    format: feedFormatSchema,
+  })
+  .strict();
+
+export const feedDiscoveryResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: z.object({ candidates: z.array(feedDiscoveryCandidateSchema).min(1) }).strict(),
+  })
+  .strict();
+
+export const feedDiscoveryActionResultSchema = z.union([feedDiscoveryResponseSchema, apiErrorResponseSchema]);
 
 const feedMutationResultSchema = z.object({
   feed: feedSchema,
@@ -509,6 +541,11 @@ export type EntriesActionResult = z.infer<typeof entriesActionResultSchema>;
 export type EntriesQuery = z.infer<typeof entriesQuerySchema>;
 export type EntriesResponse = z.infer<typeof entriesResponseSchema>;
 export type Feed = z.infer<typeof feedSchema>;
+export type FeedDiscoveryActionResult = z.infer<typeof feedDiscoveryActionResultSchema>;
+export type FeedDiscoveryCandidate = z.infer<typeof feedDiscoveryCandidateSchema>;
+export type FeedDiscoveryErrorCode = z.infer<typeof feedDiscoveryErrorCodeSchema>;
+export type FeedDiscoveryRequest = z.infer<typeof feedDiscoveryRequestSchema>;
+export type FeedDiscoveryResponse = z.infer<typeof feedDiscoveryResponseSchema>;
 export type FeedAlreadyExistsErrorResponse = z.infer<typeof feedAlreadyExistsErrorResponseSchema>;
 export type FeedActionResult = z.infer<typeof feedActionResultSchema>;
 export type FeedEntriesActionResult = z.infer<typeof feedEntriesActionResultSchema>;

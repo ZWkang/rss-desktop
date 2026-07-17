@@ -4,6 +4,7 @@ import {
   type AppMetadata,
   type Entry,
   type Feed,
+  type FeedDiscoveryCandidate,
   type Folder,
   type LocalServiceStatus,
   type OpmlImportResult,
@@ -41,6 +42,7 @@ import { toast } from 'sonner';
 
 import {
   createFeed,
+  discoverFeed,
   FeedActionError,
   getLocalServiceStatus,
   listAllEntries,
@@ -107,6 +109,9 @@ type OpmlDialogState =
   | { stage: 'importing'; session: OpmlImportSession }
   | { stage: 'result'; fileName: string; result: OpmlImportResult };
 
+type FeedDiscoveryDialogState =
+  { stage: 'input' } | { stage: 'choosing'; candidates: FeedDiscoveryCandidate[]; selectedUrl: string };
+
 type Notice = {
   kind: 'success' | 'info' | 'error';
   title: string;
@@ -161,6 +166,7 @@ export default function FeedWorkspace({
   const [entriesError, setEntriesError] = useState<Notice | null>(null);
   const [addDialogOpen, setAddDialogOpen] = useState(false);
   const [url, setUrl] = useState('');
+  const [feedDiscoveryDialog, setFeedDiscoveryDialog] = useState<FeedDiscoveryDialogState>({ stage: 'input' });
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [dialogNotice, setDialogNotice] = useState<Notice | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -306,6 +312,7 @@ export default function FeedWorkspace({
 
   const resetAddDialog = (): void => {
     setUrl('');
+    setFeedDiscoveryDialog({ stage: 'input' });
     setFieldError(null);
     setDialogNotice(null);
   };
@@ -323,10 +330,12 @@ export default function FeedWorkspace({
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
-    const validationError = validateFeedUrl(url);
-    if (validationError !== null) {
-      setFieldError(validationError);
-      return;
+    if (feedDiscoveryDialog.stage === 'input') {
+      const validationError = validateFeedUrl(url);
+      if (validationError !== null) {
+        setFieldError(validationError);
+        return;
+      }
     }
 
     setFieldError(null);
@@ -334,7 +343,27 @@ export default function FeedWorkspace({
     setNotice(null);
     setIsSubmitting(true);
     try {
-      const result = await createFeed({ url: url.trim() });
+      let selectedUrl: string;
+      if (feedDiscoveryDialog.stage === 'input') {
+        const discovery = await discoverFeed({ url: url.trim() });
+        const firstCandidate = discovery.candidates[0];
+        if (firstCandidate === undefined) {
+          throw new Error('Feed discovery returned no candidates');
+        }
+        if (discovery.candidates.length > 1) {
+          setFeedDiscoveryDialog({
+            stage: 'choosing',
+            candidates: discovery.candidates,
+            selectedUrl: firstCandidate.url,
+          });
+          return;
+        }
+        selectedUrl = firstCandidate.url;
+      } else {
+        selectedUrl = feedDiscoveryDialog.selectedUrl;
+      }
+
+      const result = await createFeed({ url: selectedUrl });
       setFeeds((current) => [result.feed, ...current.filter((feed) => feed.id !== result.feed.id)]);
       setSelection({ kind: 'feed', feedId: result.feed.id });
       setEntriesVersion((current) => current + 1);
@@ -650,10 +679,16 @@ export default function FeedWorkspace({
         {serviceStatus.status === 'ready' ? (
           <AddFeedDialogContent
             dialogNotice={dialogNotice}
+            discoveryState={feedDiscoveryDialog}
             fieldError={fieldError}
             inputRef={inputRef}
             isSubmitting={isSubmitting}
             onSubmit={(event) => void handleSubmit(event)}
+            onSelectCandidate={(selectedUrl) =>
+              setFeedDiscoveryDialog((current) =>
+                current.stage === 'choosing' ? { ...current, selectedUrl } : current,
+              )
+            }
             setUrl={(value) => {
               setUrl(value);
               setFieldError(null);
@@ -1450,40 +1485,83 @@ function SourceFact({ icon: Icon, label, value }: { icon: LucideIcon; label: str
 
 type AddFeedDialogContentProps = {
   dialogNotice: Notice | null;
+  discoveryState: FeedDiscoveryDialogState;
   fieldError: string | null;
   inputRef: React.RefObject<HTMLInputElement | null>;
   isSubmitting: boolean;
+  onSelectCandidate: (url: string) => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   setUrl: (value: string) => void;
   url: string;
 };
 
 function AddFeedDialogContent(props: AddFeedDialogContentProps): ReactElement {
+  const choosingState = props.discoveryState.stage === 'choosing' ? props.discoveryState : null;
+  const isChoosing = choosingState !== null;
   return (
-    <DialogContent className="sm:max-w-md">
+    <DialogContent className={isChoosing ? 'sm:max-w-lg' : 'sm:max-w-md'}>
       <DialogHeader>
         <DialogTitle>添加订阅</DialogTitle>
-        <DialogDescription>输入公开的 RSS、Atom 或 JSON Feed 地址，应用会抓取并保存到本地。</DialogDescription>
+        <DialogDescription>
+          {isChoosing
+            ? '该网站公开了多个 Feed。请选择一个来源后再订阅。'
+            : '输入公开网站或 Feed 地址，应用只读取页面明确声明的 RSS、Atom 或 JSON Feed。'}
+        </DialogDescription>
       </DialogHeader>
       <form onSubmit={props.onSubmit}>
         <FieldGroup>
-          <Field data-invalid={props.fieldError !== null}>
-            <FieldLabel htmlFor="feed-url">Feed URL</FieldLabel>
-            <Input
-              aria-invalid={props.fieldError !== null}
-              autoComplete="url"
-              autoFocus
-              disabled={props.isSubmitting}
-              id="feed-url"
-              onChange={(event) => props.setUrl(event.target.value)}
-              placeholder="https://example.com/feed.xml"
-              ref={props.inputRef}
-              type="url"
-              value={props.url}
-            />
-            <FieldDescription>仅支持公开的 http(s) 地址；本机与私网地址默认禁止。</FieldDescription>
-            <FieldError>{props.fieldError}</FieldError>
-          </Field>
+          {choosingState === null ? (
+            <Field data-invalid={props.fieldError !== null}>
+              <FieldLabel htmlFor="feed-url">网站或 Feed URL</FieldLabel>
+              <Input
+                aria-invalid={props.fieldError !== null}
+                autoComplete="url"
+                autoFocus
+                disabled={props.isSubmitting}
+                id="feed-url"
+                onChange={(event) => props.setUrl(event.target.value)}
+                placeholder="https://example.com/"
+                ref={props.inputRef}
+                type="url"
+                value={props.url}
+              />
+              <FieldDescription>仅支持公开的 http(s) 地址；不会猜测固定 Feed 路径。</FieldDescription>
+              <FieldError>{props.fieldError}</FieldError>
+            </Field>
+          ) : (
+            <fieldset className="flex max-h-72 flex-col gap-2 overflow-y-auto pr-1">
+              <legend className="sr-only">选择要订阅的 Feed</legend>
+              {choosingState.candidates.map((candidate) => {
+                const displayTitle = candidate.title ?? '未命名 Feed';
+                return (
+                  <label
+                    className="flex cursor-pointer items-start gap-3 rounded-md border p-3 hover:bg-muted has-[:checked]:border-primary has-[:checked]:bg-primary/5"
+                    key={candidate.url}
+                  >
+                    <input
+                      aria-label={`${displayTitle} ${formatLabel(candidate.format)}`}
+                      checked={choosingState.selectedUrl === candidate.url}
+                      className="mt-1"
+                      disabled={props.isSubmitting}
+                      name="feed-discovery-candidate"
+                      onChange={() => props.onSelectCandidate(candidate.url)}
+                      type="radio"
+                      value={candidate.url}
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-2">
+                        <span className="truncate font-medium">{displayTitle}</span>
+                        <Badge variant="outline">{formatLabel(candidate.format)}</Badge>
+                      </span>
+                      <span className="mt-1 block break-all font-mono text-[10px] text-muted-foreground">
+                        {candidate.url}
+                      </span>
+                    </span>
+                  </label>
+                );
+              })}
+            </fieldset>
+          )}
           {props.dialogNotice === null ? null : <NoticeAlert notice={props.dialogNotice} />}
         </FieldGroup>
         <DialogFooter className="mt-5">
@@ -1494,7 +1572,7 @@ function AddFeedDialogContent(props: AddFeedDialogContentProps): ReactElement {
           </DialogClose>
           <Button disabled={props.isSubmitting} type="submit">
             {props.isSubmitting ? <Spinner /> : <PlusIcon />}
-            {props.isSubmitting ? '正在添加' : '确认添加'}
+            {props.isSubmitting ? (isChoosing ? '正在订阅' : '正在查找') : isChoosing ? '订阅所选' : '查找订阅'}
           </Button>
         </DialogFooter>
       </form>
@@ -1740,9 +1818,9 @@ function formatFolderPath(folderPath: string[]): string {
 function validateFeedUrl(value: string): string | null {
   try {
     const url = new URL(value.trim());
-    return url.protocol === 'http:' || url.protocol === 'https:' ? null : '请输入 http:// 或 https:// Feed 地址';
+    return url.protocol === 'http:' || url.protocol === 'https:' ? null : '请输入 http:// 或 https:// 网站或 Feed 地址';
   } catch {
-    return '请输入有效的 Feed URL';
+    return '请输入有效的网站或 Feed URL';
   }
 }
 

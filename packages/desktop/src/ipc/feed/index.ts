@@ -1,5 +1,6 @@
 import {
   createFeed,
+  discoverFeed,
   getFeed,
   getLocalServiceStatus,
   listAllEntries,
@@ -8,4 +9,13 @@ import {
   refreshFeed,
 } from './handlers';
 
-export const feed = { createFeed, getFeed, getLocalServiceStatus, listAllEntries, listEntries, listFeeds, refreshFeed };
+export const feed = {
+  createFeed,
+  discoverFeed,
+  getFeed,
+  getLocalServiceStatus,
+  listAllEntries,
+  listEntries,
+  listFeeds,
+  refreshFeed,
+};

@@ -16,6 +16,7 @@ import { createApp } from '../app';
 import { createDatabase, type AgentCollabDatabase } from '../db/client';
 import { createFeedRepository, type FeedRepository } from '../db/feed-repository';
 import { createFolderRepository, type FolderRepository } from '../db/folder-repository';
+import { createFeedDiscoveryService } from '../feed/discovery-service';
 import { createFeedService, type FeedService } from '../feed/service';
 import type { Logger } from '../lib/logger';
 import type { MediaService } from '../media/service';
@@ -26,6 +27,7 @@ import type { App, ServerConfig } from '../types';
 const TOKEN = 'opml-route-token';
 const noop = (): void => {};
 const noopLogger: Logger = { debug: noop, info: noop, warn: noop, error: noop, child: () => noopLogger };
+const feedDiscoveryService = createFeedDiscoveryService();
 const config: ServerConfig = {
   host: '127.0.0.1',
   port: 0,
@@ -69,6 +71,7 @@ beforeEach(() => {
   app = createApp({
     config,
     logger: noopLogger,
+    feedDiscoveryService,
     feedService,
     folderRepository,
     opmlService,
@@ -197,6 +200,7 @@ describe('OPML and folder routes', () => {
       const realApp = createApp({
         config,
         logger: noopLogger,
+        feedDiscoveryService,
         feedService: realFeedService,
         folderRepository,
         opmlService: createOpmlService({ feedRepository, folderRepository, feedService: realFeedService }),
@@ -265,6 +269,7 @@ describe('OPML and folder routes', () => {
       const firstApp = createApp({
         config: { ...config, databasePath },
         logger: noopLogger,
+        feedDiscoveryService,
         feedService: firstFeedService,
         folderRepository: firstFolderRepository,
         opmlService: createOpmlService({
@@ -301,6 +306,7 @@ describe('OPML and folder routes', () => {
       const reopenedApp = createApp({
         config: { ...config, databasePath },
         logger: noopLogger,
+        feedDiscoveryService,
         feedService: reopenedFeedService,
         folderRepository: reopenedFolderRepository,
         opmlService: createOpmlService({
@@ -472,6 +478,7 @@ describe('OPML and folder routes', () => {
     const failingApp = createApp({
       config,
       logger: noopLogger,
+      feedDiscoveryService,
       feedService: createFeedService({ repository: feedRepository }),
       folderRepository,
       opmlService: unknownErrorService,

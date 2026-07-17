@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 const feedActions = vi.hoisted(() => ({
   createFeed: vi.fn(),
+  discoverFeed: vi.fn(),
   getLocalServiceStatus: vi.fn(),
   listAllEntries: vi.fn(),
   listEntries: vi.fn(),
@@ -147,6 +148,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
   feedActions.getLocalServiceStatus.mockResolvedValue({ status: 'ready' });
+  feedActions.discoverFeed.mockResolvedValue({
+    candidates: [{ url: FEED.url, title: FEED.title, format: FEED.format }],
+  });
   feedActions.listFeeds.mockResolvedValue([]);
   feedActions.listAllEntries.mockResolvedValue({ entries: [], nextCursor: null });
   feedActions.listEntries.mockResolvedValue({ entries: [], nextCursor: null });
@@ -171,7 +175,7 @@ describe('FeedWorkspace', () => {
 
     await user.click(screen.getByTestId('empty-add-feed'));
     expect(screen.getByRole('dialog', { name: '添加订阅' })).toBeInTheDocument();
-    expect(screen.getByRole('textbox', { name: 'Feed URL' })).toHaveFocus();
+    expect(screen.getByRole('textbox', { name: '网站或 Feed URL' })).toHaveFocus();
   });
 
   test('loads all entries through one action and displays the selected real article', async () => {
@@ -285,8 +289,8 @@ describe('FeedWorkspace', () => {
     render(<FeedWorkspace initialFeeds={[]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
 
     await user.click(await screen.findByTestId('empty-add-feed'));
-    await user.type(screen.getByRole('textbox', { name: 'Feed URL' }), FEED.url);
-    await user.click(screen.getByRole('button', { name: '确认添加' }));
+    await user.type(screen.getByRole('textbox', { name: '网站或 Feed URL' }), FEED.url);
+    await user.click(screen.getByRole('button', { name: '查找订阅' }));
 
     expect(await screen.findByRole('heading', { level: 1, name: ENTRY.title })).toBeInTheDocument();
     expect(screen.queryByRole('dialog', { name: '添加订阅' })).not.toBeInTheDocument();
@@ -294,6 +298,82 @@ describe('FeedWorkspace', () => {
       description: '新增 1 篇条目',
     });
     expect(screen.queryByText('新增 1 篇条目')).not.toBeInTheDocument();
+    expect(feedActions.discoverFeed).toHaveBeenCalledWith({ url: FEED.url });
+    expect(feedActions.createFeed).toHaveBeenCalledWith({ url: FEED.url });
+  });
+
+  test('requires an explicit choice when discovery returns multiple candidates and subscribes only the selected one', async () => {
+    const user = userEvent.setup();
+    const candidates = [
+      { url: 'https://example.com/rss.xml', title: 'Main RSS', format: 'rss' as const },
+      { url: 'https://example.com/atom.xml', title: 'Full Atom', format: 'atom' as const },
+      { url: 'https://example.com/feed.json', title: null, format: 'json-feed' as const },
+    ];
+    feedActions.discoverFeed.mockResolvedValue({ candidates });
+    feedActions.createFeed.mockResolvedValue({
+      feed: { ...FEED, url: candidates[1].url },
+      status: 'unchanged',
+      checkedAtMs: FEED.lastCheckedAtMs,
+      insertedEntryCount: 0,
+    });
+    render(<FeedWorkspace initialFeeds={[]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(await screen.findByTestId('empty-add-feed'));
+    await user.type(screen.getByRole('textbox', { name: '网站或 Feed URL' }), 'https://example.com/');
+    await user.click(screen.getByRole('button', { name: '查找订阅' }));
+
+    const dialog = await screen.findByRole('dialog', { name: '添加订阅' });
+    expect(within(dialog).getByText('Main RSS')).toBeInTheDocument();
+    expect(within(dialog).getByText('Full Atom')).toBeInTheDocument();
+    expect(within(dialog).getByText(candidates[2].url)).toBeInTheDocument();
+    expect(feedActions.createFeed).not.toHaveBeenCalled();
+
+    await user.click(within(dialog).getByRole('radio', { name: /Full Atom/ }));
+    await user.click(within(dialog).getByRole('button', { name: '订阅所选' }));
+    expect(feedActions.createFeed).toHaveBeenCalledTimes(1);
+    expect(feedActions.createFeed).toHaveBeenCalledWith({ url: candidates[1].url });
+  });
+
+  test('cancels a multiple-candidate choice without creating a subscription', async () => {
+    const user = userEvent.setup();
+    feedActions.discoverFeed.mockResolvedValue({
+      candidates: [
+        { url: 'https://example.com/rss.xml', title: 'Main RSS', format: 'rss' },
+        { url: 'https://example.com/atom.xml', title: 'Full Atom', format: 'atom' },
+      ],
+    });
+    render(<FeedWorkspace initialFeeds={[]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(await screen.findByTestId('empty-add-feed'));
+    await user.type(screen.getByRole('textbox', { name: '网站或 Feed URL' }), 'https://example.com/');
+    await user.click(screen.getByRole('button', { name: '查找订阅' }));
+    const dialog = await screen.findByRole('dialog', { name: '添加订阅' });
+    await user.click(within(dialog).getByRole('button', { name: '取消' }));
+
+    expect(screen.queryByRole('dialog', { name: '添加订阅' })).not.toBeInTheDocument();
+    expect(feedActions.createFeed).not.toHaveBeenCalled();
+    expect(toastActions.success).not.toHaveBeenCalled();
+  });
+
+  test('keeps discovery errors visible in the dialog with request context', async () => {
+    const user = userEvent.setup();
+    feedActions.discoverFeed.mockRejectedValue(
+      new FeedActionError(
+        'FEED_DISCOVERY_NO_CANDIDATES',
+        'This website does not declare a supported Feed',
+        'request-discovery',
+      ),
+    );
+    render(<FeedWorkspace initialFeeds={[]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(await screen.findByTestId('empty-add-feed'));
+    await user.type(screen.getByRole('textbox', { name: '网站或 Feed URL' }), 'https://example.com/');
+    await user.click(screen.getByRole('button', { name: '查找订阅' }));
+
+    const dialog = await screen.findByRole('dialog', { name: '添加订阅' });
+    expect(within(dialog).getByText('FEED_DISCOVERY_NO_CANDIDATES')).toBeInTheDocument();
+    expect(within(dialog).getByText('request request-discovery')).toBeInTheDocument();
+    expect(feedActions.createFeed).not.toHaveBeenCalled();
   });
 
   test('keeps creation errors visible in the dialog with request context', async () => {
@@ -304,8 +384,8 @@ describe('FeedWorkspace', () => {
     render(<FeedWorkspace initialFeeds={[]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
 
     await user.click(await screen.findByTestId('empty-add-feed'));
-    await user.type(screen.getByRole('textbox', { name: 'Feed URL' }), FEED.url);
-    await user.click(screen.getByRole('button', { name: '确认添加' }));
+    await user.type(screen.getByRole('textbox', { name: '网站或 Feed URL' }), FEED.url);
+    await user.click(screen.getByRole('button', { name: '查找订阅' }));
 
     const dialog = await screen.findByRole('dialog', { name: '添加订阅' });
     expect(within(dialog).getByText('FEED_HTTP_ERROR')).toBeInTheDocument();

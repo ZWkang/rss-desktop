@@ -1,6 +1,7 @@
 import {
   createFeedActionResultSchema,
   entriesActionResultSchema,
+  feedDiscoveryActionResultSchema,
   feedActionResultSchema,
   feedEntriesActionResultSchema,
   feedListActionResultSchema,
@@ -10,6 +11,8 @@ import {
   type CreateFeedResponse,
   type EntriesQuery,
   type EntriesResponse,
+  type FeedDiscoveryRequest,
+  type FeedDiscoveryResponse,
   type FeedEntriesQuery,
   type FeedEntriesResponse,
   type FeedListResponse,
@@ -38,6 +41,11 @@ export async function getLocalServiceStatus(): Promise<LocalServiceStatus> {
 
 export async function createFeed(request: CreateFeedRequest): Promise<CreateFeedResponse['data']> {
   const result = createFeedActionResultSchema.parse(await ipc.client.feed.createFeed(request));
+  return unwrap(result);
+}
+
+export async function discoverFeed(request: FeedDiscoveryRequest): Promise<FeedDiscoveryResponse['data']> {
+  const result = feedDiscoveryActionResultSchema.parse(await ipc.client.feed.discoverFeed(request));
   return unwrap(result);
 }
 

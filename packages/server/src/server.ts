@@ -5,6 +5,7 @@ import { loadServerConfig } from './config/env';
 import { createDatabase } from './db/client';
 import { createFeedRepository } from './db/feed-repository';
 import { createFolderRepository } from './db/folder-repository';
+import { createFeedDiscoveryService } from './feed/discovery-service';
 import type { FeedAddressPolicy } from './feed/fetcher';
 import {
   createFeedRefreshScheduler,
@@ -64,10 +65,12 @@ export async function startServer(
 
   const feedRepository = createFeedRepository(database.connection);
   const folderRepository = createFolderRepository(database.connection);
+  const feedDiscoveryService = createFeedDiscoveryService({ addressPolicy: options.feedAddressPolicy });
   const feedService = createFeedService({ repository: feedRepository, addressPolicy: options.feedAddressPolicy });
   const app = createApp({
     config,
     logger,
+    feedDiscoveryService,
     feedService,
     folderRepository,
     mediaService: createMediaService({ cache: createMediaCache({ directory: config.mediaCachePath }) }),

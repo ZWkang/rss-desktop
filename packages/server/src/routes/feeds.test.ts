@@ -15,6 +15,7 @@ import { createApp } from '../app';
 import { createDatabase, type AgentCollabDatabase } from '../db/client';
 import { createFeedRepository } from '../db/feed-repository';
 import { createFolderRepository } from '../db/folder-repository';
+import { createFeedDiscoveryService } from '../feed/discovery-service';
 import { createFeedService } from '../feed/service';
 import type { Logger } from '../lib/logger';
 import type { MediaService } from '../media/service';
@@ -85,6 +86,7 @@ beforeEach(() => {
   app = createApp({
     config,
     logger: noopLogger,
+    feedDiscoveryService: createFeedDiscoveryService({ addressPolicy: { assertAllowed: async () => {} } }),
     feedService,
     folderRepository,
     mediaService,

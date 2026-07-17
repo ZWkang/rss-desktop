@@ -5,6 +5,7 @@ import { createApp } from './app';
 import { createDatabase, type AgentCollabDatabase } from './db/client';
 import { createFeedRepository } from './db/feed-repository';
 import { createFolderRepository, type FolderRepository } from './db/folder-repository';
+import { createFeedDiscoveryService } from './feed/discovery-service';
 import { createFeedService, type FeedService } from './feed/service';
 import type { Logger } from './lib/logger';
 import type { MediaService } from './media/service';
@@ -54,7 +55,15 @@ beforeAll(() => {
 afterAll(() => database.close());
 
 function createTestApp(config: ServerConfig = testConfig) {
-  return createApp({ config, logger: noopLogger, feedService, folderRepository, mediaService, opmlService });
+  return createApp({
+    config,
+    logger: noopLogger,
+    feedDiscoveryService: createFeedDiscoveryService(),
+    feedService,
+    folderRepository,
+    mediaService,
+    opmlService,
+  });
 }
 
 describe('createApp', () => {
@@ -68,6 +77,7 @@ describe('createApp', () => {
     expect(parsed.data.endpoints).toEqual([
       '/api',
       '/api/health',
+      '/api/feed-discovery',
       '/api/feeds',
       '/api/entries',
       '/api/folders',
@@ -86,6 +96,7 @@ describe('createApp', () => {
     expect(response.status).toBe(200);
     expect(parsed.data.endpoints).toEqual([
       '/api/health',
+      '/api/feed-discovery',
       '/api/feeds',
       '/api/entries',
       '/api/folders',

@@ -62,22 +62,22 @@ test.describe.serial('packaged local application', () => {
     await expect(page.getByRole('heading', { level: 2, name: '还没有可阅读的条目' })).toBeVisible();
     await expect(page.getByTestId('app-version')).toHaveText(`v${packageJson.version}`);
     await expect(page.getByTestId('app-platform')).toHaveText('macOS');
-    await expect(page.getByRole('textbox', { name: 'Feed URL' })).toHaveCount(0);
+    await expect(page.getByRole('textbox', { name: '网站或 Feed URL' })).toHaveCount(0);
     expect(existsSync(path.join(userDataDirectory, 'agent-collab.sqlite'))).toBe(true);
     expect(pageErrors).toEqual([]);
   });
 
-  test('subscribes, deduplicates, refreshes, and restores a live feed after a full restart', async ({
+  test('discovers, subscribes, deduplicates, refreshes, and restores a live feed after a full restart', async ({
     browserName,
   }, testInfo) => {
     expect(browserName).toBe('chromium');
     await page.getByTestId('empty-add-feed').click();
     const dialog = page.getByRole('dialog', { name: '添加订阅' });
     await expect(dialog).toBeVisible();
-    const input = dialog.getByRole('textbox', { name: 'Feed URL' });
+    const input = dialog.getByRole('textbox', { name: '网站或 Feed URL' });
     await input.fill(LIVE_FEED_URL);
     await expect(input).toHaveValue(LIVE_FEED_URL);
-    await dialog.getByRole('button', { name: '确认添加' }).click();
+    await dialog.getByRole('button', { name: '查找订阅' }).click();
     await expect(page.getByRole('button', { name: `阅读来源 ${LIVE_FEED_TITLE}` })).toBeVisible({ timeout: 30_000 });
     const firstEntry = page.getByRole('button', { name: /^阅读条目 / }).first();
     await expect(firstEntry).toBeVisible({ timeout: 30_000 });
@@ -89,10 +89,10 @@ test.describe.serial('packaged local application', () => {
 
     await page.getByTestId('sidebar-add-feed').click();
     const duplicateDialog = page.getByRole('dialog', { name: '添加订阅' });
-    const duplicateInput = duplicateDialog.getByRole('textbox', { name: 'Feed URL' });
+    const duplicateInput = duplicateDialog.getByRole('textbox', { name: '网站或 Feed URL' });
     await duplicateInput.fill(LIVE_FEED_URL);
     await expect(duplicateInput).toHaveValue(LIVE_FEED_URL);
-    await duplicateDialog.getByRole('button', { name: '确认添加' }).click();
+    await duplicateDialog.getByRole('button', { name: '查找订阅' }).click();
     await expect(page.getByText('这个来源已经在订阅列表中')).toBeVisible();
 
     await page.getByRole('button', { name: '刷新来源' }).click();

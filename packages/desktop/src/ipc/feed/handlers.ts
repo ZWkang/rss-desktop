@@ -3,6 +3,8 @@ import {
   createFeedRequestSchema,
   entriesActionResultSchema,
   entriesQuerySchema,
+  feedDiscoveryActionResultSchema,
+  feedDiscoveryRequestSchema,
   feedActionResultSchema,
   feedEntriesActionResultSchema,
   feedEntriesQuerySchema,
@@ -28,6 +30,16 @@ export const getLocalServiceStatus = os.handler(() =>
 export const createFeed = os.input(createFeedRequestSchema).handler(async ({ input }) =>
   createFeedActionResultSchema.parse(
     await requestJson('/api/feeds', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(input),
+    }),
+  ),
+);
+
+export const discoverFeed = os.input(feedDiscoveryRequestSchema).handler(async ({ input }) =>
+  feedDiscoveryActionResultSchema.parse(
+    await requestJson('/api/feed-discovery', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(input),

@@ -10,6 +10,7 @@ import { createRequestLogger } from './middleware/request-logger';
 import { createApiRoutes } from './routes';
 import type { Logger } from './lib/logger';
 import type { FolderRepository } from './db/folder-repository';
+import type { FeedDiscoveryService } from './feed/discovery-service';
 import type { FeedService } from './feed/service';
 import type { MediaService } from './media/service';
 import type { OpmlService } from './opml/service';
@@ -17,6 +18,7 @@ import type { App, AppBindings, ServerConfig } from './types';
 
 export type CreateAppOptions = {
   config: ServerConfig;
+  feedDiscoveryService: FeedDiscoveryService;
   feedService: FeedService;
   folderRepository: FolderRepository;
   mediaService: MediaService;
@@ -42,6 +44,7 @@ export function createApp(options: CreateAppOptions): App {
         endpoints: [
           '/api',
           '/api/health',
+          '/api/feed-discovery',
           '/api/feeds',
           '/api/entries',
           '/api/folders',
@@ -59,6 +62,7 @@ export function createApp(options: CreateAppOptions): App {
     '/api',
     createApiRoutes(
       options.config,
+      options.feedDiscoveryService,
       options.feedService,
       options.folderRepository,
       options.mediaService,
