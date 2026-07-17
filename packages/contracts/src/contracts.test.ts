@@ -32,9 +32,14 @@ import {
   serviceIndexResponseSchema,
   sidecarFailureEventSchema,
   sidecarReadyEventSchema,
+  DEFAULT_FEED_REFRESH_INTERVAL_MS,
 } from './index';
 
 describe('shared contracts', () => {
+  test('owns the single public thirty-minute feed refresh interval', () => {
+    expect(DEFAULT_FEED_REFRESH_INTERVAL_MS).toBe(1_800_000);
+  });
+
   test('parses a service index response', () => {
     const parsed = serviceIndexResponseSchema.parse({
       success: true,
@@ -136,6 +141,20 @@ describe('shared contracts', () => {
         error: { stage: parsed.stage, message: parsed.message, exitCode: 1 },
       }),
     ).toMatchObject({ status: 'failed', error: { stage: 'migration' } });
+    expect(
+      sidecarFailureEventSchema.parse({
+        type: 'sidecar-failure',
+        protocolVersion: 1,
+        stage: 'scheduler',
+        message: 'Failed to start background refresh scheduling',
+      }).stage,
+    ).toBe('scheduler');
+    expect(
+      localServiceStatusSchema.parse({
+        status: 'failed',
+        error: { stage: 'scheduler', message: 'Scheduler startup failed', exitCode: 1 },
+      }),
+    ).toMatchObject({ status: 'failed', error: { stage: 'scheduler' } });
   });
 
   test('keeps local service lifecycle failures distinct from feed failures', () => {

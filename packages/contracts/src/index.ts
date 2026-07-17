@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+export const DEFAULT_FEED_REFRESH_INTERVAL_MS = 30 * 60 * 1_000;
+
 export const serverEnvironmentSchema = z.enum(['development', 'test', 'production']);
 
 export const apiSuccessEnvelopeSchema = z.object({
@@ -67,7 +69,7 @@ export const sidecarReadyEventSchema = z.object({
   serviceVersion: z.string().min(1),
 });
 
-export const sidecarStartupStageSchema = z.enum(['configuration', 'migration', 'listen', 'startup']);
+export const sidecarStartupStageSchema = z.enum(['configuration', 'migration', 'listen', 'scheduler', 'startup']);
 
 export const sidecarFailureEventSchema = z.object({
   type: z.literal('sidecar-failure'),
@@ -83,6 +85,7 @@ export const localServiceErrorSchema = z.object({
     'configuration',
     'migration',
     'listen',
+    'scheduler',
     'startup',
     'health',
     'runtime',

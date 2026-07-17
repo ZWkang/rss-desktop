@@ -1,4 +1,5 @@
 import {
+  DEFAULT_FEED_REFRESH_INTERVAL_MS,
   folderListSchema,
   type AppMetadata,
   type Entry,
@@ -1398,6 +1399,11 @@ function SourceDetailPane({
           <SourceFact icon={DatabaseIcon} label="Feed URL" value={feed.url} />
           <SourceFact icon={FileTextIcon} label="已保存条目" value={String(feed.entryCount)} />
           <SourceFact icon={RefreshCwIcon} label="最近检查" value={formatTimestamp(feed.lastCheckedAtMs)} />
+          <SourceFact
+            icon={RefreshCwIcon}
+            label="下次检查"
+            value={formatTimestamp(feed.lastCheckedAtMs + DEFAULT_FEED_REFRESH_INTERVAL_MS)}
+          />
           <SourceFact icon={CircleCheckIcon} label="最近成功" value={formatTimestamp(feed.lastSuccessfulAtMs)} />
           <SourceFact
             icon={ServerIcon}

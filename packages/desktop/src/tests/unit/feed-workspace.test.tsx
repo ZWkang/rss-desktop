@@ -1,4 +1,4 @@
-import type { Entry, Feed, Folder } from '@agent-collab/contracts';
+import { DEFAULT_FEED_REFRESH_INTERVAL_MS, type Entry, type Feed, type Folder } from '@agent-collab/contracts';
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
@@ -245,6 +245,11 @@ describe('FeedWorkspace', () => {
     await user.click(screen.getByRole('button', { name: '全部来源 2' }));
     expect(screen.getByTestId('sources-pane')).toBeInTheDocument();
     expect(screen.getByTestId('source-detail-pane')).toHaveTextContent(FEED.url);
+    expect(screen.getByTestId('source-detail-pane')).toHaveTextContent(
+      `下次检查${new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' }).format(
+        FEED.lastCheckedAtMs + DEFAULT_FEED_REFRESH_INTERVAL_MS,
+      )}`,
+    );
     expect(screen.getByRole('button', { name: `管理来源 ${FEED.title}` })).toHaveClass('bg-accent');
 
     await user.click(screen.getByRole('button', { name: '需要处理 1' }));

@@ -5,6 +5,12 @@ import { loadServerConfig } from './config/env';
 import { createDatabase } from './db/client';
 import { createFeedRepository } from './db/feed-repository';
 import { createFolderRepository } from './db/folder-repository';
+import type { FeedAddressPolicy } from './feed/fetcher';
+import {
+  createFeedRefreshScheduler,
+  type FeedRefreshScheduler,
+  type FeedRefreshSchedulerOptions,
+} from './feed/scheduler';
 import { createFeedService } from './feed/service';
 import { createLogger } from './lib/logger';
 import { createMediaCache } from './media/cache';
@@ -15,11 +21,13 @@ import type { RunningServer, ServerConfig } from './types';
 
 export type StartServerOptions = {
   logger?: Logger;
+  feedAddressPolicy?: FeedAddressPolicy;
+  scheduler?: Omit<FeedRefreshSchedulerOptions, 'repository' | 'feedService' | 'logger'>;
 };
 
 export class ServerStartupError extends Error {
   constructor(
-    readonly stage: Extract<SidecarStartupStage, 'migration' | 'listen'>,
+    readonly stage: Extract<SidecarStartupStage, 'migration' | 'listen' | 'scheduler'>,
     message: string,
     options?: ErrorOptions,
   ) {
@@ -28,10 +36,10 @@ export class ServerStartupError extends Error {
   }
 }
 
-export function startServer(
+export async function startServer(
   config: ServerConfig = loadServerConfig(),
   options: StartServerOptions = {},
-): RunningServer {
+): Promise<RunningServer> {
   const logger = options.logger ?? createLogger('server');
   let database: ReturnType<typeof createDatabase> | undefined;
   try {
@@ -56,7 +64,7 @@ export function startServer(
 
   const feedRepository = createFeedRepository(database.connection);
   const folderRepository = createFolderRepository(database.connection);
-  const feedService = createFeedService({ repository: feedRepository });
+  const feedService = createFeedService({ repository: feedRepository, addressPolicy: options.feedAddressPolicy });
   const app = createApp({
     config,
     logger,
@@ -80,9 +88,39 @@ export function startServer(
   }
   const assignedPort = server.port;
   if (assignedPort === undefined) {
-    void server.stop();
+    await server.stop();
     database.close();
     throw new ServerStartupError('listen', 'The local server did not report an assigned port');
+  }
+
+  const schedulerLogger = logger.child('feed-refresh-scheduler');
+  let scheduler: FeedRefreshScheduler;
+  try {
+    scheduler = createFeedRefreshScheduler({
+      repository: feedRepository,
+      feedService,
+      logger: schedulerLogger,
+      ...options.scheduler,
+    });
+    scheduler.start();
+  } catch (error) {
+    logger.error('feed_refresh_scheduler_start_failed', { error });
+    const cleanupErrors: unknown[] = [];
+    try {
+      await server.stop(true);
+    } catch (stopError) {
+      logger.error('server_startup_listener_cleanup_failed', { error: stopError });
+      cleanupErrors.push(stopError);
+    }
+    try {
+      database.close();
+    } catch (closeError) {
+      cleanupErrors.push(closeError);
+    }
+    const cause = cleanupErrors.length === 0 ? error : new AggregateError([error, ...cleanupErrors]);
+    throw new ServerStartupError('scheduler', `Failed to start the feed refresh scheduler: ${errorMessage(error)}`, {
+      cause,
+    });
   }
 
   const readyEvent: SidecarReadyEvent = {
@@ -96,13 +134,39 @@ export function startServer(
   };
   logger.info('sidecar_ready', readyEvent);
 
+  let closing: Promise<void> | undefined;
+
   return {
     app,
     config,
     server,
-    close: async () => {
-      await server.stop();
-      database.close();
+    close: () => {
+      if (closing !== undefined) return closing;
+      closing = (async () => {
+        const errors: unknown[] = [];
+        try {
+          await scheduler.stop();
+        } catch (error) {
+          logger.error('feed_refresh_scheduler_stop_failed', { error });
+          errors.push(error);
+        }
+        try {
+          await server.stop();
+        } catch (error) {
+          logger.error('server_listener_stop_failed', { error });
+          errors.push(error);
+        }
+        try {
+          database.close();
+        } catch (error) {
+          logger.error('server_database_close_failed', { error });
+          errors.push(error);
+        }
+        if (errors.length > 0) {
+          throw new AggregateError(errors, 'Failed to close the local server cleanly');
+        }
+      })();
+      return closing;
     },
   };
 }

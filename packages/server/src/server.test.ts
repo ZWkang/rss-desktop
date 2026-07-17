@@ -2,21 +2,22 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { healthResponseSchema, sidecarReadyEventSchema } from '@agent-collab/contracts';
+import { createFeedResponseSchema, healthResponseSchema, sidecarReadyEventSchema } from '@agent-collab/contracts';
 import { describe, expect, test } from 'bun:test';
 
+import type { SchedulerTimer } from './feed/scheduler';
 import type { Logger, LogFields } from './lib/logger';
 import { ServerStartupError, startServer } from './server';
 import type { ServerConfig } from './types';
 
 describe('startServer', () => {
-  test('classifies database initialization failures as migration failures', () => {
+  test('classifies database initialization failures as migration failures', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'agent-collab-server-migration-failure-'));
 
     try {
       let startupError: unknown;
       try {
-        startServer({
+        await startServer({
           host: '127.0.0.1',
           port: 0,
           environment: 'test',
@@ -46,7 +47,7 @@ describe('startServer', () => {
       databasePath: join(directory, 'server.sqlite'),
       mediaCachePath: join(directory, 'media-cache'),
     };
-    const runningServer = startServer(config);
+    const runningServer = await startServer(config);
 
     try {
       const response = await fetch(new URL('/api/health', runningServer.server.url));
@@ -72,7 +73,7 @@ describe('startServer', () => {
       error: noop,
       child: () => logger,
     };
-    const runningServer = startServer(
+    const runningServer = await startServer(
       {
         host: '127.0.0.1',
         port: 0,
@@ -100,4 +101,156 @@ describe('startServer', () => {
       rmSync(directory, { recursive: true, force: true });
     }
   });
+
+  test('classifies scheduler startup failures, closes the listener, and does not emit readiness', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'agent-collab-server-scheduler-failure-'));
+    const entries: Array<{ message: string; fields?: LogFields }> = [];
+    const logger = testLogger(entries);
+    const reservation = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response('reserved') });
+    const port = reservation.port;
+    await reservation.stop(true);
+    if (port === undefined) throw new Error('Expected a reserved test port');
+
+    try {
+      await expect(
+        startServer(
+          { ...testConfig(directory), port },
+          {
+            logger,
+            scheduler: {
+              timer: {
+                setTimeout: () => {
+                  throw new Error('timer unavailable');
+                },
+                clearTimeout: () => {},
+              },
+            },
+          },
+        ),
+      ).rejects.toEqual(expect.objectContaining({ stage: 'scheduler' }));
+      expect(entries.some((entry) => entry.message === 'sidecar_ready')).toBe(false);
+      await expect(fetch(`http://127.0.0.1:${port}/api/health`)).rejects.toThrow();
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  test('continues listener and database cleanup when scheduler stop fails', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'agent-collab-server-scheduler-stop-failure-'));
+    const config = testConfig(directory);
+    const timer: SchedulerTimer = {
+      setTimeout: () => 1,
+      clearTimeout: () => {
+        throw new Error('timer clear failed');
+      },
+    };
+    const runningServer = await startServer(config, { logger: testLogger([]), scheduler: { timer } });
+    const healthUrl = new URL('/api/health', runningServer.server.url);
+
+    try {
+      await expect(runningServer.close()).rejects.toBeInstanceOf(AggregateError);
+      await expect(fetch(healthUrl)).rejects.toThrow();
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  test('automatically refreshes feeds, preserves due state across restart, and stops requests on close', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'agent-collab-server-refresh-scheduler-'));
+    const config = testConfig(directory);
+    let requestCount = 0;
+    const upstream = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      fetch: () => {
+        requestCount += 1;
+        return new Response(RSS_FIXTURE, { headers: { 'content-type': 'application/rss+xml' } });
+      },
+    });
+    const feedAddressPolicy = { assertAllowed: async (): Promise<void> => {} };
+    const scheduler = { refreshIntervalMs: 30 };
+    let firstServer: Awaited<ReturnType<typeof startServer>> | undefined;
+    let restartedServer: Awaited<ReturnType<typeof startServer>> | undefined;
+
+    try {
+      firstServer = await startServer(config, {
+        logger: testLogger([]),
+        feedAddressPolicy,
+        scheduler,
+      });
+      const createResponse = await fetch(new URL('/api/feeds', firstServer.server.url), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ url: new URL('/feed.xml', upstream.url).toString() }),
+      });
+      expect(createResponse.status).toBe(201);
+      createFeedResponseSchema.parse(await createResponse.json());
+      expect(requestCount).toBe(1);
+
+      await waitFor(() => requestCount >= 2);
+      await firstServer.close();
+      firstServer = undefined;
+      const requestCountAfterClose = requestCount;
+      await Bun.sleep(70);
+      expect(requestCount).toBe(requestCountAfterClose);
+
+      restartedServer = await startServer(config, {
+        logger: testLogger([]),
+        feedAddressPolicy,
+        scheduler,
+      });
+      await waitFor(() => requestCount > requestCountAfterClose);
+    } finally {
+      await firstServer?.close();
+      await restartedServer?.close();
+      await upstream.stop();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
 });
+
+function testConfig(directory: string): ServerConfig {
+  return {
+    host: '127.0.0.1',
+    port: 0,
+    environment: 'test',
+    serviceName: '@agent-collab/server',
+    serviceVersion: '0.1.0',
+    databasePath: join(directory, 'server.sqlite'),
+    mediaCachePath: join(directory, 'media-cache'),
+  };
+}
+
+function testLogger(entries: Array<{ message: string; fields?: LogFields }>): Logger {
+  const noop = (): void => {};
+  const logger: Logger = {
+    debug: noop,
+    info: (message, fields) => entries.push({ message, fields }),
+    warn: noop,
+    error: (message, fields) => entries.push({ message, fields }),
+    child: () => logger,
+  };
+  return logger;
+}
+
+async function waitFor(predicate: () => boolean): Promise<void> {
+  const deadline = Date.now() + 2_000;
+  while (!predicate()) {
+    if (Date.now() >= deadline) throw new Error('Timed out waiting for server state');
+    await Bun.sleep(2);
+  }
+}
+
+const RSS_FIXTURE = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Scheduler fixture</title>
+    <link>https://example.com/</link>
+    <description>Scheduler integration fixture</description>
+    <item>
+      <guid>entry-1</guid>
+      <title>Entry one</title>
+      <link>https://example.com/entry-1</link>
+    </item>
+  </channel>
+</rss>`;

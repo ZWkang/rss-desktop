@@ -15,7 +15,7 @@ function reportStartupFailure(stage: SidecarStartupStage, error: unknown): void 
   process.exitCode = 1;
 }
 
-function runSidecar(): void {
+async function runSidecar(): Promise<void> {
   let config: ReturnType<typeof loadServerConfig>;
   try {
     config = loadServerConfig();
@@ -25,11 +25,11 @@ function runSidecar(): void {
   }
 
   try {
-    const runningServer = startServer(config);
+    const runningServer = await startServer(config);
     registerProcessShutdown(runningServer);
   } catch (error) {
     reportStartupFailure(error instanceof ServerStartupError ? error.stage : 'startup', error);
   }
 }
 
-runSidecar();
+void runSidecar();
