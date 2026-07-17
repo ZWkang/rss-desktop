@@ -3,7 +3,7 @@
   "name": "p1-conditional-fetch-diagnostics",
   "title": "P1 条件请求与抓取诊断",
   "description": "持久化 HTTP 缓存元数据，接通条件请求、304 语义和连续失败诊断。",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": "server",

@@ -1,1 +1,6 @@
-{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `python3 .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
+{"file":".trellis/spec/shared/index.md","reason":"检查包边界、错误策略、真实边界测试与最终质量门。"}
+{"file":".trellis/spec/contracts/backend/index.md","reason":"检查新增 schema 的合法和关键非法输入测试。"}
+{"file":".trellis/spec/contracts/frontend/index.md","reason":"检查 Desktop 消费者没有复制接口或绕过 schema。"}
+{"file":".trellis/spec/server/backend/index.md","reason":"检查 HTTP 错误、request id、SQLite 和 Server 包级门禁。"}
+{"file":".trellis/spec/desktop/frontend/index.md","reason":"检查三态刷新反馈、诊断展示、打包与 E2E 门禁。"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"检查公开字段从生产者到 IPC 消费者的完整数据流。"}

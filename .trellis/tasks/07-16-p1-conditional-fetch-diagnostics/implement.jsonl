@@ -1,1 +1,6 @@
-{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `python3 .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
+{"file":".trellis/spec/shared/index.md","reason":"跨包边界、共享契约、错误显式暴露与全仓质量门。"}
+{"file":".trellis/spec/contracts/index.md","reason":"Feed 公开诊断字段与刷新状态必须由 Zod schema 单一拥有。"}
+{"file":".trellis/spec/server/index.md","reason":"Feed HTTP、SQLite 迁移、诊断错误和真实边界测试规范。"}
+{"file":".trellis/spec/desktop/index.md","reason":"IPC action 解析、刷新反馈和来源详情展示边界。"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"按 contracts 到 server 再到 desktop 的真实数据流实施。"}
+{"file":".trellis/spec/guides/code-reuse-thinking-guide.md","reason":"复用既有 Feed schema、错误响应、IPC 与组件结构。"}
