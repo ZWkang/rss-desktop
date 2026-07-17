@@ -268,3 +268,39 @@
 ### Next Steps
 
 - None - task complete
+
+
+## Session 8: 完成 Feed 条件请求与抓取诊断
+
+**Date**: 2026-07-17
+**Task**: 完成 Feed 条件请求与抓取诊断
+**Package**: desktop
+**Branch**: `main`
+
+### Summary
+
+接通 HTTP 条件请求、304 三态刷新、持久化抓取诊断与单 Feed single-flight，并完成打包 E2E 验证。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `2dcaa03` | (see git log) |
+| `ff2eed0` | (see git log) |
+| `c1d8c04` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
