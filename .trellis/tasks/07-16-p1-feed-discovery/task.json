@@ -3,7 +3,7 @@
   "name": "p1-feed-discovery",
   "title": "P1 网页 Feed 自动发现",
   "description": "从普通网站 URL 发现公开 Feed 候选，并复用现有订阅链路完成用户选择。",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": "server",

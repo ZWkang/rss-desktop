@@ -1,1 +1,10 @@
-{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `python3 .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
+{"file":".trellis/spec/shared/index.md","reason":"检查包边界、真实订阅链路和质量门。"}
+{"file":".trellis/spec/shared/conditional-fetch-diagnostics.md","reason":"检查发现没有复制或放宽 Feed 网络策略。"}
+{"file":".trellis/spec/server/index.md","reason":"检查 parser/service/route 分层和真实 HTTP 边界。"}
+{"file":".trellis/spec/server/backend/index.md","reason":"检查 app/server 接线、错误状态和服务端验证。"}
+{"file":".trellis/spec/contracts/index.md","reason":"检查公共候选结构只有一个 schema 来源。"}
+{"file":".trellis/spec/contracts/backend/index.md","reason":"检查契约约束和非法输入覆盖。"}
+{"file":".trellis/spec/contracts/frontend/index.md","reason":"检查 IPC/action 重新解析而非平行接口。"}
+{"file":".trellis/spec/desktop/index.md","reason":"检查 Dialog 只创建用户确认项且不泄露主进程边界。"}
+{"file":".trellis/spec/desktop/frontend/index.md","reason":"检查真实错误、取消语义和无假成功。"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"检查端到端生产者、消费者、错误和测试链路。"}

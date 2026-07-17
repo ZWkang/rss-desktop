@@ -1,1 +1,10 @@
-{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `python3 .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
+{"file":".trellis/spec/shared/index.md","reason":"共享包边界、Feed 订阅真实链路和完整质量门。"}
+{"file":".trellis/spec/shared/conditional-fetch-diagnostics.md","reason":"发现与创建必须复用 Feed fetcher、错误和 single-flight 边界。"}
+{"file":".trellis/spec/server/index.md","reason":"Server 分层、公网抓取、路由与真实 HTTP 测试规则。"}
+{"file":".trellis/spec/server/backend/index.md","reason":"createApp/startServer 资源组合和服务端质量门。"}
+{"file":".trellis/spec/contracts/index.md","reason":"候选与 discovery HTTP/IPC 数据的唯一契约来源。"}
+{"file":".trellis/spec/contracts/backend/index.md","reason":"Contracts 生产者约束和关键非法数据测试。"}
+{"file":".trellis/spec/contracts/frontend/index.md","reason":"Desktop action 消费共享候选契约。"}
+{"file":".trellis/spec/desktop/index.md","reason":"IPC/action/Dialog 边界和打包 E2E。"}
+{"file":".trellis/spec/desktop/frontend/index.md","reason":"Renderer 状态、真实错误和无不可用控件规则。"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"跨 Contracts、Server、IPC、Renderer 的完整数据流。"}

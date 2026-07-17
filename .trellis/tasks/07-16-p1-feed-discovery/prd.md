@@ -55,15 +55,15 @@
 
 ## Acceptance Criteria
 
-- [ ] 直接 Feed URL 通过发现入口返回自身并继续现有订阅流程。
-- [ ] HTML 中相对和绝对 RSS/Atom/JSON Feed 声明被正确解析、规范化、去重并保持顺序。
-- [ ] 没有 `<link rel=\"alternate\">` 的普通网页明确返回无候选，且不会额外请求猜测路径。
-- [ ] 多候选界面只订阅用户确认的候选；取消不创建任何数据。
-- [ ] 无候选、非法候选、受限网络地址、重定向违规、HTTP 错误和超限页面均显式失败。
-- [ ] 发现成功后，最终创建仍完整执行 Feed URL 安全校验、格式解析、去重和 SQLite 事务。
-- [ ] 直接 Feed URL 的现有添加、重复订阅、刷新和重启 E2E 不回归。
-- [ ] contracts、server、desktop 最窄测试和真实发现链路 E2E 通过。
-- [ ] `bun run check` 与 `git diff --check` 通过。
+- [x] 直接 Feed URL 通过发现入口返回自身并继续现有订阅流程。
+- [x] HTML 中相对和绝对 RSS/Atom/JSON Feed 声明被正确解析、规范化、去重并保持顺序。
+- [x] 没有 `<link rel=\"alternate\">` 的普通网页明确返回无候选，且不会额外请求猜测路径。
+- [x] 多候选界面只订阅用户确认的候选；取消不创建任何数据。
+- [x] 无候选、非法候选、受限网络地址、重定向违规、HTTP 错误和超限页面均显式失败。
+- [x] 发现成功后，最终创建仍完整执行 Feed URL 安全校验、格式解析、去重和 SQLite 事务。
+- [x] 直接 Feed URL 的现有添加、重复订阅、刷新和重启 E2E 不回归。
+- [x] contracts、server、desktop 最窄测试和真实发现链路 E2E 通过。
+- [x] `bun run check` 与 `git diff --check` 通过。
 
 ## Out of Scope
 
