@@ -1,0 +1,31 @@
+{
+  "id": "p1-reliable-subscription-completion",
+  "name": "p1-reliable-subscription-completion",
+  "title": "完成 P1 可靠订阅阶段",
+  "description": "",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": "desktop",
+  "priority": "P2",
+  "creator": "zwkang",
+  "assignee": "zwkang",
+  "createdAt": "2026-07-16",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "07-16-p1-conditional-fetch-diagnostics",
+    "07-16-p1-background-refresh-scheduler",
+    "07-16-p1-feed-discovery",
+    "07-16-p1-opml-portability"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}
