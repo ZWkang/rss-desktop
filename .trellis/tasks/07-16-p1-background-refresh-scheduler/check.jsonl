@@ -1,1 +1,9 @@
-{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `python3 .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
+{"file":".trellis/spec/shared/index.md","reason":"检查包边界、错误显式性和完整质量门。"}
+{"file":".trellis/spec/shared/conditional-fetch-diagnostics.md","reason":"检查自动刷新未复制或破坏现有抓取状态机。"}
+{"file":".trellis/spec/server/index.md","reason":"检查调度器分层、生命周期和真实边界测试。"}
+{"file":".trellis/spec/server/backend/index.md","reason":"检查 startServer 关闭顺序和服务端质量门。"}
+{"file":".trellis/spec/contracts/index.md","reason":"检查默认周期只有一个公共来源且没有路线图占位。"}
+{"file":".trellis/spec/contracts/backend/index.md","reason":"检查跨包值的 schema/type/test 约束。"}
+{"file":".trellis/spec/desktop/index.md","reason":"检查来源详情展示和打包 E2E 不回归。"}
+{"file":".trellis/spec/desktop/frontend/index.md","reason":"检查 Renderer 边界和无不可用设置。"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"检查端到端生产者、消费者和错误链路。"}

@@ -1,1 +1,9 @@
-{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `python3 .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
+{"file":".trellis/spec/shared/index.md","reason":"共享包边界、错误策略、真实验证与 Feed 完整链路。"}
+{"file":".trellis/spec/shared/conditional-fetch-diagnostics.md","reason":"调度必须复用条件请求、三态结果、诊断与 single-flight。"}
+{"file":".trellis/spec/server/index.md","reason":"Server 分层、生命周期、SQLite 与真实 HTTP 测试规则。"}
+{"file":".trellis/spec/server/backend/index.md","reason":"startServer 资源归属和服务端质量门。"}
+{"file":".trellis/spec/contracts/index.md","reason":"刷新周期跨包常量与公共契约唯一来源。"}
+{"file":".trellis/spec/contracts/backend/index.md","reason":"Contracts 生产者约束和非法输入测试。"}
+{"file":".trellis/spec/desktop/index.md","reason":"来源详情展示、IPC 边界与真实打包验收。"}
+{"file":".trellis/spec/desktop/frontend/index.md","reason":"Desktop action/component 边界和可见反馈规则。"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"跨 Contracts、Server、Desktop 的完整数据流检查。"}

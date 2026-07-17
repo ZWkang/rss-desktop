@@ -3,7 +3,7 @@
   "name": "p1-background-refresh-scheduler",
   "title": "P1 后台刷新调度",
   "description": "在应用运行期间以可靠轮询自动刷新 Feed，并暴露调度与失败状态。",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": "server",
