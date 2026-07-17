@@ -304,3 +304,39 @@
 ### Next Steps
 
 - None - task complete
+
+
+## Session 9: 完成后台 Feed 刷新调度
+
+**Date**: 2026-07-17
+**Task**: 完成后台 Feed 刷新调度
+**Package**: desktop
+**Branch**: `main`
+
+### Summary
+
+接入持久化到期刷新、受控并行、防热循环与 sidecar 异步启停，并完成真实 SQLite、HTTP、打包与 E2E 验证。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `6f95883` | (see git log) |
+| `c565c09` | (see git log) |
+| `5ddfc88` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
