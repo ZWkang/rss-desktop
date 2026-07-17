@@ -10,23 +10,53 @@ const allowFixtureAddress: FeedAddressPolicy = {
 let server: Bun.Server<undefined>;
 let baseUrl: string;
 let requestCount: number;
+let requests: Array<{ path: string; ifNoneMatch: string | null; ifModifiedSince: string | null }>;
 
 beforeEach(() => {
   requestCount = 0;
+  requests = [];
   server = Bun.serve({
     hostname: '127.0.0.1',
     port: 0,
     fetch: async (request) => {
       requestCount += 1;
       const url = new URL(request.url);
+      requests.push({
+        path: url.pathname,
+        ifNoneMatch: request.headers.get('if-none-match'),
+        ifModifiedSince: request.headers.get('if-modified-since'),
+      });
       switch (url.pathname) {
         case '/feed':
           return new Response(
             '<rss version="2.0"><channel><title>Fixture</title><description>Fixture</description></channel></rss>',
             {
-              headers: { 'content-type': 'application/rss+xml' },
+              headers: {
+                'content-type': 'application/rss+xml',
+                etag: '"feed-v1"',
+                'last-modified': 'Wed, 16 Jul 2025 00:00:00 GMT',
+              },
             },
           );
+        case '/conditional':
+          if (request.headers.has('if-none-match') || request.headers.has('if-modified-since')) {
+            return new Response(null, { status: 304, headers: { etag: '"feed-v2"' } });
+          }
+          return new Response('<rss version="2.0"><channel><title>Conditional</title></channel></rss>', {
+            headers: {
+              'content-type': 'application/rss+xml',
+              etag: '"feed-v1"',
+              'last-modified': 'Wed, 16 Jul 2025 00:00:00 GMT',
+            },
+          });
+        case '/unconditional-304':
+          return new Response(null, { status: 304 });
+        case '/redirect-conditional':
+          return Response.redirect(new URL('/redirect-target', url).toString(), 302);
+        case '/redirect-target':
+          return new Response('<rss version="2.0"><channel><title>Redirected</title></channel></rss>', {
+            headers: { 'content-type': 'application/rss+xml', etag: '"target-v1"' },
+          });
         case '/redirect':
           return Response.redirect(new URL('/feed', url).toString(), 302);
         case '/redirect-credentials': {
@@ -87,9 +117,68 @@ describe('fetchFeedDocument', () => {
     });
 
     expect(visited).toEqual(['/redirect', '/feed']);
+    expect(result.kind).toBe('document');
     expect(result.finalUrl).toBe(`${baseUrl}/feed`);
+    if (result.kind !== 'document') throw new Error('Expected a document response');
+    expect(result.httpStatus).toBe(200);
+    expect(result.validators).toEqual({
+      etag: '"feed-v1"',
+      lastModified: 'Wed, 16 Jul 2025 00:00:00 GMT',
+    });
     expect(result.contentType).toBe('application/rss+xml');
     expect(result.body).toContain('<rss');
+  });
+
+  test('sends validators only to the direct URL and returns a bodyless 304 result', async () => {
+    const validators = { etag: '"feed-v1"', lastModified: 'Wed, 16 Jul 2025 00:00:00 GMT' };
+    const result = await fetchFeedDocument(`${baseUrl}/conditional`, {
+      addressPolicy: allowFixtureAddress,
+      validators,
+    });
+
+    expect(requests).toEqual([
+      {
+        path: '/conditional',
+        ifNoneMatch: validators.etag,
+        ifModifiedSince: validators.lastModified,
+      },
+    ]);
+    expect(result).toEqual({
+      kind: 'not-modified',
+      finalUrl: `${baseUrl}/conditional`,
+      httpStatus: 304,
+      validators: { etag: '"feed-v2"', lastModified: validators.lastModified },
+    });
+    expect('body' in result).toBe(false);
+  });
+
+  test('does not send validators to a redirect target and replaces them after a full response', async () => {
+    const result = await fetchFeedDocument(`${baseUrl}/redirect-conditional`, {
+      addressPolicy: allowFixtureAddress,
+      validators: { etag: '"source-v1"', lastModified: 'Tue, 15 Jul 2025 00:00:00 GMT' },
+    });
+
+    expect(requests).toEqual([
+      {
+        path: '/redirect-conditional',
+        ifNoneMatch: '"source-v1"',
+        ifModifiedSince: 'Tue, 15 Jul 2025 00:00:00 GMT',
+      },
+      { path: '/redirect-target', ifNoneMatch: null, ifModifiedSince: null },
+    ]);
+    expect(result).toMatchObject({
+      kind: 'document',
+      finalUrl: `${baseUrl}/redirect-target`,
+      httpStatus: 200,
+      validators: { etag: '"target-v1"', lastModified: null },
+    });
+  });
+
+  test('rejects an unconditional 304 as an explicit HTTP error', async () => {
+    await expect(
+      fetchFeedDocument(`${baseUrl}/unconditional-304`, { addressPolicy: allowFixtureAddress }),
+    ).rejects.toMatchObject({ code: 'FEED_HTTP_ERROR', status: 304 });
+    expect(requests[0]).toEqual({ path: '/unconditional-304', ifNoneMatch: null, ifModifiedSince: null });
   });
 
   test('blocks loopback by default before opening a connection', async () => {

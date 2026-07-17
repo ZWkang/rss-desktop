@@ -165,6 +165,8 @@ describe('shared contracts', () => {
       folderId: null,
       lastCheckedAtMs: 1_750_000_000_000,
       lastSuccessfulAtMs: 1_750_000_000_000,
+      lastHttpStatus: 200,
+      consecutiveFailureCount: 0,
       lastError: null,
       entryCount: 1,
       createdAtMs: 1_750_000_000_000,
@@ -199,6 +201,12 @@ describe('shared contracts', () => {
         data: { feed, status: 'unchanged', checkedAtMs: feed.lastCheckedAtMs, insertedEntryCount: 0 },
       }).data.status,
     ).toBe('unchanged');
+    expect(
+      refreshFeedResponseSchema.parse({
+        success: true,
+        data: { feed: { ...feed, lastHttpStatus: 304 }, status: 'not-modified', checkedAtMs: 1, insertedEntryCount: 0 },
+      }).data.status,
+    ).toBe('not-modified');
     expect(
       feedEntriesResponseSchema.parse({ success: true, data: { entries: [entry], nextCursor: null } }).data.entries[0],
     ).toEqual(entry);
@@ -262,6 +270,63 @@ describe('shared contracts', () => {
         data: { feed: {}, status: 'failed', checkedAtMs: 1, insertedEntryCount: 0 },
       }),
     ).toThrow();
+    expect(() =>
+      feedSchema.parse({
+        ...feedSchema.parse({
+          id: 'feed-diagnostic',
+          url: 'https://example.com/feed.xml',
+          siteUrl: null,
+          title: 'Diagnostic feed',
+          description: null,
+          format: 'rss',
+          folderId: null,
+          lastCheckedAtMs: 1,
+          lastSuccessfulAtMs: null,
+          lastHttpStatus: 200,
+          consecutiveFailureCount: 0,
+          lastError: null,
+          entryCount: 0,
+          createdAtMs: 1,
+        }),
+        lastHttpStatus: 99,
+      }),
+    ).toThrow();
+    expect(() =>
+      feedSchema.parse({
+        id: 'feed-diagnostic',
+        url: 'https://example.com/feed.xml',
+        siteUrl: null,
+        title: 'Diagnostic feed',
+        description: null,
+        format: 'rss',
+        folderId: null,
+        lastCheckedAtMs: 1,
+        lastSuccessfulAtMs: null,
+        lastHttpStatus: 600,
+        consecutiveFailureCount: 0,
+        lastError: null,
+        entryCount: 0,
+        createdAtMs: 1,
+      }),
+    ).toThrow();
+    expect(() =>
+      feedSchema.parse({
+        id: 'feed-diagnostic',
+        url: 'https://example.com/feed.xml',
+        siteUrl: null,
+        title: 'Diagnostic feed',
+        description: null,
+        format: 'rss',
+        folderId: null,
+        lastCheckedAtMs: 1,
+        lastSuccessfulAtMs: null,
+        lastHttpStatus: null,
+        consecutiveFailureCount: -1,
+        lastError: null,
+        entryCount: 0,
+        createdAtMs: 1,
+      }),
+    ).toThrow();
   });
 
   test('validates media cache status and its action result', () => {
@@ -312,6 +377,8 @@ describe('folder and OPML contracts', () => {
     folderId: null,
     lastCheckedAtMs: 1,
     lastSuccessfulAtMs: 1,
+    lastHttpStatus: 200,
+    consecutiveFailureCount: 0,
     lastError: null,
     entryCount: 0,
     createdAtMs: 1,

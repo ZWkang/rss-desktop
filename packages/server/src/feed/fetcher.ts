@@ -8,6 +8,9 @@ import {
   safeUrlLabel,
   type PublicAddressPolicy,
 } from '../net/public-address';
+import type { FeedValidators } from './types';
+
+export type { FeedValidators } from './types';
 
 export type FeedAddressPolicy = PublicAddressPolicy;
 
@@ -16,13 +19,24 @@ export type FetchFeedDocumentOptions = {
   timeoutMs?: number;
   maxRedirects?: number;
   maxResponseBytes?: number;
+  validators?: FeedValidators;
 };
 
-export type FetchedFeedDocument = {
-  finalUrl: string;
-  body: string;
-  contentType: string | null;
-};
+export type FeedFetchResult =
+  | {
+      kind: 'document';
+      finalUrl: string;
+      body: string;
+      contentType: string | null;
+      httpStatus: number;
+      validators: FeedValidators;
+    }
+  | {
+      kind: 'not-modified';
+      finalUrl: string;
+      httpStatus: 304;
+      validators: FeedValidators;
+    };
 
 export class FeedFetchError extends Error {
   constructor(
@@ -63,7 +77,7 @@ export function normalizeFeedUrl(input: string): string {
 export async function fetchFeedDocument(
   input: string,
   options: FetchFeedDocumentOptions = {},
-): Promise<FetchedFeedDocument> {
+): Promise<FeedFetchResult> {
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const maxRedirects = options.maxRedirects ?? DEFAULT_MAX_REDIRECTS;
   const maxResponseBytes = options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
@@ -72,21 +86,20 @@ export async function fetchFeedDocument(
   assertPositiveInteger(maxResponseBytes, 'maxResponseBytes');
 
   const addressPolicy = options.addressPolicy ?? defaultFeedAddressPolicy;
+  const validators = options.validators ?? { etag: null, lastModified: null };
   let currentUrl = new URL(normalizeFeedUrl(input));
 
   for (let redirectCount = 0; ; redirectCount += 1) {
     await assertAddressAllowed(addressPolicy, currentUrl, redirectCount > 0);
 
     let response: Response;
+    const requestHeaders = feedRequestHeaders(redirectCount === 0 ? validators : null);
+    const sentConditionalRequest = requestHeaders.has('if-none-match') || requestHeaders.has('if-modified-since');
     try {
       response = await fetch(currentUrl, {
         redirect: 'manual',
         signal: AbortSignal.timeout(timeoutMs),
-        headers: {
-          accept:
-            'application/atom+xml, application/rss+xml, application/feed+json, application/json, application/xml, text/xml;q=0.9, */*;q=0.1',
-          'user-agent': 'Agent-Collab/0.1 Feed Fetcher',
-        },
+        headers: requestHeaders,
       });
     } catch (error) {
       throw new FeedFetchError(
@@ -122,6 +135,23 @@ export async function fetchFeedDocument(
       continue;
     }
 
+    if (response.status === 304) {
+      await response.body?.cancel();
+      if (!sentConditionalRequest) {
+        throw new FeedFetchError(
+          'FEED_HTTP_ERROR',
+          'Feed upstream returned HTTP 304 without a conditional request',
+          304,
+        );
+      }
+      return {
+        kind: 'not-modified',
+        finalUrl: currentUrl.toString(),
+        httpStatus: 304,
+        validators: mergeNotModifiedValidators(validators, response.headers),
+      };
+    }
+
     if (!response.ok) {
       await response.body?.cancel();
       throw new FeedFetchError('FEED_HTTP_ERROR', `Feed upstream returned HTTP ${response.status}`, response.status);
@@ -137,16 +167,54 @@ export async function fetchFeedDocument(
       throw new FeedFetchError(
         'FEED_FETCH_FAILED',
         `Failed while reading feed response ${safeUrlLabel(currentUrl)}: ${errorMessage(error)}`,
-        null,
+        response.status,
         { cause: error },
       );
     }
     return {
+      kind: 'document',
       finalUrl: currentUrl.toString(),
       body,
       contentType: response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() ?? null,
+      httpStatus: response.status,
+      validators: readResponseValidators(response.headers),
     };
   }
+}
+
+function feedRequestHeaders(validators: FeedValidators | null): Headers {
+  const headers = new Headers({
+    accept:
+      'application/atom+xml, application/rss+xml, application/feed+json, application/json, application/xml, text/xml;q=0.9, */*;q=0.1',
+    'user-agent': 'Agent-Collab/0.1 Feed Fetcher',
+  });
+  const etag = nonemptyValidator(validators?.etag ?? null);
+  const lastModified = nonemptyValidator(validators?.lastModified ?? null);
+  if (etag !== null) headers.set('if-none-match', etag);
+  if (lastModified !== null) headers.set('if-modified-since', lastModified);
+  return headers;
+}
+
+function readResponseValidators(headers: Headers): FeedValidators {
+  return {
+    etag: nonemptyValidator(headers.get('etag')),
+    lastModified: nonemptyValidator(headers.get('last-modified')),
+  };
+}
+
+function mergeNotModifiedValidators(previous: FeedValidators, headers: Headers): FeedValidators {
+  return {
+    etag: headers.has('etag') ? nonemptyValidator(headers.get('etag')) : previous.etag,
+    lastModified: headers.has('last-modified')
+      ? nonemptyValidator(headers.get('last-modified'))
+      : previous.lastModified,
+  };
+}
+
+function nonemptyValidator(value: string | null): string | null {
+  if (value === null) return null;
+  const trimmed = value.trim();
+  return trimmed.length === 0 ? null : trimmed;
 }
 
 async function assertAddressAllowed(policy: FeedAddressPolicy, url: URL, isRedirect: boolean): Promise<void> {
@@ -183,7 +251,7 @@ async function readBoundedBody(response: Response, maxResponseBytes: number): Pr
   const declaredLength = response.headers.get('content-length');
   if (declaredLength !== null && Number(declaredLength) > maxResponseBytes) {
     await response.body?.cancel();
-    throw new FeedFetchError('FEED_FETCH_FAILED', `Feed response exceeds ${maxResponseBytes} bytes`);
+    throw new FeedFetchError('FEED_FETCH_FAILED', `Feed response exceeds ${maxResponseBytes} bytes`, response.status);
   }
   if (response.body === null) {
     return '';
@@ -202,7 +270,7 @@ async function readBoundedBody(response: Response, maxResponseBytes: number): Pr
     receivedBytes += value.byteLength;
     if (receivedBytes > maxResponseBytes) {
       await reader.cancel();
-      throw new FeedFetchError('FEED_FETCH_FAILED', `Feed response exceeds ${maxResponseBytes} bytes`);
+      throw new FeedFetchError('FEED_FETCH_FAILED', `Feed response exceeds ${maxResponseBytes} bytes`, response.status);
     }
     body += decoder.decode(value, { stream: true });
   }

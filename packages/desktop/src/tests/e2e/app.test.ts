@@ -98,7 +98,7 @@ test.describe.serial('packaged local application', () => {
     await page.getByRole('button', { name: '刷新来源' }).click();
     const refreshNotice = page
       .locator('[data-sonner-toast] [data-title]')
-      .filter({ hasText: /本次检查没有发现新条目|新增 \d+ 篇条目/ });
+      .filter({ hasText: /服务器确认没有更新|完成检查但没有新条目|新增 \d+ 篇条目/ });
     await expect(refreshNotice).toBeVisible({ timeout: 30_000 });
     await expect(refreshNotice).not.toBeVisible({ timeout: 5_000 });
     await page.screenshot({ path: testInfo.outputPath('p1-feed-subscription.png'), fullPage: true });

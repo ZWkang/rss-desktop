@@ -46,6 +46,8 @@ const FEED: Feed = {
   folderId: null,
   lastCheckedAtMs: 1_752_566_400_000,
   lastSuccessfulAtMs: 1_752_566_400_000,
+  lastHttpStatus: 200,
+  consecutiveFailureCount: 0,
   lastError: null,
   entryCount: 1,
   createdAtMs: 1_752_566_400_000,
@@ -58,6 +60,8 @@ const ERROR_FEED: Feed = {
   siteUrl: 'https://broken.example/',
   title: 'Broken Feed',
   description: 'A source that needs attention',
+  lastHttpStatus: 503,
+  consecutiveFailureCount: 2,
   lastError: {
     code: 'FEED_HTTP_ERROR',
     message: 'Upstream returned 503',
@@ -247,7 +251,21 @@ describe('FeedWorkspace', () => {
     const sourcesPane = screen.getByTestId('sources-pane');
     expect(within(sourcesPane).queryByRole('button', { name: `管理来源 ${FEED.title}` })).not.toBeInTheDocument();
     expect(within(sourcesPane).getByRole('button', { name: `管理来源 ${ERROR_FEED.title}` })).toBeInTheDocument();
-    expect(screen.getByTestId('source-detail-pane')).toHaveTextContent('FEED_HTTP_ERROR');
+    const detailPane = screen.getByTestId('source-detail-pane');
+    expect(detailPane).toHaveTextContent('FEED_HTTP_ERROR');
+    expect(detailPane).toHaveTextContent('最近 HTTP503');
+    expect(detailPane).toHaveTextContent('连续失败2');
+  });
+
+  test('renders a missing HTTP response explicitly instead of displaying zero', async () => {
+    const user = userEvent.setup();
+    const noResponseFeed: Feed = { ...ERROR_FEED, lastHttpStatus: null };
+    render(<FeedWorkspace initialFeeds={[noResponseFeed]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(screen.getByRole('button', { name: '全部来源 1' }));
+    const detailPane = screen.getByTestId('source-detail-pane');
+    expect(detailPane).toHaveTextContent('最近 HTTP无响应');
+    expect(detailPane).not.toHaveTextContent('最近 HTTP0');
   });
 
   test('creates a subscription in the dialog and immediately loads its first real entry', async () => {
@@ -303,14 +321,37 @@ describe('FeedWorkspace', () => {
     await screen.findByRole('heading', { level: 1, name: ENTRY.title });
 
     await user.click(screen.getByRole('button', { name: '刷新来源' }));
-    expect(toastActions.info).toHaveBeenCalledWith('本次检查没有发现新条目', {
+    expect(toastActions.info).toHaveBeenCalledWith('完成检查但没有新条目', {
       description: `检查完成于 ${new Intl.DateTimeFormat('zh-CN', {
         dateStyle: 'medium',
         timeStyle: 'short',
       }).format(FEED.lastCheckedAtMs)}`,
     });
-    expect(screen.queryByText('本次检查没有发现新条目')).not.toBeInTheDocument();
+    expect(screen.queryByText('完成检查但没有新条目')).not.toBeInTheDocument();
     expect(feedActions.listEntries).toHaveBeenCalledTimes(2);
+  });
+
+  test.each([
+    ['updated', 2, '新增 2 篇条目', 'success'],
+    ['not-modified', 0, '服务器确认没有更新', 'info'],
+  ] as const)('shows the real %s refresh result in a transient toast', async (status, count, title, toastKind) => {
+    const user = userEvent.setup();
+    feedActions.refreshFeed.mockResolvedValue({
+      feed: { ...FEED, lastHttpStatus: status === 'not-modified' ? 304 : 200 },
+      status,
+      checkedAtMs: FEED.lastCheckedAtMs,
+      insertedEntryCount: count,
+    });
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+    await user.click(screen.getByRole('button', { name: '全部来源 1' }));
+    await user.click(within(screen.getByTestId('source-detail-pane')).getByRole('button', { name: '刷新来源' }));
+
+    expect(toastActions[toastKind]).toHaveBeenCalledWith(title, {
+      description: `检查完成于 ${new Intl.DateTimeFormat('zh-CN', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      }).format(FEED.lastCheckedAtMs)}`,
+    });
   });
 
   test('keeps sidecar lifecycle failures separate from reading content', () => {

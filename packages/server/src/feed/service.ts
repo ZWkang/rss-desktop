@@ -54,6 +54,7 @@ export type CreateFeedServiceOptions = {
 
 export function createFeedService(options: CreateFeedServiceOptions): FeedService {
   const { repository, addressPolicy } = options;
+  const refreshes = new Map<string, Promise<RefreshFeedResponse['data']>>();
 
   return {
     createFeed: async (request, createOptions) => {
@@ -74,6 +75,12 @@ export function createFeedService(options: CreateFeedServiceOptions): FeedServic
       let document: NormalizedFeedDocument;
       try {
         fetched = await fetchFeedDocument(requestedUrl, { addressPolicy });
+        if (fetched.kind !== 'document') {
+          throw new FeedServiceError(
+            'FEED_HTTP_ERROR',
+            'Cannot create a feed from an HTTP 304 response without a local representation',
+          );
+        }
         document = parseFeedDocument(fetched.body, fetched.finalUrl);
       } catch (error) {
         throw asFeedServiceError(error);
@@ -87,9 +94,12 @@ export function createFeedService(options: CreateFeedServiceOptions): FeedServic
 
       const checkedAtMs = Date.now();
       const feedId = randomUUID();
-      const feed = buildFeed(document, canonicalUrl, feedId, checkedAtMs, checkedAtMs);
+      const feed = buildFeed(document, canonicalUrl, feedId, checkedAtMs, checkedAtMs, fetched.httpStatus);
       const entries = buildEntries(document, feedId, checkedAtMs);
-      const createdFeed = repository.createFeed(feed, entries, { folderPath: createOptions?.folderPath });
+      const createdFeed = repository.createFeed(feed, entries, {
+        folderPath: createOptions?.folderPath,
+        validators: fetched.validators,
+      });
 
       return {
         feed: createdFeed,
@@ -98,42 +108,17 @@ export function createFeedService(options: CreateFeedServiceOptions): FeedServic
         insertedEntryCount: entries.length,
       };
     },
-    refreshFeed: async (feedId) => {
-      const existingFeed = repository.getFeed(feedId);
-      if (existingFeed === null) {
-        throw notFound(feedId);
-      }
+    refreshFeed: (feedId) => {
+      const activeRefresh = refreshes.get(feedId);
+      if (activeRefresh !== undefined) return activeRefresh;
 
-      try {
-        const fetched = await fetchFeedDocument(existingFeed.url, { addressPolicy });
-        const document = parseFeedDocument(fetched.body, fetched.finalUrl);
-        const checkedAtMs = Date.now();
-        const refreshedFeed = buildFeed(
-          document,
-          normalizeFeedUrl(fetched.finalUrl),
-          existingFeed.id,
-          existingFeed.createdAtMs,
-          checkedAtMs,
-        );
-        const entries = buildEntries(document, existingFeed.id, checkedAtMs);
-        const result = repository.recordSuccessfulFetch(refreshedFeed, entries);
-        return {
-          feed: result.feed,
-          status: result.insertedEntryCount > 0 ? 'updated' : 'unchanged',
-          checkedAtMs,
-          insertedEntryCount: result.insertedEntryCount,
-        };
-      } catch (error) {
-        const serviceError = asFeedServiceError(error);
-        if (isFetchDiagnosticCode(serviceError.code)) {
-          repository.recordFetchFailure(existingFeed.id, {
-            code: serviceError.code,
-            message: serviceError.message,
-            atMs: Date.now(),
-          });
-        }
-        throw serviceError;
-      }
+      const refresh = refreshFeedOnce(repository, addressPolicy, feedId);
+      refreshes.set(feedId, refresh);
+      const clearRefresh = (): void => {
+        if (refreshes.get(feedId) === refresh) refreshes.delete(feedId);
+      };
+      void refresh.then(clearRefresh, clearRefresh);
+      return refresh;
     },
     listFeeds: () => repository.listFeeds(),
     getFeed: (feedId) => {
@@ -159,6 +144,7 @@ function buildFeed(
   id: string,
   createdAtMs: number,
   checkedAtMs: number,
+  httpStatus: number,
 ): Feed {
   return {
     id,
@@ -170,10 +156,73 @@ function buildFeed(
     folderId: null,
     lastCheckedAtMs: checkedAtMs,
     lastSuccessfulAtMs: checkedAtMs,
+    lastHttpStatus: httpStatus,
+    consecutiveFailureCount: 0,
     lastError: null,
     entryCount: document.entries.length,
     createdAtMs,
   };
+}
+
+async function refreshFeedOnce(
+  repository: FeedRepository,
+  addressPolicy: FeedAddressPolicy | undefined,
+  feedId: string,
+): Promise<RefreshFeedResponse['data']> {
+  const state = repository.getFeedFetchState(feedId);
+  if (state === null) {
+    throw notFound(feedId);
+  }
+
+  let receivedHttpStatus: number | null = null;
+  try {
+    const fetched = await fetchFeedDocument(state.feed.url, {
+      addressPolicy,
+      validators: state.validators,
+    });
+    receivedHttpStatus = fetched.httpStatus;
+    const checkedAtMs = Date.now();
+    if (fetched.kind === 'not-modified') {
+      return {
+        feed: repository.recordNotModified(state.feed.id, checkedAtMs, fetched.validators),
+        status: 'not-modified',
+        checkedAtMs,
+        insertedEntryCount: 0,
+      };
+    }
+
+    const document = parseFeedDocument(fetched.body, fetched.finalUrl);
+    const refreshedFeed = buildFeed(
+      document,
+      normalizeFeedUrl(fetched.finalUrl),
+      state.feed.id,
+      state.feed.createdAtMs,
+      checkedAtMs,
+      fetched.httpStatus,
+    );
+    const entries = buildEntries(document, state.feed.id, checkedAtMs);
+    const result = repository.recordSuccessfulFetch(refreshedFeed, entries, fetched.validators);
+    return {
+      feed: result.feed,
+      status: result.insertedEntryCount > 0 ? 'updated' : 'unchanged',
+      checkedAtMs,
+      insertedEntryCount: result.insertedEntryCount,
+    };
+  } catch (error) {
+    const serviceError = asFeedServiceError(error);
+    if (isFetchDiagnosticCode(serviceError.code)) {
+      repository.recordFetchFailure(
+        state.feed.id,
+        {
+          code: serviceError.code,
+          message: serviceError.message,
+          atMs: Date.now(),
+        },
+        error instanceof FeedFetchError ? error.status : receivedHttpStatus,
+      );
+    }
+    throw serviceError;
+  }
 }
 
 function buildEntries(document: NormalizedFeedDocument, feedId: string, createdAtMs: number): Entry[] {

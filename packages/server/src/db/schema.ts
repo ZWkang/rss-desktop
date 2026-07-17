@@ -68,6 +68,15 @@ export const OPML_FOLDER_SCHEMA_SQL: readonly string[] = [
   'ALTER TABLE feeds ADD COLUMN folder_id TEXT REFERENCES folders(id) ON DELETE SET NULL',
 ];
 
+export const FEED_FETCH_DIAGNOSTICS_MIGRATION_ID = '004_feed_fetch_diagnostics';
+
+export const FEED_FETCH_DIAGNOSTICS_SQL: readonly string[] = [
+  'ALTER TABLE feeds ADD COLUMN etag TEXT',
+  'ALTER TABLE feeds ADD COLUMN last_modified TEXT',
+  'ALTER TABLE feeds ADD COLUMN last_http_status INTEGER CHECK (last_http_status BETWEEN 100 AND 599)',
+  'ALTER TABLE feeds ADD COLUMN consecutive_failure_count INTEGER NOT NULL DEFAULT 0 CHECK (consecutive_failure_count >= 0)',
+];
+
 export type SchemaMigration = {
   id: string;
   statements: readonly string[];
@@ -77,4 +86,5 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
   { id: INITIAL_SCHEMA_MIGRATION_ID, statements: INITIAL_SCHEMA_SQL },
   { id: FEED_SCHEMA_MIGRATION_ID, statements: FEED_SCHEMA_SQL },
   { id: OPML_FOLDER_SCHEMA_MIGRATION_ID, statements: OPML_FOLDER_SCHEMA_SQL },
+  { id: FEED_FETCH_DIAGNOSTICS_MIGRATION_ID, statements: FEED_FETCH_DIAGNOSTICS_SQL },
 ];

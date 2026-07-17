@@ -106,12 +106,14 @@ function persistFeed(
       folderId: null,
       lastCheckedAtMs: now,
       lastSuccessfulAtMs: now,
+      lastHttpStatus: 200,
+      consecutiveFailureCount: 0,
       lastError: null,
       entryCount: 0,
       createdAtMs: now,
     },
     [],
-    { folderPath },
+    { folderPath, validators: { etag: null, lastModified: null } },
   );
   return { feed, status: 'unchanged', checkedAtMs: now, insertedEntryCount: 0 };
 }

@@ -108,7 +108,7 @@ const nullableHttpUrlSchema = z
   .nullable();
 
 export const feedFormatSchema = z.enum(['rss', 'atom', 'json-feed']);
-export const feedFetchStatusSchema = z.enum(['updated', 'unchanged']);
+export const feedFetchStatusSchema = z.enum(['updated', 'unchanged', 'not-modified']);
 export const feedErrorCodeSchema = z.enum([
   'FEED_URL_BLOCKED',
   'FEED_REDIRECT_BLOCKED',
@@ -134,6 +134,8 @@ export const feedSchema = z.object({
   folderId: z.string().min(1).nullable(),
   lastCheckedAtMs: unixTimestampMsSchema,
   lastSuccessfulAtMs: unixTimestampMsSchema.nullable(),
+  lastHttpStatus: z.number().int().min(100).max(599).nullable(),
+  consecutiveFailureCount: z.number().int().nonnegative(),
   lastError: feedLastErrorSchema.nullable(),
   entryCount: z.number().int().nonnegative(),
   createdAtMs: unixTimestampMsSchema,

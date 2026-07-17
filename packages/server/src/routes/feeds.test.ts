@@ -62,11 +62,17 @@ beforeEach(() => {
       if (url.pathname === '/invalid') {
         return new Response('<html>not a feed</html>');
       }
-      return new Response(`
+      if (request.headers.get('if-none-match') === '"route-v1"') {
+        return new Response(null, { status: 304 });
+      }
+      return new Response(
+        `
         <rss version="2.0"><channel><title>Route Feed</title><description>Route fixture</description>
           <item><guid>route-entry</guid><title>Route Entry</title><description>Body</description></item>
         </channel></rss>
-      `);
+      `,
+        { headers: { etag: '"route-v1"' } },
+      );
     },
   });
   feedUrl = `http://${fixtureServer.hostname}:${fixtureServer.port}/feed`;
@@ -126,7 +132,8 @@ describe('/api/feeds', () => {
     const refresh = refreshFeedResponseSchema.parse(
       await (await app.request(`/api/feeds/${created.data.feed.id}/refresh`, { method: 'POST' })).json(),
     );
-    expect(refresh.data.status).toBe('unchanged');
+    expect(refresh.data.status).toBe('not-modified');
+    expect(refresh.data.feed.lastHttpStatus).toBe(304);
   });
 
   test('maps invalid requests, missing feeds, and parser failures to stable errors with request ids', async () => {

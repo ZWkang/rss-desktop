@@ -18,6 +18,8 @@ const FEED: Feed = {
   folderId: null,
   lastCheckedAtMs: 2_000,
   lastSuccessfulAtMs: 2_000,
+  lastHttpStatus: 200,
+  consecutiveFailureCount: 0,
   lastError: null,
   entryCount: 0,
   createdAtMs: 1_000,
@@ -81,7 +83,11 @@ describe('feed repository', () => {
       const firstDatabase = createDatabase({ path: databasePath });
       firstDatabase.initialize();
       const firstRepository = createFeedRepository(firstDatabase.connection);
-      expect(firstRepository.createFeed(FEED, ENTRIES).entryCount).toBe(2);
+      expect(
+        firstRepository.createFeed(FEED, ENTRIES, {
+          validators: { etag: '"fixture-v1"', lastModified: 'Wed, 16 Jul 2025 00:00:00 GMT' },
+        }).entryCount,
+      ).toBe(2);
       firstDatabase.close();
 
       const reopenedDatabase = createDatabase({ path: databasePath });
@@ -91,6 +97,10 @@ describe('feed repository', () => {
       expect(reopenedRepository.listFeeds()).toEqual([{ ...FEED, entryCount: 2 }]);
       expect(reopenedRepository.getFeedByUrl(FEED.url)?.id).toBe(FEED.id);
       expect(reopenedRepository.getFeed(FEED.id)?.entryCount).toBe(2);
+      expect(reopenedRepository.getFeedFetchState(FEED.id)).toEqual({
+        feed: { ...FEED, entryCount: 2 },
+        validators: { etag: '"fixture-v1"', lastModified: 'Wed, 16 Jul 2025 00:00:00 GMT' },
+      });
       expect(reopenedRepository.listEntries(FEED.id, { limit: 1 })).toEqual({
         entries: [ENTRIES[0]],
         nextCursor: expect.any(String),
@@ -101,7 +111,9 @@ describe('feed repository', () => {
         nextCursor: null,
       });
 
-      reopenedRepository.createFeed(SECOND_FEED, [SECOND_FEED_ENTRY]);
+      reopenedRepository.createFeed(SECOND_FEED, [SECOND_FEED_ENTRY], {
+        validators: { etag: null, lastModified: null },
+      });
       const allEntriesFirstPage = reopenedRepository.listAllEntries({ limit: 2 });
       expect(allEntriesFirstPage).toEqual({
         entries: [SECOND_FEED_ENTRY, ENTRIES[0]],
@@ -122,7 +134,10 @@ describe('feed repository', () => {
     const repository = createFeedRepository(database.connection);
 
     try {
-      const created = repository.createFeed(FEED, [ENTRIES[1]], { folderPath: ['Tech', 'Nested'] });
+      const created = repository.createFeed(FEED, [ENTRIES[1]], {
+        folderPath: ['Tech', 'Nested'],
+        validators: { etag: null, lastModified: null },
+      });
       expect(created.folderId).not.toBeNull();
 
       const folders = database.connection.query<{ name: string; id: string }, []>('SELECT id, name FROM folders').all();
@@ -143,6 +158,7 @@ describe('feed repository', () => {
       expect(() =>
         repository.createFeed(FEED, [ENTRIES[0], { ...ENTRIES[0], id: 'entry-copy' }], {
           folderPath: ['Orphan'],
+          validators: { etag: null, lastModified: null },
         }),
       ).toThrow();
       expect(
@@ -160,7 +176,11 @@ describe('feed repository', () => {
     const repository = createFeedRepository(database.connection);
 
     try {
-      expect(() => repository.createFeed(FEED, [ENTRIES[0], { ...ENTRIES[0], id: 'entry-copy' }])).toThrow();
+      expect(() =>
+        repository.createFeed(FEED, [ENTRIES[0], { ...ENTRIES[0], id: 'entry-copy' }], {
+          validators: { etag: null, lastModified: null },
+        }),
+      ).toThrow();
       expect(repository.getFeed(FEED.id)).toBeNull();
     } finally {
       database.close();
@@ -173,25 +193,79 @@ describe('feed repository', () => {
     const repository = createFeedRepository(database.connection);
 
     try {
-      repository.createFeed(FEED, [ENTRIES[0]]);
-      const refreshedFeed = { ...FEED, title: 'Renamed Feed', lastCheckedAtMs: 3_000, lastSuccessfulAtMs: 3_000 };
-      expect(repository.recordSuccessfulFetch(refreshedFeed, ENTRIES)).toEqual({
+      repository.createFeed(FEED, [ENTRIES[0]], {
+        validators: { etag: '"fixture-v1"', lastModified: 'Wed, 16 Jul 2025 00:00:00 GMT' },
+      });
+      const refreshedFeed = {
+        ...FEED,
+        title: 'Renamed Feed',
+        lastCheckedAtMs: 3_000,
+        lastSuccessfulAtMs: 3_000,
+        lastHttpStatus: 206,
+      };
+      expect(
+        repository.recordSuccessfulFetch(refreshedFeed, ENTRIES, { etag: '"fixture-v2"', lastModified: null }),
+      ).toEqual({
         feed: { ...refreshedFeed, entryCount: 2 },
         insertedEntryCount: 1,
       });
+      expect(repository.getFeedFetchState(FEED.id)?.validators).toEqual({
+        etag: '"fixture-v2"',
+        lastModified: null,
+      });
 
       expect(
-        repository.recordFetchFailure(FEED.id, {
-          code: 'FEED_HTTP_ERROR',
-          message: 'Upstream returned HTTP 503',
-          atMs: 4_000,
-        }),
+        repository.recordFetchFailure(
+          FEED.id,
+          {
+            code: 'FEED_HTTP_ERROR',
+            message: 'Upstream returned HTTP 503',
+            atMs: 4_000,
+          },
+          503,
+        ),
       ).toMatchObject({
         id: FEED.id,
         lastCheckedAtMs: 4_000,
         lastSuccessfulAtMs: 3_000,
+        lastHttpStatus: 503,
+        consecutiveFailureCount: 1,
         lastError: { code: 'FEED_HTTP_ERROR', atMs: 4_000 },
         entryCount: 2,
+      });
+      expect(
+        repository.recordFetchFailure(
+          FEED.id,
+          { code: 'FEED_FETCH_FAILED', message: 'Connection failed', atMs: 5_000 },
+          null,
+        ),
+      ).toMatchObject({
+        lastCheckedAtMs: 5_000,
+        lastSuccessfulAtMs: 3_000,
+        lastHttpStatus: null,
+        consecutiveFailureCount: 2,
+      });
+      expect(repository.getFeedFetchState(FEED.id)?.validators).toEqual({
+        etag: '"fixture-v2"',
+        lastModified: null,
+      });
+
+      expect(
+        repository.recordNotModified(FEED.id, 6_000, {
+          etag: '"fixture-v3"',
+          lastModified: null,
+        }),
+      ).toMatchObject({
+        lastCheckedAtMs: 6_000,
+        lastSuccessfulAtMs: 6_000,
+        lastHttpStatus: 304,
+        consecutiveFailureCount: 0,
+        lastError: null,
+        entryCount: 2,
+      });
+      expect(repository.getFeedFetchState(FEED.id)?.validators).toEqual({
+        etag: '"fixture-v3"',
+        lastModified: null,
       });
     } finally {
       database.close();

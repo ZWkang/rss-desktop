@@ -120,12 +120,14 @@ function persistStubFeed(
       folderId: null,
       lastCheckedAtMs: now,
       lastSuccessfulAtMs: now,
+      lastHttpStatus: 200,
+      consecutiveFailureCount: 0,
       lastError: null,
       entryCount: 0,
       createdAtMs: now,
     },
     [],
-    { folderPath },
+    { folderPath, validators: { etag: null, lastModified: null } },
   );
   return { feed, status: 'unchanged', checkedAtMs: now, insertedEntryCount: 0 };
 }
@@ -203,11 +205,14 @@ describe('opml service preview', () => {
         folderId: null,
         lastCheckedAtMs: now,
         lastSuccessfulAtMs: now,
+        lastHttpStatus: 200,
+        consecutiveFailureCount: 0,
         lastError: null,
         entryCount: 0,
         createdAtMs: now,
       },
       [],
+      { validators: { etag: null, lastModified: null } },
     );
 
     const preview = opmlService.preview(`<opml version="2.0"><body>

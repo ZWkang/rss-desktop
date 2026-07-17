@@ -10,6 +10,9 @@ import {
 } from '@agent-collab/contracts';
 
 import { getOrCreateFolderPath } from './folder-repository';
+import type { FeedValidators } from '../feed/types';
+
+export type { FeedValidators } from '../feed/types';
 
 type FeedRow = {
   id: string;
@@ -21,6 +24,10 @@ type FeedRow = {
   folder_id: string | null;
   last_checked_at_ms: number;
   last_successful_at_ms: number | null;
+  etag: string | null;
+  last_modified: string | null;
+  last_http_status: number | null;
+  consecutive_failure_count: number;
   last_error_code: string | null;
   last_error_message: string | null;
   last_error_at_ms: number | null;
@@ -55,17 +62,29 @@ export type EntryPage = {
 
 export type CreateFeedOptions = {
   folderPath?: readonly string[];
+  validators: FeedValidators;
+};
+
+export type FeedFetchState = {
+  feed: Feed;
+  validators: FeedValidators;
 };
 
 export type FeedRepository = {
-  createFeed: (feed: Feed, entries: Entry[], options?: CreateFeedOptions) => Feed;
+  createFeed: (feed: Feed, entries: Entry[], options: CreateFeedOptions) => Feed;
   getFeed: (id: string) => Feed | null;
+  getFeedFetchState: (id: string) => FeedFetchState | null;
   getFeedByUrl: (url: string) => Feed | null;
   listFeeds: () => Feed[];
   listAllEntries: (options: { limit: number; cursor?: string }) => EntryPage;
   listEntries: (feedId: string, options: { limit: number; cursor?: string }) => EntryPage;
-  recordSuccessfulFetch: (feed: Feed, entries: Entry[]) => { feed: Feed; insertedEntryCount: number };
-  recordFetchFailure: (feedId: string, error: FeedLastError) => Feed;
+  recordSuccessfulFetch: (
+    feed: Feed,
+    entries: Entry[],
+    validators: FeedValidators,
+  ) => { feed: Feed; insertedEntryCount: number };
+  recordNotModified: (feedId: string, checkedAtMs: number, validators: FeedValidators) => Feed;
+  recordFetchFailure: (feedId: string, error: FeedLastError, httpStatus: number | null) => Feed;
 };
 
 const FEED_SELECT = `
@@ -79,6 +98,10 @@ SELECT
   feeds.folder_id,
   feeds.last_checked_at_ms,
   feeds.last_successful_at_ms,
+  feeds.etag,
+  feeds.last_modified,
+  feeds.last_http_status,
+  feeds.consecutive_failure_count,
   feeds.last_error_code,
   feeds.last_error_message,
   feeds.last_error_at_ms,
@@ -92,11 +115,13 @@ const INSERT_FEED_SQL = `
 INSERT INTO feeds (
   id, url, site_url, title, description, format, folder_id,
   last_checked_at_ms, last_successful_at_ms,
+  etag, last_modified, last_http_status, consecutive_failure_count,
   last_error_code, last_error_message, last_error_at_ms,
   created_at_ms
 ) VALUES (
   $id, $url, $siteUrl, $title, $description, $format, $folderId,
   $lastCheckedAtMs, $lastSuccessfulAtMs,
+  $etag, $lastModified, $lastHttpStatus, $consecutiveFailureCount,
   $lastErrorCode, $lastErrorMessage, $lastErrorAtMs,
   $createdAtMs
 )
@@ -123,7 +148,7 @@ export function createFeedRepository(connection: Database): FeedRepository {
           : feed.folderId;
       const parsedFeed = feedSchema.parse({ ...feed, folderId });
       const parsedEntries = entries.map((entry) => entrySchema.parse(entry));
-      insertFeed(connection, parsedFeed);
+      insertFeed(connection, parsedFeed, options.validators);
       for (const entry of parsedEntries) {
         insertEntry(connection, entry, false);
       }
@@ -133,11 +158,11 @@ export function createFeedRepository(connection: Database): FeedRepository {
   );
 
   const successfulFetchTransaction = connection.transaction(
-    (feed: Feed, entries: Entry[]): { feed: Feed; insertedEntryCount: number } => {
+    (feed: Feed, entries: Entry[], validators: FeedValidators): { feed: Feed; insertedEntryCount: number } => {
       const parsedFeed = feedSchema.parse(feed);
       const parsedEntries = entries.map((entry) => entrySchema.parse(entry));
       const updateResult = connection
-        .query<unknown, FeedUpdateBindings>(
+        .query<unknown, FeedSuccessfulUpdateBindings>(
           `
           UPDATE feeds SET
             url = $url,
@@ -147,13 +172,17 @@ export function createFeedRepository(connection: Database): FeedRepository {
             format = $format,
             last_checked_at_ms = $lastCheckedAtMs,
             last_successful_at_ms = $lastSuccessfulAtMs,
+            etag = $etag,
+            last_modified = $lastModified,
+            last_http_status = $lastHttpStatus,
+            consecutive_failure_count = 0,
             last_error_code = NULL,
             last_error_message = NULL,
             last_error_at_ms = NULL
           WHERE id = $id
         `,
         )
-        .run(feedBindings(parsedFeed));
+        .run({ ...feedBindings(parsedFeed), $etag: validators.etag, $lastModified: validators.lastModified });
       if (updateResult.changes !== 1) {
         throw new Error(`Feed not found: ${parsedFeed.id}`);
       }
@@ -168,8 +197,14 @@ export function createFeedRepository(connection: Database): FeedRepository {
   );
 
   return {
-    createFeed: (feed, entries, options) => createFeedTransaction(feed, entries, options ?? {}),
+    createFeed: (feed, entries, options) => createFeedTransaction(feed, entries, options),
     getFeed: (id) => selectFeed(connection, 'feeds.id = $value', id),
+    getFeedFetchState: (id) => {
+      const row = selectFeedRow(connection, 'feeds.id = $value', id);
+      return row === null
+        ? null
+        : { feed: mapFeedRow(row), validators: { etag: row.etag, lastModified: row.last_modified } };
+    },
     getFeedByUrl: (url) => selectFeed(connection, 'feeds.url = $value', url),
     listFeeds: () =>
       connection
@@ -178,14 +213,45 @@ export function createFeedRepository(connection: Database): FeedRepository {
         .map(mapFeedRow),
     listAllEntries: (options) => listEntryPage(connection, null, options),
     listEntries: (feedId, options) => listEntryPage(connection, feedId, options),
-    recordSuccessfulFetch: (feed, entries) => successfulFetchTransaction(feed, entries),
-    recordFetchFailure: (feedId, error) => {
+    recordSuccessfulFetch: (feed, entries, validators) => successfulFetchTransaction(feed, entries, validators),
+    recordNotModified: (feedId, checkedAtMs, validators) => {
+      const result = connection
+        .query<unknown, FeedNotModifiedBindings>(
+          `
+          UPDATE feeds SET
+            last_checked_at_ms = $checkedAtMs,
+            last_successful_at_ms = $checkedAtMs,
+            etag = $etag,
+            last_modified = $lastModified,
+            last_http_status = 304,
+            consecutive_failure_count = 0,
+            last_error_code = NULL,
+            last_error_message = NULL,
+            last_error_at_ms = NULL
+          WHERE id = $feedId
+        `,
+        )
+        .run({
+          $feedId: feedId,
+          $checkedAtMs: checkedAtMs,
+          $etag: validators.etag,
+          $lastModified: validators.lastModified,
+        });
+      if (result.changes !== 1) {
+        throw new Error(`Feed not found: ${feedId}`);
+      }
+      return requireFeed(connection, feedId);
+    },
+    recordFetchFailure: (feedId, error, httpStatus) => {
       const parsedError = feedLastErrorSchema.parse(error);
+      assertNullableHttpStatus(httpStatus);
       const result = connection
         .query<unknown, FeedFailureBindings>(
           `
           UPDATE feeds SET
             last_checked_at_ms = $atMs,
+            last_http_status = $httpStatus,
+            consecutive_failure_count = consecutive_failure_count + 1,
             last_error_code = $code,
             last_error_message = $message,
             last_error_at_ms = $atMs
@@ -197,6 +263,7 @@ export function createFeedRepository(connection: Database): FeedRepository {
           $code: parsedError.code,
           $message: parsedError.message,
           $atMs: parsedError.atMs,
+          $httpStatus: httpStatus,
         });
       if (result.changes !== 1) {
         throw new Error(`Feed not found: ${feedId}`);
@@ -207,11 +274,22 @@ export function createFeedRepository(connection: Database): FeedRepository {
 }
 
 type FeedUpdateBindings = ReturnType<typeof feedBindings>;
+type FeedSuccessfulUpdateBindings = FeedUpdateBindings & {
+  $etag: string | null;
+  $lastModified: string | null;
+};
+type FeedNotModifiedBindings = {
+  $feedId: string;
+  $checkedAtMs: number;
+  $etag: string | null;
+  $lastModified: string | null;
+};
 type FeedFailureBindings = {
   $feedId: string;
   $code: FeedLastError['code'];
   $message: string;
   $atMs: number;
+  $httpStatus: number | null;
 };
 
 function feedBindings(feed: Feed) {
@@ -224,6 +302,8 @@ function feedBindings(feed: Feed) {
     $format: feed.format,
     $lastCheckedAtMs: feed.lastCheckedAtMs,
     $lastSuccessfulAtMs: feed.lastSuccessfulAtMs,
+    $lastHttpStatus: feed.lastHttpStatus,
+    $consecutiveFailureCount: feed.consecutiveFailureCount,
     $lastErrorCode: feed.lastError?.code ?? null,
     $lastErrorMessage: feed.lastError?.message ?? null,
     $lastErrorAtMs: feed.lastError?.atMs ?? null,
@@ -231,12 +311,19 @@ function feedBindings(feed: Feed) {
   };
 }
 
-type FeedInsertBindings = FeedUpdateBindings & { $folderId: string | null };
+type FeedInsertBindings = FeedUpdateBindings & {
+  $folderId: string | null;
+  $etag: string | null;
+  $lastModified: string | null;
+};
 
-function insertFeed(connection: Database, feed: Feed): void {
-  connection
-    .query<unknown, FeedInsertBindings>(INSERT_FEED_SQL)
-    .run({ ...feedBindings(feed), $folderId: feed.folderId });
+function insertFeed(connection: Database, feed: Feed, validators: FeedValidators): void {
+  connection.query<unknown, FeedInsertBindings>(INSERT_FEED_SQL).run({
+    ...feedBindings(feed),
+    $folderId: feed.folderId,
+    $etag: validators.etag,
+    $lastModified: validators.lastModified,
+  });
 }
 
 function insertEntry(connection: Database, entry: Entry, ignoreDuplicate: boolean): number {
@@ -264,10 +351,14 @@ function entryBindings(entry: Entry) {
 }
 
 function selectFeed(connection: Database, where: string, value: string): Feed | null {
-  const row = connection
+  const row = selectFeedRow(connection, where, value);
+  return row === null ? null : mapFeedRow(row);
+}
+
+function selectFeedRow(connection: Database, where: string, value: string): FeedRow | null {
+  return connection
     .query<FeedRow, { $value: string }>(`${FEED_SELECT} WHERE ${where} GROUP BY feeds.id`)
     .get({ $value: value });
-  return row === null ? null : mapFeedRow(row);
 }
 
 function requireFeed(connection: Database, id: string): Feed {
@@ -289,6 +380,8 @@ function mapFeedRow(row: FeedRow): Feed {
     folderId: row.folder_id,
     lastCheckedAtMs: row.last_checked_at_ms,
     lastSuccessfulAtMs: row.last_successful_at_ms,
+    lastHttpStatus: row.last_http_status,
+    consecutiveFailureCount: row.consecutive_failure_count,
     lastError:
       row.last_error_code === null || row.last_error_message === null || row.last_error_at_ms === null
         ? null
@@ -296,6 +389,12 @@ function mapFeedRow(row: FeedRow): Feed {
     entryCount: row.entry_count,
     createdAtMs: row.created_at_ms,
   });
+}
+
+function assertNullableHttpStatus(value: number | null): void {
+  if (value !== null && (!Number.isInteger(value) || value < 100 || value > 599)) {
+    throw new Error(`HTTP status must be null or an integer between 100 and 599: ${value}`);
+  }
 }
 
 function listEntryPage(

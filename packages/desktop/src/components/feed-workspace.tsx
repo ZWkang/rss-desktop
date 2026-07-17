@@ -364,7 +364,12 @@ export default function FeedWorkspace({
     try {
       const result = await refreshFeed(feedId);
       setFeeds((current) => current.map((feed) => (feed.id === result.feed.id ? result.feed : feed)));
-      const title = result.status === 'updated' ? `新增 ${result.insertedEntryCount} 篇条目` : '本次检查没有发现新条目';
+      const title =
+        result.status === 'updated'
+          ? `新增 ${result.insertedEntryCount} 篇条目`
+          : result.status === 'not-modified'
+            ? '服务器确认没有更新'
+            : '完成检查但没有新条目';
       const toastOptions = {
         description: `检查完成于 ${formatTimestamp(result.checkedAtMs)}`,
       };
@@ -1394,6 +1399,12 @@ function SourceDetailPane({
           <SourceFact icon={FileTextIcon} label="已保存条目" value={String(feed.entryCount)} />
           <SourceFact icon={RefreshCwIcon} label="最近检查" value={formatTimestamp(feed.lastCheckedAtMs)} />
           <SourceFact icon={CircleCheckIcon} label="最近成功" value={formatTimestamp(feed.lastSuccessfulAtMs)} />
+          <SourceFact
+            icon={ServerIcon}
+            label="最近 HTTP"
+            value={feed.lastHttpStatus === null ? '无响应' : String(feed.lastHttpStatus)}
+          />
+          <SourceFact icon={TriangleAlertIcon} label="连续失败" value={String(feed.consecutiveFailureCount)} />
         </dl>
 
         {feed.lastError === null ? (

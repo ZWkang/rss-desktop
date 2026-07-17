@@ -6,9 +6,12 @@ import { describe, expect, test } from 'bun:test';
 
 import { createDatabase } from './client';
 import {
+  FEED_FETCH_DIAGNOSTICS_MIGRATION_ID,
   FEED_SCHEMA_MIGRATION_ID,
   FEED_SCHEMA_SQL,
   INITIAL_SCHEMA_MIGRATION_ID,
+  OPML_FOLDER_SCHEMA_MIGRATION_ID,
+  OPML_FOLDER_SCHEMA_SQL,
   SCHEMA_MIGRATIONS_TABLE_SQL,
 } from './schema';
 
@@ -32,9 +35,81 @@ describe('createDatabase', () => {
         .get();
 
       expect(tables.map((table) => table.name)).toEqual(['entries', 'feeds', 'folders', 'schema_migrations']);
-      expect(migrationCount?.count).toBe(3);
+      expect(migrationCount?.count).toBe(4);
     } finally {
       database.close();
+    }
+  });
+
+  test('upgrades a 003 database with private validators and public fetch diagnostics', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'agent-collab-server-diagnostics-upgrade-test-'));
+    const databasePath = join(directory, 'control-plane.sqlite');
+
+    try {
+      const first = createDatabase({ path: databasePath });
+      first.connection.run(SCHEMA_MIGRATIONS_TABLE_SQL);
+      for (const statement of FEED_SCHEMA_SQL) first.connection.run(statement);
+      for (const statement of OPML_FOLDER_SCHEMA_SQL) first.connection.run(statement);
+      const recordMigration = first.connection.query('INSERT INTO schema_migrations (id, applied_at_ms) VALUES (?, ?)');
+      recordMigration.run(INITIAL_SCHEMA_MIGRATION_ID, 1);
+      recordMigration.run(FEED_SCHEMA_MIGRATION_ID, 2);
+      recordMigration.run(OPML_FOLDER_SCHEMA_MIGRATION_ID, 3);
+      first.connection
+        .query(
+          `INSERT INTO feeds (
+            id, url, site_url, title, description, format, folder_id,
+            last_checked_at_ms, last_successful_at_ms,
+            last_error_code, last_error_message, last_error_at_ms, created_at_ms
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          'legacy-feed',
+          'https://legacy.example/feed.xml',
+          null,
+          'Legacy Feed',
+          null,
+          'rss',
+          null,
+          1,
+          1,
+          null,
+          null,
+          null,
+          1,
+        );
+      first.close();
+
+      const reopened = createDatabase({ path: databasePath });
+      reopened.initialize();
+      reopened.initialize();
+      const legacyFeed = reopened.connection
+        .query<
+          {
+            etag: string | null;
+            last_modified: string | null;
+            last_http_status: number | null;
+            consecutive_failure_count: number;
+          },
+          []
+        >(
+          `SELECT etag, last_modified, last_http_status, consecutive_failure_count
+           FROM feeds WHERE id = 'legacy-feed'`,
+        )
+        .get();
+      const migrationCount = reopened.connection
+        .query<CountRow, [string]>('SELECT COUNT(*) AS count FROM schema_migrations WHERE id = ?')
+        .get(FEED_FETCH_DIAGNOSTICS_MIGRATION_ID);
+
+      expect(legacyFeed).toEqual({
+        etag: null,
+        last_modified: null,
+        last_http_status: null,
+        consecutive_failure_count: 0,
+      });
+      expect(migrationCount?.count).toBe(1);
+      reopened.close();
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
     }
   });
 

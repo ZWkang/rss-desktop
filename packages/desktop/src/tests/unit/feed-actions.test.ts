@@ -12,7 +12,14 @@ const feedClient = vi.hoisted(() => ({
 
 vi.mock('@/ipc/manager', () => ({ ipc: { client: { feed: feedClient } } }));
 
-import { createFeed, FeedActionError, getLocalServiceStatus, listAllEntries, listFeeds } from '@/actions/feed';
+import {
+  createFeed,
+  FeedActionError,
+  getLocalServiceStatus,
+  listAllEntries,
+  listFeeds,
+  refreshFeed,
+} from '@/actions/feed';
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -29,6 +36,39 @@ describe('feed renderer actions', () => {
   test('parses successful feed data again after crossing IPC', async () => {
     feedClient.listFeeds.mockResolvedValue({ success: true, data: { feeds: [] } });
     await expect(listFeeds()).resolves.toEqual([]);
+  });
+
+  test('parses a not-modified refresh and public diagnostics after crossing IPC', async () => {
+    feedClient.refreshFeed.mockResolvedValue({
+      success: true,
+      data: {
+        feed: {
+          id: 'feed-1',
+          url: 'https://example.com/feed.xml',
+          siteUrl: null,
+          title: 'Example',
+          description: null,
+          format: 'rss',
+          folderId: null,
+          lastCheckedAtMs: 2,
+          lastSuccessfulAtMs: 2,
+          lastHttpStatus: 304,
+          consecutiveFailureCount: 0,
+          lastError: null,
+          entryCount: 1,
+          createdAtMs: 1,
+        },
+        status: 'not-modified',
+        checkedAtMs: 2,
+        insertedEntryCount: 0,
+      },
+    });
+
+    const result = await refreshFeed('feed-1');
+    expect(result).toMatchObject({
+      status: 'not-modified',
+      feed: { lastHttpStatus: 304, consecutiveFailureCount: 0 },
+    });
   });
 
   test('parses a global entry page through one typed IPC action', async () => {
