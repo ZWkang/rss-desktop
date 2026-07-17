@@ -24,8 +24,22 @@ export function createEntryRoutes(service: FeedService): Hono<AppBindings> {
       );
     }
 
-    const response: EntriesResponse = { success: true, data: service.listAllEntries(query.data) };
-    return context.json(response);
+    try {
+      const response: EntriesResponse = { success: true, data: service.listAllEntries(query.data) };
+      return context.json(response);
+    } catch (error) {
+      if (!(error instanceof Error) || error.message !== 'Invalid entry cursor') {
+        throw error;
+      }
+      return context.json(
+        createErrorResponse({
+          code: 'INVALID_REQUEST',
+          message: error.message,
+          requestId: context.get('requestId'),
+        }),
+        400,
+      );
+    }
   });
 
   return routes;

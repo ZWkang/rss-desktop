@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
+import { PublicAddressResolutionError } from '../net/public-address';
 import { fetchFeedDocument, type FeedAddressPolicy } from './fetcher';
 
 const allowFixtureAddress: FeedAddressPolicy = {
@@ -28,6 +29,12 @@ beforeEach(() => {
           );
         case '/redirect':
           return Response.redirect(new URL('/feed', url).toString(), 302);
+        case '/redirect-credentials': {
+          const target = new URL('/feed', url);
+          target.username = 'reader';
+          target.password = 'private-token-value';
+          return new Response(null, { status: 302, headers: { location: target.toString() } });
+        }
         case '/redirect-file':
           return new Response(null, { status: 302, headers: { location: 'file:///tmp/feed.xml' } });
         case '/status':
@@ -112,8 +119,25 @@ describe('fetchFeedDocument', () => {
     }).catch((reason: unknown) => reason);
 
     expect(error).toBeInstanceOf(Error);
+    expect(error).toMatchObject({ code: 'FEED_URL_BLOCKED' });
     expect((error as Error).message).toContain(`${baseUrl}/feed`);
     expect((error as Error).message).not.toContain(secret);
+  });
+
+  test('maps DNS resolution failures to fetch failures without exposing URL query parameters', async () => {
+    const secret = 'private-token-value';
+    const error = await fetchFeedDocument(`${baseUrl}/feed?token=${secret}`, {
+      addressPolicy: {
+        assertAllowed: async () => {
+          throw new PublicAddressResolutionError('fixture DNS failure');
+        },
+      },
+    }).catch((reason: unknown) => reason);
+
+    expect(error).toMatchObject({ code: 'FEED_FETCH_FAILED' });
+    expect((error as Error).message).toContain(`${baseUrl}/feed`);
+    expect((error as Error).message).not.toContain(secret);
+    expect(requestCount).toBe(0);
   });
 
   test('classifies a blocked redirect separately from a blocked initial URL', async () => {
@@ -134,6 +158,32 @@ describe('fetchFeedDocument', () => {
     await expect(
       fetchFeedDocument(`${baseUrl}/redirect-file`, { addressPolicy: allowFixtureAddress }),
     ).rejects.toMatchObject({ code: 'FEED_REDIRECT_BLOCKED' });
+    expect(requestCount).toBe(1);
+  });
+
+  test('rejects redirect credentials before requesting the redirect target', async () => {
+    const error = await fetchFeedDocument(`${baseUrl}/redirect-credentials`, {
+      addressPolicy: allowFixtureAddress,
+    }).catch((reason: unknown) => reason);
+
+    expect(error).toMatchObject({ code: 'FEED_REDIRECT_BLOCKED' });
+    expect((error as Error).message).not.toContain('reader');
+    expect((error as Error).message).not.toContain('private-token-value');
+    expect(requestCount).toBe(1);
+  });
+
+  test('maps redirect DNS resolution failures to fetch failures', async () => {
+    const policy: FeedAddressPolicy = {
+      assertAllowed: async (url) => {
+        if (url.pathname === '/feed') {
+          throw new PublicAddressResolutionError('fixture redirect DNS failure');
+        }
+      },
+    };
+
+    await expect(fetchFeedDocument(`${baseUrl}/redirect`, { addressPolicy: policy })).rejects.toMatchObject({
+      code: 'FEED_FETCH_FAILED',
+    });
     expect(requestCount).toBe(1);
   });
 

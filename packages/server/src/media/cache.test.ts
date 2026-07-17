@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -46,5 +46,63 @@ describe('media cache', () => {
 
   test('uses the approved one GiB production limit', () => {
     expect(MEDIA_CACHE_MAX_BYTES).toBe(1_073_741_824);
+  });
+
+  test('removes process leftovers before they can bypass cache accounting', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'agent-collab-media-cache-'));
+    const orphanBodyKey = 'a'.repeat(64);
+    const orphanMetadataKey = 'b'.repeat(64);
+    const tempKey = 'c'.repeat(64);
+    try {
+      writeFileSync(join(directory, `${orphanBodyKey}.bin`), new Uint8Array(16));
+      writeFileSync(
+        join(directory, `${orphanMetadataKey}.json`),
+        JSON.stringify({
+          key: orphanMetadataKey,
+          sourceUrl: 'https://example.com/orphan.png',
+          finalUrl: 'https://example.com/orphan.png',
+          contentType: 'image/png',
+          byteLength: 4,
+          createdAtMs: 1,
+          lastAccessedAtMs: 1,
+        }),
+      );
+      writeFileSync(join(directory, `${tempKey}.body.bin.tmp`), new Uint8Array(4));
+      writeFileSync(join(directory, `${tempKey}.metadata.json.tmp`), '{}');
+      writeFileSync(join(directory, 'unmanaged.txt'), 'keep');
+
+      const cache = createMediaCache({ directory, maxBytes: 8 });
+
+      expect(await cache.getStatus()).toEqual({ byteCount: 0, entryCount: 0, maxByteCount: 8 });
+      expect(readdirSync(directory)).toEqual(['unmanaged.txt']);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  test('rejects a final body whose actual length would bypass metadata accounting', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'agent-collab-media-cache-'));
+    const key = 'd'.repeat(64);
+    try {
+      writeFileSync(join(directory, `${key}.bin`), new Uint8Array(16));
+      writeFileSync(
+        join(directory, `${key}.json`),
+        JSON.stringify({
+          key,
+          sourceUrl: 'https://example.com/mismatched.png',
+          finalUrl: 'https://example.com/mismatched.png',
+          contentType: 'image/png',
+          byteLength: 4,
+          createdAtMs: 1,
+          lastAccessedAtMs: 1,
+        }),
+      );
+
+      const cache = createMediaCache({ directory, maxBytes: 8 });
+
+      await expect(cache.getStatus()).rejects.toThrow(`Media cache body length does not match metadata for ${key}`);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 });

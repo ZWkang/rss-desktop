@@ -2,6 +2,8 @@ import type { FeedErrorCode } from '@agent-collab/contracts';
 
 import {
   defaultPublicAddressPolicy,
+  parseHttpUrl,
+  PublicAddressResolutionError,
   REDIRECT_STATUSES,
   safeUrlLabel,
   type PublicAddressPolicy,
@@ -109,7 +111,14 @@ export async function fetchFeedDocument(
           response.status,
         );
       }
-      currentUrl = new URL(location, currentUrl);
+      try {
+        currentUrl = parseHttpUrl(new URL(location, currentUrl).toString());
+        currentUrl.hash = '';
+      } catch (error) {
+        throw new FeedFetchError('FEED_REDIRECT_BLOCKED', 'Feed redirect URL is invalid or unsupported', null, {
+          cause: error,
+        });
+      }
       continue;
     }
 
@@ -152,6 +161,14 @@ async function assertAddressAllowed(policy: FeedAddressPolicy, url: URL, isRedir
   } catch (error) {
     if (error instanceof FeedFetchError) {
       throw error;
+    }
+    if (error instanceof PublicAddressResolutionError) {
+      throw new FeedFetchError(
+        'FEED_FETCH_FAILED',
+        `Failed to resolve ${isRedirect ? 'feed redirect' : 'feed'} host for ${safeUrlLabel(url)}`,
+        null,
+        { cause: error },
+      );
     }
     throw new FeedFetchError(
       isRedirect ? 'FEED_REDIRECT_BLOCKED' : 'FEED_URL_BLOCKED',

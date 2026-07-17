@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { MediaCacheStatus } from '@agent-collab/contracts';
@@ -44,6 +44,7 @@ export function createMediaCache(options: CreateMediaCacheOptions): MediaCache {
   }
 
   let queue = Promise.resolve();
+  let initialized = false;
   const withLock = <T>(operation: () => Promise<T>): Promise<T> => {
     const result = queue.then(operation, operation);
     queue = result.then(
@@ -52,11 +53,17 @@ export function createMediaCache(options: CreateMediaCacheOptions): MediaCache {
     );
     return result;
   };
+  const ensureInitialized = async (): Promise<void> => {
+    await mkdir(options.directory, { recursive: true });
+    if (initialized) return;
+    await cleanupProcessLeftovers(options.directory);
+    initialized = true;
+  };
 
   return {
     get: (sourceUrl) =>
       withLock(async () => {
-        await mkdir(options.directory, { recursive: true });
+        await ensureInitialized();
         const key = cacheKey(sourceUrl);
         const metadata = await readMetadataIfPresent(options.directory, key);
         if (metadata === null) {
@@ -72,7 +79,7 @@ export function createMediaCache(options: CreateMediaCacheOptions): MediaCache {
       }),
     put: (sourceUrl, resource) =>
       withLock(async () => {
-        await mkdir(options.directory, { recursive: true });
+        await ensureInitialized();
         if (resource.body.byteLength > maxBytes) {
           throw new Error(`Media resource exceeds cache capacity: ${resource.body.byteLength}`);
         }
@@ -106,7 +113,7 @@ export function createMediaCache(options: CreateMediaCacheOptions): MediaCache {
       }),
     getStatus: () =>
       withLock(async () => {
-        await mkdir(options.directory, { recursive: true });
+        await ensureInitialized();
         return statusFromEntries(await listMetadata(options.directory), maxBytes);
       }),
     clear: () =>
@@ -118,6 +125,7 @@ export function createMediaCache(options: CreateMediaCacheOptions): MediaCache {
             await rm(join(options.directory, name), { force: true });
           }
         }
+        initialized = true;
         return { byteCount: 0, entryCount: 0, maxByteCount: maxBytes };
       }),
   };
@@ -139,13 +147,19 @@ async function writeEntryAtomically(directory: string, metadata: CacheMetadata, 
   const suffix = randomUUID();
   const bodyTemp = join(directory, `${metadata.key}.${suffix}.bin.tmp`);
   const metadataTemp = join(directory, `${metadata.key}.${suffix}.json.tmp`);
+  let metadataCommitted = false;
   try {
     await writeFile(bodyTemp, body);
     await writeFile(metadataTemp, JSON.stringify(metadata));
-    await rename(bodyTemp, bodyPath(directory, metadata.key));
     await rename(metadataTemp, metadataPath(directory, metadata.key));
+    metadataCommitted = true;
+    await rename(bodyTemp, bodyPath(directory, metadata.key));
   } catch (error) {
-    await Promise.all([rm(bodyTemp, { force: true }), rm(metadataTemp, { force: true })]);
+    await Promise.all([
+      rm(bodyTemp, { force: true }),
+      rm(metadataTemp, { force: true }),
+      ...(metadataCommitted ? [rm(metadataPath(directory, metadata.key), { force: true })] : []),
+    ]);
     throw error;
   }
 }
@@ -180,9 +194,46 @@ async function listMetadata(directory: string): Promise<CacheMetadata[]> {
     if (key === undefined) continue;
     const parsed = parseMetadata(JSON.parse(await readFile(join(directory, name), 'utf8')));
     if (parsed.key !== key) throw new Error(`Media cache metadata key does not match filename: ${name}`);
+    const bodyStats = await stat(bodyPath(directory, key));
+    if (!bodyStats.isFile() || bodyStats.size !== parsed.byteLength) {
+      throw new Error(`Media cache body length does not match metadata for ${key}`);
+    }
     metadata.push(parsed);
   }
   return metadata;
+}
+
+async function cleanupProcessLeftovers(directory: string): Promise<void> {
+  const names = await readdir(directory);
+  const bodyKeys = new Set<string>();
+  const metadataKeys = new Set<string>();
+  const leftovers: string[] = [];
+
+  for (const name of names) {
+    const bodyMatch = /^([a-f0-9]{64})\.bin$/.exec(name);
+    if (bodyMatch?.[1] !== undefined) {
+      bodyKeys.add(bodyMatch[1]);
+      continue;
+    }
+    const metadataMatch = /^([a-f0-9]{64})\.json$/.exec(name);
+    if (metadataMatch?.[1] !== undefined) {
+      metadataKeys.add(metadataMatch[1]);
+      continue;
+    }
+    if (/^[a-f0-9]{64}\.[^.]+\.(?:bin|json)\.tmp$/.test(name)) {
+      leftovers.push(name);
+    }
+  }
+
+  for (const key of bodyKeys) {
+    if (!metadataKeys.has(key)) leftovers.push(`${key}.bin`);
+  }
+  for (const key of metadataKeys) {
+    if (!bodyKeys.has(key)) leftovers.push(`${key}.json`);
+  }
+  for (const name of leftovers) {
+    await rm(join(directory, name), { force: true });
+  }
 }
 
 function parseMetadata(value: unknown): CacheMetadata {

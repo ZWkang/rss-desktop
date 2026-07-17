@@ -162,4 +162,48 @@ describe('/api/feeds', () => {
       requestId: 'invalid-entries-request',
     });
   });
+
+  test('rejects malformed global entry cursors while preserving valid cursor pagination', async () => {
+    for (const source of ['first', 'second']) {
+      const response = await app.request('/api/feeds', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ url: `${feedUrl}?source=${source}` }),
+      });
+      expect(response.status).toBe(201);
+    }
+
+    const firstPageResponse = await app.request('/api/entries?limit=1');
+    const firstPage = entriesResponseSchema.parse(await firstPageResponse.json());
+    expect(firstPageResponse.status).toBe(200);
+    expect(firstPage.data.nextCursor).not.toBeNull();
+
+    const secondPageResponse = await app.request(
+      `/api/entries?limit=1&cursor=${encodeURIComponent(firstPage.data.nextCursor ?? '')}`,
+    );
+    const secondPage = entriesResponseSchema.parse(await secondPageResponse.json());
+    expect(secondPageResponse.status).toBe(200);
+    expect(secondPage.data.entries).toHaveLength(1);
+    expect(secondPage.data.entries[0]?.id).not.toBe(firstPage.data.entries[0]?.id);
+    expect(secondPage.data.nextCursor).toBeNull();
+
+    const malformedCursor = await app.request('/api/entries?cursor=not-a-cursor', {
+      headers: { 'x-request-id': 'malformed-cursor-request' },
+    });
+    expect(malformedCursor.status).toBe(400);
+    expect(apiErrorResponseSchema.parse(await malformedCursor.json()).error).toMatchObject({
+      code: 'INVALID_REQUEST',
+      requestId: 'malformed-cursor-request',
+    });
+
+    const invalidStructure = Buffer.from(JSON.stringify({ createdAtMs: 'invalid', id: 42 })).toString('base64url');
+    const invalidStructureCursor = await app.request(`/api/entries?cursor=${invalidStructure}`, {
+      headers: { 'x-request-id': 'invalid-cursor-structure-request' },
+    });
+    expect(invalidStructureCursor.status).toBe(400);
+    expect(apiErrorResponseSchema.parse(await invalidStructureCursor.json()).error).toMatchObject({
+      code: 'INVALID_REQUEST',
+      requestId: 'invalid-cursor-structure-request',
+    });
+  });
 });

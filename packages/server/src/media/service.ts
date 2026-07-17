@@ -14,26 +14,43 @@ export type CreateMediaServiceOptions = FetchMediaResourceOptions & {
 };
 
 export function createMediaService(options: CreateMediaServiceOptions): MediaService {
-  const inflight = new Map<string, Promise<MediaResource>>();
+  type InflightRequest = {
+    generation: number;
+    request: Promise<MediaResource>;
+  };
+
+  const inflight = new Map<string, InflightRequest>();
+  let generation = 0;
 
   return {
     get: async (sourceUrl) => {
+      const requestGeneration = generation;
       const cached = await options.cache.get(sourceUrl);
       if (cached !== null) return cached;
 
       const pending = inflight.get(sourceUrl);
-      if (pending !== undefined) return pending;
+      if (pending?.generation === requestGeneration) return pending.request;
 
-      const request = fetchMediaResource(sourceUrl, options)
+      let request: Promise<MediaResource>;
+      request = fetchMediaResource(sourceUrl, options)
         .then(async (resource) => {
-          await options.cache.put(sourceUrl, resource);
+          if (generation === requestGeneration) {
+            await options.cache.put(sourceUrl, resource);
+          }
           return resource;
         })
-        .finally(() => inflight.delete(sourceUrl));
-      inflight.set(sourceUrl, request);
+        .finally(() => {
+          if (inflight.get(sourceUrl)?.request === request) {
+            inflight.delete(sourceUrl);
+          }
+        });
+      inflight.set(sourceUrl, { generation: requestGeneration, request });
       return request;
     },
     getCacheStatus: () => options.cache.getStatus(),
-    clearCache: () => options.cache.clear(),
+    clearCache: () => {
+      generation += 1;
+      return options.cache.clear();
+    },
   };
 }

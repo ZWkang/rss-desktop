@@ -1,6 +1,7 @@
 import {
   defaultPublicAddressPolicy,
   parseHttpUrl,
+  PublicAddressResolutionError,
   REDIRECT_STATUSES,
   safeUrlLabel,
   type PublicAddressPolicy,
@@ -98,9 +99,12 @@ export async function fetchMediaResource(
         );
       }
       try {
-        currentUrl = new URL(location, currentUrl);
+        currentUrl = parseHttpUrl(new URL(location, currentUrl).toString());
+        currentUrl.hash = '';
       } catch (error) {
-        throw new MediaFetchError('MEDIA_REDIRECT_BLOCKED', 'Media redirect URL is invalid', null, { cause: error });
+        throw new MediaFetchError('MEDIA_REDIRECT_BLOCKED', 'Media redirect URL is invalid or unsupported', null, {
+          cause: error,
+        });
       }
       continue;
     }
@@ -141,6 +145,14 @@ async function assertAddressAllowed(policy: MediaAddressPolicy, url: URL, isRedi
   try {
     await policy.assertAllowed(url);
   } catch (error) {
+    if (error instanceof PublicAddressResolutionError) {
+      throw new MediaFetchError(
+        'MEDIA_FETCH_FAILED',
+        `Failed to resolve ${isRedirect ? 'media redirect' : 'media'} host for ${safeUrlLabel(url)}`,
+        null,
+        { cause: error },
+      );
+    }
     throw new MediaFetchError(
       isRedirect ? 'MEDIA_REDIRECT_BLOCKED' : 'MEDIA_URL_BLOCKED',
       `${isRedirect ? 'Redirect' : 'Media'} URL is blocked: ${safeUrlLabel(url)}`,

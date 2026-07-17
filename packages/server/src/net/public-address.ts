@@ -5,32 +5,56 @@ export type PublicAddressPolicy = {
   assertAllowed: (url: URL) => Promise<void>;
 };
 
+export type PublicAddressResolver = (hostname: string) => Promise<readonly string[]>;
+
+export class PublicAddressResolutionError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'PublicAddressResolutionError';
+  }
+}
+
 export const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
-export const defaultPublicAddressPolicy: PublicAddressPolicy = {
-  assertAllowed: async (url) => {
-    assertHttpProtocol(url);
-    const hostname = stripIpv6Brackets(url.hostname).toLowerCase();
-    if (hostname === 'localhost' || hostname.endsWith('.localhost')) {
-      throw new Error(`Local hostname is blocked: ${hostname}`);
-    }
+export const defaultPublicAddressPolicy = createPublicAddressPolicy();
 
-    let addresses: string[];
-    if (isIP(hostname) !== 0) {
-      addresses = [hostname];
-    } else {
-      addresses = (await lookup(hostname, { all: true, verbatim: true })).map((result) => result.address);
-    }
-    if (addresses.length === 0) {
-      throw new Error(`Hostname resolved to no addresses: ${hostname}`);
-    }
-    for (const address of addresses) {
-      if (!isPublicAddress(address)) {
-        throw new Error(`Hostname resolves to a blocked address: ${address}`);
+export function createPublicAddressPolicy(resolveHostname: PublicAddressResolver = resolvePublicAddresses) {
+  return {
+    assertAllowed: async (url: URL) => {
+      assertHttpProtocol(url);
+      const hostname = stripIpv6Brackets(url.hostname).toLowerCase();
+      if (hostname === 'localhost' || hostname.endsWith('.localhost')) {
+        throw new Error(`Local hostname is blocked: ${hostname}`);
       }
-    }
-  },
-};
+
+      let addresses: readonly string[];
+      if (isIP(hostname) !== 0) {
+        addresses = [hostname];
+      } else {
+        try {
+          addresses = await resolveHostname(hostname);
+        } catch (error) {
+          if (error instanceof PublicAddressResolutionError) {
+            throw error;
+          }
+          throw new PublicAddressResolutionError(`Failed to resolve hostname: ${hostname}`, { cause: error });
+        }
+      }
+      if (addresses.length === 0) {
+        throw new PublicAddressResolutionError(`Hostname resolved to no addresses: ${hostname}`);
+      }
+      for (const address of addresses) {
+        if (!isPublicAddress(address)) {
+          throw new Error(`Hostname resolves to a blocked address: ${address}`);
+        }
+      }
+    },
+  } satisfies PublicAddressPolicy;
+}
+
+async function resolvePublicAddresses(hostname: string): Promise<string[]> {
+  return (await lookup(hostname, { all: true, verbatim: true })).map((result) => result.address);
+}
 
 export function parseHttpUrl(input: string): URL {
   const url = new URL(input);
@@ -84,6 +108,7 @@ function isPublicAddress(address: string): boolean {
       normalized.startsWith('fc') ||
       normalized.startsWith('fd') ||
       /^fe[89ab]/.test(normalized) ||
+      /^fe[c-f]/.test(normalized) ||
       normalized.startsWith('ff') ||
       normalized.startsWith('2001:db8:')
     );
