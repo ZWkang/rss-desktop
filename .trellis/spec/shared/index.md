@@ -67,6 +67,7 @@ bun run --filter @agent-collab/desktop test:e2e
 
 - [OPML 订阅迁移闭环](./opml-portability.md)：Folder/Feed 契约、严格 XML、导入去重、Electron 原生文件边界与测试验收边界。
 - [条件抓取与诊断闭环](./conditional-fetch-diagnostics.md)：HTTP 验证器、304 三态结果、SQLite 抓取状态机、single-flight 与桌面反馈边界。
+- [后台 Feed 刷新调度闭环](./background-refresh-scheduler.md)：持久化到期计算、受控并行、防热循环、sidecar 生命周期与关闭验收边界。
 
 ## 场景：打包桌面应用中的 Feed 订阅闭环
 
