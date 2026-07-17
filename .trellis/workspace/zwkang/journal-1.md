@@ -135,7 +135,10 @@
 
 ### Main Changes
 
-(Add details)
+- 增加 Folder/OPML 共享契约、严格 parser/serializer、SQLite migration/repository、preview/import/export HTTP 路由。
+- 增加 Electron main 文件协调、IPC/actions 与来源区 preview/result/只读文件夹 UI；Renderer 不接触任意路径或 OPML 原文。
+- 新增真实临时 SQLite + 受控 loopback Feed 的持久化组合测试，覆盖确认抓取、重开恢复、`folderId` 和导出回读。
+- 删除 OPML 专用原生 E2E harness、System Events/SSH/公网隧道依赖；通用打包 smoke 保持不变且不计入 OPML 验收。
 
 ### Git Commits
 
@@ -185,7 +188,9 @@
 
 ### Testing
 
-- [OK] (Add test results)
+- [OK] `bun test packages/server/src/routes/opml.test.ts`：9/9
+- [OK] `bun run check`：lint、四包 typecheck、Contracts 41、Server 130、Desktop 57、仓库测试 9、formatter、residue 全通过
+- [OK] `git diff --check` 与专用 harness 残留检查通过
 
 ### Status
 
@@ -217,6 +222,40 @@
 |------|---------|
 | `50b0a5c` | (see git log) |
 | `1c746ad` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
+
+
+## Session 7: 完成 P1 OPML 导入导出
+
+**Date**: 2026-07-17
+**Task**: 完成 P1 OPML 导入导出
+**Package**: desktop
+**Branch**: `main`
+
+### Summary
+
+完成 OPML 解析、文件夹持久化、逐项导入、确定性导出与 Electron 原生文件边界；验收改为 contracts/parser 单元、真实 SQLite/受控本地 HTTP 服务端集成和 desktop 边界/UI 单元测试，移除专用原生 E2E harness。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `a68f61b` | (see git log) |
 
 ### Testing
 
