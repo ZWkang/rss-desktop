@@ -176,7 +176,9 @@
 
 ### Main Changes
 
-(Add details)
+- 将 `BLUEPRINT.md`、`ARCHITECTURE.md`、根 README 和三份包级 README 对齐为 P1 已完成、P2 部分已实现。
+- 固定 OPML 的 contracts unit、Server 真实 SQLite/受控 HTTP integration、Desktop coordinator/action/UI unit 验收边界，不引入专用文件对话框 E2E、System Events、SSH 或公网隧道。
+- 收敛并归档 P1 父任务，保留四个已归档子任务的能力追踪与真实验证证据。
 
 ### Git Commits
 
@@ -225,7 +227,10 @@
 
 ### Testing
 
-- [OK] (Add test results)
+- [OK] `bun run check`：306 pass / 0 fail，lint、typecheck、format、residue 全部通过。
+- [OK] `bun run --filter @agent-collab/desktop package`：darwin arm64 打包通过。
+- [OK] `bun run --filter @agent-collab/desktop test:e2e`：2/2 通过，覆盖 sidecar smoke 与 discovery → subscribe → deduplicate → manual refresh → full restart。
+- [OK] `task.py validate`、`git diff --check` 与当前仓库 Electron/sidecar 残留检查通过。
 
 ### Status
 
@@ -364,6 +369,41 @@
 | `0f7b1dc` | (see git log) |
 | `b952023` | (see git log) |
 | `2a2919a` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
+
+
+## Session 11: 完成 P1 可靠订阅阶段
+
+**Date**: 2026-07-21
+**Task**: 完成 P1 可靠订阅阶段
+**Package**: desktop
+**Branch**: `main`
+
+### Summary
+
+对齐产品蓝图、架构与包级说明，统一 OPML 分层验收边界，完成全仓检查、桌面打包 E2E 与 P1 父任务归档。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `a74695c` | (see git log) |
+| `91b336b` | (see git log) |
 
 ### Testing
 
