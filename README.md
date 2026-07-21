@@ -2,7 +2,7 @@
 
 Agent Collab 是当前保留的工程标识，仓库的产品方向已经收敛为一套本地优先的 RSS 阅读与信息整理工作台：可靠订阅和抓取信息，帮助用户快速筛选、舒适阅读，并让历史内容可以被组织和再次找到。
 
-> 当前边界：P1 的首个完整本地应用闭环已经接通。macOS arm64 打包应用可自动启动随包本地服务，直接订阅、手动刷新并持久化 RSS 2.0、Atom 1.0 与 JSON Feed 1.1。网页自动发现、OPML、后台调度、文章阅读状态、搜索和 AI 阅读辅助仍未实现。
+> 当前边界：P1 可靠订阅已经完成。应用已接通直接 Feed URL、网页公开声明发现、OPML 导入导出与只读文件夹、三种 Feed 格式、手动刷新、运行期间统一 30 分钟自动刷新、HTTP 条件请求和持久化诊断。P2 阅读工作台正在进行中：三栏浏览、正文安全展示、远程图片代理/缓存和来源管理已经实现，阅读状态、收藏、稍后读、归档、批量操作、阅读位置恢复、文件夹编辑和基础搜索仍待完成。
 
 ## 文档地图
 
@@ -17,8 +17,8 @@ Agent Collab 是当前保留的工程标识，仓库的产品方向已经收敛�
 
 ```text
 P0 工程骨架（已完成）
-  → P1 可靠订阅（当前：首个闭环已完成）
-  → P2 阅读工作台
+  → P1 可靠订阅（已完成）
+  → P2 阅读工作台（进行中：部分已实现）
   → P3 高级信息管理
   → P4 AI 阅读辅助
   → P5 个人情报工作流
@@ -28,12 +28,12 @@ P0 工程骨架（已完成）
 
 ## 当前包含什么
 
-| 包                        | 当前职责                                                                   | 当前边界                                             | 主要技术                                         |
-| ------------------------- | -------------------------------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------ |
-| `@agent-collab/contracts` | HTTP 与 IPC 共用的 Feed、Entry、错误和本地服务生命周期契约                 | 尚无阅读状态、搜索和 AI 契约                         | TypeScript、Zod                                  |
-| `@agent-collab/server`    | 安全抓取、RSS/Atom/JSON Feed 解析、标准化、去重、SQLite 持久化和查询       | 仅直接 Feed URL 与手动刷新；尚无发现、OPML 或调度    | Hono、Bun SQLite、feedsmith                      |
-| `@agent-collab/cli`       | 真实的帮助、版本和错误出口                                                 | 只在存在真实导入、导出或诊断行为后增加命令           | Bun、TypeScript                                  |
-| `@agent-collab/desktop`   | 隔离 IPC、随包本地服务生命周期、订阅管理、来源选择、手动刷新和抓取诊断界面 | 尚无文章列表、正文阅读、阅读状态、搜索和 AI 功能入口 | Electron、React、Vite、TanStack Router、Tailwind |
+| 包                        | 当前职责                                                                                                      | 当前边界                                                                                 | 主要技术                                         |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| `@agent-collab/contracts` | HTTP/IPC 共用的 Feed、Entry、Discovery、Folder/OPML、刷新诊断、媒体、错误和本地服务生命周期契约               | 尚无阅读状态、搜索和 AI 契约                                                             | TypeScript、Zod                                  |
+| `@agent-collab/server`    | 安全抓取、网页发现、OPML、30 分钟调度、条件请求、三种 Feed 解析、诊断、去重、SQLite 查询和媒体代理/缓存       | 尚无阅读状态、网页正文提取、全文搜索和 AI 派生数据                                       | Hono、Bun SQLite、feedsmith、parse5              |
+| `@agent-collab/cli`       | 真实的帮助、版本和错误出口                                                                                    | 当前没有 OPML 等业务命令；只在真实命令需求出现后接入                                     | Bun、TypeScript                                  |
+| `@agent-collab/desktop`   | 隔离 IPC、随包服务、网站/Feed 添加、OPML 文件协调、只读文件夹、三栏阅读、来源诊断、正文清洗与远程图片安全链路 | 尚无阅读状态、收藏、稍后读、归档、批量操作、位置恢复、文件夹编辑、基础搜索和 AI 功能入口 | Electron、React、Vite、TanStack Router、Tailwind |
 
 应用包之间不直接导入实现，跨边界数据统一指向 `@agent-collab/contracts`。
 
@@ -61,11 +61,20 @@ bun run dev:server
 - `GET /`
 - `GET /api`
 - `GET /api/health`
+- `POST /api/feed-discovery`
 - `POST /api/feeds`
 - `GET /api/feeds`
 - `GET /api/feeds/:feedId`
 - `GET /api/feeds/:feedId/entries`
 - `POST /api/feeds/:feedId/refresh`
+- `GET /api/entries`
+- `GET /api/folders`
+- `GET /api/media`
+- `GET /api/media/cache`
+- `DELETE /api/media/cache`
+- `POST /api/opml/preview`
+- `POST /api/opml/import`
+- `GET /api/opml/export`
 
 运行命令行：
 
@@ -84,17 +93,17 @@ bun run dev:desktop
 
 ## 常用命令
 
-| 命令                                              | 作用                                  |
-| ------------------------------------------------- | ------------------------------------- |
-| `bun run lint`                                    | 全仓 Oxlint 检查                      |
-| `bun run typecheck`                               | 四包 TypeScript 检查                  |
-| `bun run test`                                    | 四包测试与仓库级测试                  |
-| `bun run format:check`                            | Prettier 格式检查                     |
-| `bun run check:residue`                           | 原项目领域残留检查                    |
-| `bun run check`                                   | 完整基础质量门                        |
-| `bun run --filter @agent-collab/cli build`        | 构建 CLI JavaScript 和声明文件        |
-| `bun run --filter @agent-collab/desktop package`  | 生成当前平台 Electron 产物            |
-| `bun run --filter @agent-collab/desktop test:e2e` | 验证已打包 `app.asar` 的真实 IPC 链路 |
+| 命令                                              | 作用                                                             |
+| ------------------------------------------------- | ---------------------------------------------------------------- |
+| `bun run lint`                                    | 全仓 Oxlint 检查                                                 |
+| `bun run typecheck`                               | 四包 TypeScript 检查                                             |
+| `bun run test`                                    | 四包测试与仓库级测试                                             |
+| `bun run format:check`                            | Prettier 格式检查                                                |
+| `bun run check:residue`                           | 原项目领域残留检查                                               |
+| `bun run check`                                   | 完整基础质量门                                                   |
+| `bun run --filter @agent-collab/cli build`        | 构建 CLI JavaScript 和声明文件                                   |
+| `bun run --filter @agent-collab/desktop package`  | 生成当前平台 Electron 产物                                       |
+| `bun run --filter @agent-collab/desktop test:e2e` | 验证真实 `app.asar` 的 discovery、订阅、去重、手动刷新与重启链路 |
 
 ## 仓库结构
 
