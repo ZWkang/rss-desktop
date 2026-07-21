@@ -1,1 +1,9 @@
-{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `python3 .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
+{"file":".trellis/spec/shared/index.md","reason":"共享包边界、质量门和当前跨层专题索引。"}
+{"file":".trellis/spec/shared/conditional-fetch-diagnostics.md","reason":"P1 条件请求与诊断完成证据。"}
+{"file":".trellis/spec/shared/background-refresh-scheduler.md","reason":"P1 自动刷新与生命周期完成证据。"}
+{"file":".trellis/spec/shared/feed-discovery.md","reason":"P1 网站 Feed 发现完成证据。"}
+{"file":".trellis/spec/shared/opml-portability.md","reason":"P1 OPML 与只读文件夹完成证据。"}
+{"file":".trellis/spec/contracts/index.md","reason":"当前跨边界契约事实与未实现边界。"}
+{"file":".trellis/spec/server/index.md","reason":"当前 Server 分层、网络、SQLite 和 HTTP 事实。"}
+{"file":".trellis/spec/desktop/index.md","reason":"当前 Desktop IPC、三栏阅读和打包事实。"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"对齐蓝图到运行时生产者/消费者/验证链路。"}

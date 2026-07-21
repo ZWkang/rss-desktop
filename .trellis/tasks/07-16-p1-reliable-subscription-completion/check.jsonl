@@ -1,1 +1,9 @@
-{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `python3 .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
+{"file":".trellis/spec/shared/index.md","reason":"检查阶段叙事与共享真实边界一致。"}
+{"file":".trellis/spec/shared/conditional-fetch-diagnostics.md","reason":"检查条件请求与诊断未被写成路线图。"}
+{"file":".trellis/spec/shared/background-refresh-scheduler.md","reason":"检查调度生命周期和 30 分钟边界准确。"}
+{"file":".trellis/spec/shared/feed-discovery.md","reason":"检查发现协议和用户选择边界准确。"}
+{"file":".trellis/spec/shared/opml-portability.md","reason":"检查 OPML/文件夹当前能力与缺失边界。"}
+{"file":".trellis/spec/contracts/index.md","reason":"检查 Contracts README 不超出真实 schema。"}
+{"file":".trellis/spec/server/index.md","reason":"检查 Server 文档不遗漏或夸大当前实现。"}
+{"file":".trellis/spec/desktop/index.md","reason":"检查 Desktop 文档区分 P2 部分实现与阶段完成。"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"检查追踪表覆盖公开接口和真实验证。"}
