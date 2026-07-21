@@ -64,7 +64,7 @@
 - [x] PRD convergence pass 完成，无重复事实、临时脑暴段落或已解决的开放问题。
 - [x] 根文档与全部包级说明完成合并核对，准确区分 P1 完成、P2 部分已实现与后续路线图。
 - [x] 本轮 `bun run check`、Desktop package/E2E 与 `git diff --check` 全部通过；packaged E2E 只按现有业务边界计入。
-- [ ] 父任务变更提交并归档，当前任务指针清空，工作区干净。
+- [x] 父任务变更提交并归档，当前任务指针清空，工作区干净。
 
 ## Out of Scope
 
