@@ -1,7 +1,10 @@
 import { Database, type SQLQueryBindings } from 'bun:sqlite';
 
 import {
+  canonicalizeReadingScope,
   entryReadingStateSchema,
+  entryReadingPositionSchema,
+  readingAnchorWindowQuerySchema,
   readingBatchCommandRequestSchema,
   readingCountsSchema,
   readingEntriesQuerySchema,
@@ -9,7 +12,11 @@ import {
   readingEntrySchema,
   readingScopeSchema,
   readingScopeCommandRequestSchema,
+  readingScopePositionSchema,
+  type EntryReadingPosition,
   type EntryReadingState,
+  type ReadingAnchorWindow,
+  type ReadingAnchorWindowQuery,
   type ReadingBatchCommandRequest,
   type ReadingBatchCommandResponse,
   type ReadingCounts,
@@ -21,6 +28,7 @@ import {
   type ReadingScopeCommandPreviewResponse,
   type ReadingScopeCommandRequest,
   type ReadingScopeCommandResponse,
+  type ReadingScopePosition,
   type ReadingScopeUnreadCountResponse,
 } from '@agent-collab/contracts';
 
@@ -35,7 +43,7 @@ export type ReadingCommandResult = {
 };
 
 export type ReadingRepositoryErrorCode =
-  'ENTRY_NOT_FOUND' | 'FOLDER_NOT_FOUND' | 'INVALID_READING_CURSOR' | 'READING_STATE_MISSING';
+  'ENTRY_NOT_FOUND' | 'FEED_NOT_FOUND' | 'FOLDER_NOT_FOUND' | 'INVALID_READING_CURSOR' | 'READING_STATE_MISSING';
 
 export class ReadingRepositoryError extends Error {
   constructor(
@@ -56,6 +64,11 @@ export type ReadingRepository = {
   getScopeUnreadCount: (scope: ReadingScopeCommandScope) => ReadingScopeUnreadCountResponse['data'];
   previewScopeCommand: (request: ReadingScopeCommandRequest) => ReadingScopeCommandPreviewResponse['data'];
   commandScope: (request: ReadingScopeCommandRequest, atMs: number) => ReadingScopeCommandResponse['data'];
+  getEntryReadingPosition: (entryId: string) => EntryReadingPosition | null;
+  saveEntryReadingPosition: (entryId: string, progress: number, atMs: number) => EntryReadingPosition;
+  getReadingScopePosition: (scope: ReadingScope) => ReadingScopePosition | null;
+  saveReadingScopePosition: (scope: ReadingScope, anchorEntryId: string, atMs: number) => ReadingScopePosition;
+  getReadingAnchorWindow: (query: ReadingAnchorWindowQuery) => ReadingAnchorWindow;
 };
 
 type ReadingRow = {
@@ -90,6 +103,14 @@ type MissingStateRow = { id: string };
 type CountRow = { inbox: number; unread: number; favorite: number; later: number; archive: number };
 type ScalarCountRow = { count: number };
 type EntryCursor = { scope: ReadingScope; sortAtMs: number; id: string };
+type EntryPositionRow = { entry_id: string; progress: number; updated_at_ms: number };
+type ScopePositionRow = {
+  scope_key: string;
+  scope_kind: ReadingScope['kind'];
+  scope_ref_id: string | null;
+  anchor_entry_id: string | null;
+  updated_at_ms: number;
+};
 
 type ScopeBindings = {
   $feedId: string | null;
@@ -244,7 +265,220 @@ export function createReadingRepository(connection: Database): ReadingRepository
       return { candidateCount: unreadCount };
     },
     commandScope: (request, atMs) => scopeCommandTransaction(request, atMs),
+    getEntryReadingPosition: (entryId) => getEntryReadingPosition(connection, entryId),
+    saveEntryReadingPosition: (entryId, progress, atMs) =>
+      saveEntryReadingPosition(connection, entryId, progress, atMs),
+    getReadingScopePosition: (scope) => getReadingScopePosition(connection, scope),
+    saveReadingScopePosition: (scope, anchorEntryId, atMs) =>
+      saveReadingScopePosition(connection, scope, anchorEntryId, atMs),
+    getReadingAnchorWindow: (query) => getReadingAnchorWindow(connection, query),
   };
+}
+
+function getEntryReadingPosition(connection: Database, entryId: string): EntryReadingPosition | null {
+  requireEntry(connection, entryId);
+  const row = connection
+    .query<EntryPositionRow, string>(
+      'SELECT entry_id, progress, updated_at_ms FROM entry_reading_positions WHERE entry_id = ?',
+    )
+    .get(entryId);
+  return row === null
+    ? null
+    : entryReadingPositionSchema.parse({
+        entryId: row.entry_id,
+        progress: row.progress,
+        updatedAtMs: row.updated_at_ms,
+      });
+}
+
+function saveEntryReadingPosition(
+  connection: Database,
+  entryId: string,
+  progress: number,
+  atMs: number,
+): EntryReadingPosition {
+  requireEntry(connection, entryId);
+  const parsed = entryReadingPositionSchema.parse({ entryId, progress, updatedAtMs: atMs });
+  connection
+    .query(
+      `INSERT INTO entry_reading_positions (entry_id, progress, updated_at_ms)
+       VALUES (?, ?, ?)
+       ON CONFLICT(entry_id) DO UPDATE SET
+         progress = excluded.progress,
+         updated_at_ms = excluded.updated_at_ms
+       WHERE entry_reading_positions.progress IS NOT excluded.progress`,
+    )
+    .run(parsed.entryId, parsed.progress, parsed.updatedAtMs);
+  const saved = getEntryReadingPosition(connection, entryId);
+  if (saved === null) throw new Error(`Entry reading position was not saved: ${entryId}`);
+  return saved;
+}
+
+function getReadingScopePosition(connection: Database, scope: ReadingScope): ReadingScopePosition | null {
+  const parsedScope = readingScopeSchema.parse(scope);
+  requireReadingScope(connection, parsedScope);
+  const scopeKey = canonicalizeReadingScope(parsedScope);
+  const row = connection
+    .query<ScopePositionRow, string>(
+      `SELECT scope_key, scope_kind, scope_ref_id, anchor_entry_id, updated_at_ms
+       FROM reading_scope_positions WHERE scope_key = ?`,
+    )
+    .get(scopeKey);
+  if (row === null || row.anchor_entry_id === null) return null;
+  assertStoredScope(row, parsedScope, scopeKey);
+  return readingScopePositionSchema.parse({
+    scope: parsedScope,
+    anchorEntryId: row.anchor_entry_id,
+    updatedAtMs: row.updated_at_ms,
+  });
+}
+
+function saveReadingScopePosition(
+  connection: Database,
+  scope: ReadingScope,
+  anchorEntryId: string,
+  atMs: number,
+): ReadingScopePosition {
+  const parsed = readingScopePositionSchema.parse({ scope, anchorEntryId, updatedAtMs: atMs });
+  requireReadingScope(connection, parsed.scope);
+  requireEntry(connection, parsed.anchorEntryId);
+  const scopeKey = canonicalizeReadingScope(parsed.scope);
+  const scopeRefId = scopeReferenceId(parsed.scope);
+  connection
+    .query(
+      `INSERT INTO reading_scope_positions (
+         scope_key, scope_kind, scope_ref_id, anchor_entry_id, updated_at_ms
+       ) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(scope_key) DO UPDATE SET
+         scope_kind = excluded.scope_kind,
+         scope_ref_id = excluded.scope_ref_id,
+         anchor_entry_id = excluded.anchor_entry_id,
+         updated_at_ms = excluded.updated_at_ms
+       WHERE reading_scope_positions.scope_kind IS NOT excluded.scope_kind
+          OR reading_scope_positions.scope_ref_id IS NOT excluded.scope_ref_id
+          OR reading_scope_positions.anchor_entry_id IS NOT excluded.anchor_entry_id`,
+    )
+    .run(scopeKey, parsed.scope.kind, scopeRefId, parsed.anchorEntryId, parsed.updatedAtMs);
+  const saved = getReadingScopePosition(connection, parsed.scope);
+  if (saved === null) throw new Error(`Reading scope position was not saved: ${scopeKey}`);
+  return saved;
+}
+
+function getReadingAnchorWindow(connection: Database, query: ReadingAnchorWindowQuery): ReadingAnchorWindow {
+  const parsed = readingAnchorWindowQuerySchema.parse(query);
+  const bindings = resolveScopeBindings(connection, parsed.scope);
+  requireReadingScope(connection, parsed.scope);
+  requireEntry(connection, parsed.anchorEntryId);
+  assertReadingStateIntegrity(connection, bindings);
+  const view = readingView(parsed.scope);
+  const anchor = connection
+    .query<{ sort_at_ms: number }, ScopeBindings & { $anchorEntryId: string }>(
+      `
+      ${READING_SCOPE_CTE}
+      SELECT ${view.sortColumn} AS sort_at_ms
+      FROM entries
+      INNER JOIN feeds ON feeds.id = entries.feed_id
+      INNER JOIN entry_reading_states ON entry_reading_states.entry_id = entries.id
+      WHERE entries.id = $anchorEntryId
+        AND ${READING_SCOPE_MEMBERSHIP_SQL}
+        AND ${view.filterSql}
+      `,
+    )
+    .get({ ...bindings, $anchorEntryId: parsed.anchorEntryId });
+  if (anchor === null) return { status: 'unavailable', anchorEntryId: parsed.anchorEntryId };
+
+  const rows = connection
+    .query<ReadingRow, ScopeBindings & { $anchorSortAtMs: number; $anchorEntryId: string; $limit: number }>(
+      `
+      ${READING_SCOPE_CTE}
+      SELECT
+        entries.*,
+        entry_reading_states.entry_id AS state_entry_id,
+        entry_reading_states.read_at_ms,
+        entry_reading_states.starred_at_ms,
+        entry_reading_states.saved_for_later_at_ms,
+        entry_reading_states.archived_at_ms,
+        ${view.sortColumn} AS sort_at_ms
+      FROM entries
+      INNER JOIN feeds ON feeds.id = entries.feed_id
+      INNER JOIN entry_reading_states ON entry_reading_states.entry_id = entries.id
+      WHERE ${READING_SCOPE_MEMBERSHIP_SQL}
+        AND ${view.filterSql}
+        AND (
+          ${view.sortColumn} < $anchorSortAtMs
+          OR (${view.sortColumn} = $anchorSortAtMs AND entries.id <= $anchorEntryId)
+        )
+      ORDER BY ${view.sortColumn} DESC, entries.id DESC
+      LIMIT $limit
+      `,
+    )
+    .all({
+      ...bindings,
+      $anchorSortAtMs: anchor.sort_at_ms,
+      $anchorEntryId: parsed.anchorEntryId,
+      $limit: parsed.limit + 1,
+    });
+  const pageRows = rows.slice(0, parsed.limit);
+  const lastRow = pageRows.at(-1);
+  const newer = connection
+    .query<{ found: number }, ScopeBindings & { $anchorSortAtMs: number; $anchorEntryId: string }>(
+      `
+      ${READING_SCOPE_CTE}
+      SELECT EXISTS (
+        SELECT 1
+        FROM entries
+        INNER JOIN feeds ON feeds.id = entries.feed_id
+        INNER JOIN entry_reading_states ON entry_reading_states.entry_id = entries.id
+        WHERE ${READING_SCOPE_MEMBERSHIP_SQL}
+          AND ${view.filterSql}
+          AND (
+            ${view.sortColumn} > $anchorSortAtMs
+            OR (${view.sortColumn} = $anchorSortAtMs AND entries.id > $anchorEntryId)
+          )
+      ) AS found
+      `,
+    )
+    .get({ ...bindings, $anchorSortAtMs: anchor.sort_at_ms, $anchorEntryId: parsed.anchorEntryId });
+
+  return {
+    status: 'available',
+    anchorEntryId: parsed.anchorEntryId,
+    entries: pageRows.map(mapReadingRow),
+    nextCursor:
+      rows.length > parsed.limit && lastRow !== undefined
+        ? encodeCursor({ scope: parsed.scope, sortAtMs: lastRow.sort_at_ms, id: lastRow.id })
+        : null,
+    hasNewerEntries: newer?.found === 1,
+  };
+}
+
+function requireEntry(connection: Database, entryId: string): void {
+  if (entryId.length === 0) throw new Error('Entry id is required');
+  const entry = connection.query<{ id: string }, string>('SELECT id FROM entries WHERE id = ?').get(entryId);
+  if (entry === null) throw new ReadingRepositoryError('ENTRY_NOT_FOUND', `Entry not found: ${entryId}`);
+}
+
+function requireReadingScope(connection: Database, scope: ReadingScope): void {
+  if (scope.kind === 'feed') {
+    const feed = connection.query<{ id: string }, string>('SELECT id FROM feeds WHERE id = ?').get(scope.feedId);
+    if (feed === null) throw new ReadingRepositoryError('FEED_NOT_FOUND', `Feed not found: ${scope.feedId}`);
+  }
+  if (scope.kind === 'folder') {
+    const folder = connection.query<{ id: string }, string>('SELECT id FROM folders WHERE id = ?').get(scope.folderId);
+    if (folder === null) throw new ReadingRepositoryError('FOLDER_NOT_FOUND', `Folder not found: ${scope.folderId}`);
+  }
+}
+
+function scopeReferenceId(scope: ReadingScope): string | null {
+  if (scope.kind === 'feed') return scope.feedId;
+  if (scope.kind === 'folder') return scope.folderId;
+  return null;
+}
+
+function assertStoredScope(row: ScopePositionRow, scope: ReadingScope, scopeKey: string): void {
+  if (row.scope_key !== scopeKey || row.scope_kind !== scope.kind || row.scope_ref_id !== scopeReferenceId(scope)) {
+    throw new Error(`Reading scope position is inconsistent: ${scopeKey}`);
+  }
 }
 
 function applyReadingCommandMutation(

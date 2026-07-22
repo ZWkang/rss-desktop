@@ -99,6 +99,9 @@ describe('createApp', () => {
       '/api/reading/scope-commands',
       '/api/reading/entries/batch-commands',
       '/api/reading/entries/:entryId/commands',
+      '/api/reading/entries/:entryId/position',
+      '/api/reading/scope-position',
+      '/api/reading/anchor-window',
     ]);
     expect(parsed.data.requestId).toBe('root-request');
   });
@@ -127,6 +130,9 @@ describe('createApp', () => {
       '/api/reading/scope-commands',
       '/api/reading/entries/batch-commands',
       '/api/reading/entries/:entryId/commands',
+      '/api/reading/entries/:entryId/position',
+      '/api/reading/scope-position',
+      '/api/reading/anchor-window',
     ]);
   });
 

@@ -3,7 +3,7 @@
   "name": "p2-reading-position-restore",
   "title": "P2 正文与时间线位置恢复",
   "description": "持久化并恢复单篇正文进度与各阅读范围的条目时间线锚点。",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": "desktop",

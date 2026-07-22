@@ -70,6 +70,7 @@ bun run --filter @agent-collab/desktop test:e2e
 - [后台 Feed 刷新调度闭环](./background-refresh-scheduler.md)：持久化到期计算、受控并行、防热循环、sidecar 生命周期与关闭验收边界。
 - [网页 Feed 自动发现闭环](./feed-discovery.md)：直接 Feed 识别、HTML alternate 候选、安全校验、用户选择与真实订阅边界。
 - [阅读状态、集合与批量闭环](./reading-state.md)：独立状态迁移、收藏/稍后读/归档语义、七类范围、显式批量、递归 Folder 范围、稳定分页、服务端计数与桌面并发状态机。
+- [正文与时间线位置恢复闭环](./reading-position.md)：相对正文进度、七类范围锚点、稳定窗口、请求身份绑定、滚动/观察竞态与真实重启恢复。
 
 ## 场景：打包桌面应用中的 Feed 订阅闭环
 
@@ -80,8 +81,8 @@ bun run --filter @agent-collab/desktop test:e2e
 
 ### 2. Signatures
 
-- HTTP：`POST /api/feeds`、`GET /api/feeds`、`GET /api/feeds/:feedId`、`GET /api/feeds/:feedId/entries?limit=&cursor=`、`GET /api/entries?limit=&cursor=`、`POST /api/feeds/:feedId/refresh`、`GET /api/reading/entries`、`GET /api/reading/counts`、`GET /api/reading/scope-unread-count`、`POST /api/reading/entries/:entryId/commands`、`POST /api/reading/entries/batch-commands`、`POST /api/reading/scope-commands/preview`、`POST /api/reading/scope-commands`。
-- Desktop IPC：`feed.getLocalServiceStatus`、`feed.createFeed`、`feed.listFeeds`、`feed.getFeed`、`feed.listEntries`、`feed.listAllEntries`、`feed.refreshFeed`、`reading.listEntries`、`reading.getCounts`、`reading.getScopeUnreadCount`、`reading.commandEntry`、`reading.commandBatch`、`reading.previewScopeCommand`、`reading.commandScope`。
+- HTTP：`POST /api/feeds`、`GET /api/feeds`、`GET /api/feeds/:feedId`、`GET /api/feeds/:feedId/entries?limit=&cursor=`、`GET /api/entries?limit=&cursor=`、`POST /api/feeds/:feedId/refresh`、`GET /api/reading/entries`、`GET /api/reading/counts`、`GET /api/reading/scope-unread-count`、`POST /api/reading/entries/:entryId/commands`、`POST /api/reading/entries/batch-commands`、`POST /api/reading/scope-commands/preview`、`POST /api/reading/scope-commands`、`GET|PUT /api/reading/entries/:entryId/position`、`GET|PUT /api/reading/scope-position`、`GET /api/reading/anchor-window`。
+- Desktop IPC：`feed.getLocalServiceStatus`、`feed.createFeed`、`feed.listFeeds`、`feed.getFeed`、`feed.listEntries`、`feed.listAllEntries`、`feed.refreshFeed`、`reading.listEntries`、`reading.getCounts`、`reading.getScopeUnreadCount`、`reading.commandEntry`、`reading.commandBatch`、`reading.previewScopeCommand`、`reading.commandScope`、`reading.getEntryPosition`、`reading.saveEntryPosition`、`reading.getScopePosition`、`reading.saveScopePosition`、`reading.getAnchorWindow`。
 - SQLite：`feeds.url` 唯一，`entries(feed_id, source_key)` 唯一，`entries.feed_id` 外键指向 `feeds.id`；`entry_reading_states.entry_id` 与 Entry 一对一并级联删除。
 - Sidecar：`agent-collab-bun agent-collab-server.js`，以结构化 `sidecar-ready` 或 `sidecar-failure` stdout 事件报告生命周期。
 

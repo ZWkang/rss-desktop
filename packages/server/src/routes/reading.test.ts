@@ -1,12 +1,15 @@
 import type { Entry, Feed } from '@agent-collab/contracts';
 import {
   apiErrorResponseSchema,
+  entryReadingPositionResponseSchema,
+  readingAnchorWindowResponseSchema,
   readingBatchCommandResponseSchema,
   readingCountsResponseSchema,
   readingEntriesResponseSchema,
   readingEntryCommandResponseSchema,
   readingScopeCommandPreviewResponseSchema,
   readingScopeCommandResponseSchema,
+  readingScopePositionResponseSchema,
   readingScopeUnreadCountResponseSchema,
 } from '@agent-collab/contracts';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
@@ -306,5 +309,81 @@ describe('/api/reading', () => {
       expect(error.error.code).toBe('FOLDER_NOT_FOUND');
       expect(error.error.requestId).toStartWith('missing-folder-');
     }
+  });
+
+  test('persists entry and scope positions and serves explicit anchor windows through public routes', async () => {
+    const entryPath = `/api/reading/entries/${encodeURIComponent(entry.id)}/position`;
+    const initialEntry = await app.request(entryPath);
+    expect(initialEntry.status).toBe(200);
+    expect(entryReadingPositionResponseSchema.parse(await initialEntry.json()).data.position).toBeNull();
+
+    const savedEntry = await app.request(entryPath, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ progress: 0.35 }),
+    });
+    expect(savedEntry.status).toBe(200);
+    expect(entryReadingPositionResponseSchema.parse(await savedEntry.json()).data.position).toEqual({
+      entryId: entry.id,
+      progress: 0.35,
+      updatedAtMs: 500,
+    });
+
+    const scopePath = '/api/reading/scope-position?scope=inbox';
+    expect(
+      readingScopePositionResponseSchema.parse(await (await app.request(scopePath)).json()).data.position,
+    ).toBeNull();
+    const savedScope = await app.request('/api/reading/scope-position', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ scope: { kind: 'inbox' }, anchorEntryId: entry.id }),
+    });
+    expect(savedScope.status).toBe(200);
+    expect(readingScopePositionResponseSchema.parse(await savedScope.json()).data.position).toEqual({
+      scope: { kind: 'inbox' },
+      anchorEntryId: entry.id,
+      updatedAtMs: 500,
+    });
+
+    const anchor = await app.request(
+      `/api/reading/anchor-window?scope=inbox&anchorEntryId=${encodeURIComponent(entry.id)}&limit=10`,
+    );
+    expect(anchor.status).toBe(200);
+    expect(readingAnchorWindowResponseSchema.parse(await anchor.json()).data).toMatchObject({
+      status: 'available',
+      anchorEntryId: entry.id,
+      hasNewerEntries: false,
+    });
+  });
+
+  test('rejects invalid position writes and returns request-scoped 404s for missing position targets', async () => {
+    const invalid = await app.request(`/api/reading/entries/${encodeURIComponent(entry.id)}/position`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', 'x-request-id': 'bad-progress' },
+      body: JSON.stringify({ progress: 1.5 }),
+    });
+    expect(invalid.status).toBe(400);
+    expect(apiErrorResponseSchema.parse(await invalid.json()).error).toMatchObject({
+      code: 'INVALID_REQUEST',
+      requestId: 'bad-progress',
+    });
+
+    const missingEntry = await app.request('/api/reading/entries/missing/position', {
+      headers: { 'x-request-id': 'missing-position-entry' },
+    });
+    expect(missingEntry.status).toBe(404);
+    expect(apiErrorResponseSchema.parse(await missingEntry.json()).error).toMatchObject({
+      code: 'ENTRY_NOT_FOUND',
+      requestId: 'missing-position-entry',
+    });
+
+    const missingFeed = await app.request('/api/reading/scope-position?scope=feed&feedId=missing', {
+      headers: { 'x-request-id': 'missing-position-feed' },
+    });
+    expect(missingFeed.status).toBe(404);
+    expect(apiErrorResponseSchema.parse(await missingFeed.json()).error).toMatchObject({
+      code: 'FEED_NOT_FOUND',
+      requestId: 'missing-position-feed',
+    });
   });
 });

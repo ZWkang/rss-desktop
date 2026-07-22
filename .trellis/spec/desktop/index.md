@@ -40,6 +40,9 @@
 - 点击条目先保存独立的已打开正文快照，再发送服务端已读命令。只有提交成功才能更新状态与计数；失败保留正文、状态与选择并显示 request id。状态变化让行离开当前范围时移除中栏行并清除该行显式选择，但右栏继续持有独立正文快照；若仍属于当前范围，favorite/later/archive 分别按 starred/saved/archived timestamp + Entry id 重排，不能统一退回 createdAt 排序。
 - 显式批量选择用 `Set<entryId>` 保存：加载更多保留，真实范围切换清空；请求只携带当前明确选择的 IDs。失败保留选择与已确认事实，成功只应用响应 `items` 并清除这些确认项。集合范围不得显示跨分页“全部”命令；inbox/unread/feed/folder 继续复用 mark-read preview/commit。
 - `commandReadingEntry` 校验响应 Entry ID，`commandReadingBatch` 除 schema parse 外还要校验响应 ID 集合与请求精确相同。并发 mutation 使用单调版本；较旧命令响应不得覆盖较新 counts，发现过期时从服务端重读计数。
+- 正文进度只在用户明确打开 Entry 后读取；列表/范围恢复不得自动选择文章。相对 progress 基于正文自身滚动容器计算，不可滚动时为 0；用户滚动节流保存，切换 Entry/scope 与卸载前 flush。程序化恢复 scroll 不能标记为用户滚动，图片布局变化只在用户尚未滚动时额外应用一次。
+- 时间线用 IntersectionObserver 跨回调维护仍可见行，保存最靠近容器顶部的 Entry ID，不保存像素。scope 恢复只请求一次 server anchor window；available 定位中栏但保持正文为空，unavailable 显式提示并加载最新页。回到最新状态必须绑定具体 scope，快速切换不能串位。
+- Position action 在 schema parse 后精确绑定请求 Entry、完整 scope 和 anchor；同 Entry/canonical scope 的保存串行执行真实 IPC。位置失败显示在正文滚动容器外或中栏可见区域，保留真实重试且不阻断阅读、状态命令或导航。
 - 切换范围使旧列表、加载更多和命令响应失效，刷新/重试的整页重载也必须丢弃此前的分页响应；完成中的命令若已在服务端提交，必须重新加载当前范围，不能让旧响应混入新列表。列表重载失败不得关闭已打开正文，计数失败也不得阻断列表。
 - Article 只渲染经过 `sanitizeEntryContent()` 的 HTML；外链统一调用 `openExternalLink`。首页默认以 `automatic` 通过本地媒体代理加载远程图片，不放图片模式、缓存用量或清空缓存控件；`automatic / on-demand / blocked` 的全局选择及缓存管理只属于后续独立设置页。任何状态都不能让 Renderer 直连源站。
 - macOS `hiddenInset` 使用原生红黄绿按钮：36px 标题栏下 `trafficLightPosition` 保持 `{ x: 14, y: 12 }`。标题内容先按 flex 几何居中，再针对 PingFang/Geist 字面偏高做 `translateY(1px)` 光学校正，使真实截图中的圆点与文字视觉中心重合。标题栏必须横跨整个窗口，首个产品内容的横向起点不小于 `76px`；来源栏从标题栏下方 `y=36px` 开始。不得绘制假的 traffic lights，也不得把品牌或按钮放进原生按钮安全区。

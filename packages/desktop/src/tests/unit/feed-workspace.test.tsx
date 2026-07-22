@@ -8,7 +8,7 @@ import {
   type ReadingEntryCommand,
   type ReadingScope,
 } from '@agent-collab/contracts';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
@@ -27,9 +27,14 @@ const readingActions = vi.hoisted(() => ({
   commandReadingEntry: vi.fn(),
   commandReadingScope: vi.fn(),
   getReadingCounts: vi.fn(),
+  getEntryReadingPosition: vi.fn(),
+  getReadingAnchorWindow: vi.fn(),
+  getReadingScopePosition: vi.fn(),
   getReadingScopeUnreadCount: vi.fn(),
   listReadingEntries: vi.fn(),
   previewReadingScopeCommand: vi.fn(),
+  saveEntryReadingPosition: vi.fn(),
+  saveReadingScopePosition: vi.fn(),
 }));
 const folderActions = vi.hoisted(() => ({
   createFolder: vi.fn(),
@@ -71,7 +76,7 @@ import { FeedActionError } from '@/actions/feed';
 import { FolderActionError } from '@/actions/folder';
 import { OpmlActionError } from '@/actions/opml';
 import { ReadingActionError } from '@/actions/reading';
-import FeedWorkspace from '@/components/feed-workspace';
+import FeedWorkspace, { readingProgress } from '@/components/feed-workspace';
 
 const FEED: Feed = {
   id: 'feed-1',
@@ -219,7 +224,12 @@ beforeEach(() => {
   readingActions.commandReadingEntry.mockReset();
   readingActions.commandReadingBatch.mockReset();
   readingActions.getReadingCounts.mockReset();
+  readingActions.getEntryReadingPosition.mockReset();
+  readingActions.getReadingAnchorWindow.mockReset();
+  readingActions.getReadingScopePosition.mockReset();
   readingActions.listReadingEntries.mockReset();
+  readingActions.saveEntryReadingPosition.mockReset();
+  readingActions.saveReadingScopePosition.mockReset();
   folderActions.createFolder.mockReset();
   folderActions.deleteFolder.mockReset();
   folderActions.listFolders.mockReset();
@@ -235,9 +245,22 @@ beforeEach(() => {
   feedActions.listAllEntries.mockResolvedValue({ entries: [], nextCursor: null });
   feedActions.listEntries.mockResolvedValue({ entries: [], nextCursor: null });
   readingActions.getReadingCounts.mockResolvedValue(readingCounts());
+  readingActions.getEntryReadingPosition.mockResolvedValue(null);
+  readingActions.getReadingAnchorWindow.mockResolvedValue({ status: 'unavailable', anchorEntryId: 'unused' });
+  readingActions.getReadingScopePosition.mockResolvedValue(null);
   readingActions.getReadingScopeUnreadCount.mockResolvedValue(0);
   readingActions.listReadingEntries.mockResolvedValue({ entries: [], nextCursor: null });
   readingActions.previewReadingScopeCommand.mockResolvedValue(0);
+  readingActions.saveEntryReadingPosition.mockImplementation(async (entryId: string, progress: number) => ({
+    entryId,
+    progress,
+    updatedAtMs: 1,
+  }));
+  readingActions.saveReadingScopePosition.mockImplementation(async (scope: ReadingScope, anchorEntryId: string) => ({
+    scope,
+    anchorEntryId,
+    updatedAtMs: 1,
+  }));
   readingActions.commandReadingScope.mockResolvedValue({ affectedCount: 0, counts: readingCounts() });
   readingActions.commandReadingEntry.mockImplementation(async (entryId: string, request: { command: string }) => ({
     state: readingState(entryId, {
@@ -253,6 +276,13 @@ beforeEach(() => {
 });
 
 describe('FeedWorkspace', () => {
+  test('clamps article progress and reports zero for non-scrollable content', () => {
+    expect(readingProgress({ scrollTop: 50, scrollHeight: 200, clientHeight: 200 })).toBe(0);
+    expect(readingProgress({ scrollTop: 0, scrollHeight: 1_000, clientHeight: 200 })).toBe(0);
+    expect(readingProgress({ scrollTop: 800, scrollHeight: 1_000, clientHeight: 200 })).toBe(1);
+    expect(readingProgress({ scrollTop: 1_000, scrollHeight: 1_000, clientHeight: 200 })).toBe(1);
+  });
+
   test('renders the real titlebar and three-pane empty reader, then opens the shared add dialog', async () => {
     const user = userEvent.setup();
     render(<FeedWorkspace initialFeeds={[]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
@@ -1614,5 +1644,256 @@ describe('FeedWorkspace', () => {
     const dialog = await screen.findByRole('dialog', { name: '导入 OPML 预览' });
     expect(within(dialog).getByText('OPML_NO_SUBSCRIPTIONS')).toBeInTheDocument();
     expect(within(dialog).getByText('request request-import')).toBeInTheDocument();
+  });
+
+  test('restores relative article progress only after an explicit open and never auto-opens from position data', async () => {
+    const user = userEvent.setup();
+    const position = deferred<{ entryId: string; progress: number; updatedAtMs: number } | null>();
+    readingActions.listReadingEntries.mockResolvedValue({ entries: [readingEntry(ENTRY)], nextCursor: null });
+    readingActions.getEntryReadingPosition.mockReturnValue(position.promise);
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    const row = await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` });
+    expect(readingActions.getEntryReadingPosition).not.toHaveBeenCalled();
+    expect(screen.getByRole('heading', { name: '选择一篇文章开始阅读' })).toBeInTheDocument();
+
+    await user.click(row);
+    const scroller = await screen.findByTestId('article-scroll');
+    Object.defineProperties(scroller, {
+      scrollHeight: { configurable: true, value: 1_000 },
+      clientHeight: { configurable: true, value: 200 },
+    });
+    await act(async () => {
+      position.resolve({ entryId: ENTRY.id, progress: 0.5, updatedAtMs: 1 });
+      await position.promise;
+    });
+
+    await waitFor(() => expect(scroller.scrollTop).toBe(400));
+    expect(readingActions.getEntryReadingPosition).toHaveBeenCalledWith(ENTRY.id);
+    expect(screen.getByRole('heading', { level: 1, name: ENTRY.title })).toBeInTheDocument();
+  });
+
+  test('keeps article reading available when position save fails and retries the real write', async () => {
+    const user = userEvent.setup();
+    readingActions.listReadingEntries.mockResolvedValue({ entries: [readingEntry(ENTRY)], nextCursor: null });
+    readingActions.saveEntryReadingPosition
+      .mockRejectedValueOnce(new ReadingActionError('POSITION_WRITE_FAILED', 'database busy', 'position-write'))
+      .mockResolvedValueOnce({ entryId: ENTRY.id, progress: 0.375, updatedAtMs: 2 });
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` }));
+    const scroller = await screen.findByTestId('article-scroll');
+    Object.defineProperties(scroller, {
+      scrollHeight: { configurable: true, value: 1_000 },
+      clientHeight: { configurable: true, value: 200 },
+    });
+    scroller.scrollTop = 300;
+    fireEvent.scroll(scroller);
+
+    const saveError = await screen.findByText('POSITION_WRITE_FAILED');
+    expect(saveError).toBeInTheDocument();
+    expect(scroller).not.toContainElement(saveError);
+    expect(screen.getByRole('heading', { level: 1, name: ENTRY.title })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '重试保存阅读位置' }));
+    await waitFor(() => expect(screen.queryByText('POSITION_WRITE_FAILED')).not.toBeInTheDocument());
+    expect(readingActions.saveEntryReadingPosition).toHaveBeenLastCalledWith(ENTRY.id, 0.375);
+  });
+
+  test('restores an available scope anchor without opening it and falls back visibly when an anchor is unavailable', async () => {
+    const anchor = readingEntry(SECOND_ENTRY);
+    readingActions.getReadingScopePosition.mockResolvedValue({
+      scope: { kind: 'inbox' },
+      anchorEntryId: SECOND_ENTRY.id,
+      updatedAtMs: 1,
+    });
+    readingActions.getReadingAnchorWindow.mockResolvedValue({
+      status: 'available',
+      anchorEntryId: SECOND_ENTRY.id,
+      entries: [anchor, readingEntry(ENTRY)],
+      nextCursor: null,
+      hasNewerEntries: true,
+    });
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    expect(await screen.findByRole('button', { name: `阅读条目 ${SECOND_ENTRY.title}` })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '选择一篇文章开始阅读' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '回到最新' })).toBeInTheDocument();
+    expect(readingActions.listReadingEntries).not.toHaveBeenCalled();
+    expect(readingActions.commandReadingEntry).not.toHaveBeenCalled();
+
+    readingActions.getReadingAnchorWindow.mockResolvedValueOnce({
+      status: 'unavailable',
+      anchorEntryId: SECOND_ENTRY.id,
+    });
+  });
+
+  test('observes the closest visible row and saves its anchor before switching scopes', async () => {
+    const user = userEvent.setup();
+    const observed: Element[] = [];
+    let observerCallback: IntersectionObserverCallback | null = null;
+    class TestIntersectionObserver {
+      constructor(callback: IntersectionObserverCallback) {
+        observerCallback = callback;
+      }
+      observe(target: Element) {
+        observed.push(target);
+      }
+      disconnect() {}
+      unobserve() {}
+      takeRecords(): IntersectionObserverEntry[] {
+        return [];
+      }
+      readonly root = null;
+      readonly rootMargin = '0px';
+      readonly thresholds = [0];
+    }
+    vi.stubGlobal('IntersectionObserver', TestIntersectionObserver);
+    readingActions.listReadingEntries.mockImplementation(async ({ scope }: { scope: ReadingScope }) => ({
+      entries: scope.kind === 'inbox' ? [readingEntry(ENTRY), readingEntry(SECOND_ENTRY)] : [],
+      nextCursor: null,
+    }));
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await screen.findByRole('button', { name: `阅读条目 ${SECOND_ENTRY.title}` });
+    await waitFor(() => expect(observed).toHaveLength(2));
+    const secondRow = observed.find((element) => element.getAttribute('data-entry-id') === SECOND_ENTRY.id);
+    if (secondRow === undefined || observerCallback === null) throw new Error('Expected observed second row');
+    const firstRow = observed.find((element) => element.getAttribute('data-entry-id') === ENTRY.id);
+    if (firstRow === undefined) throw new Error('Expected observed first row');
+    act(() => {
+      observerCallback?.(
+        [
+          {
+            target: firstRow,
+            isIntersecting: true,
+            boundingClientRect: { top: 100 } as DOMRectReadOnly,
+            rootBounds: { top: 100 } as DOMRectReadOnly,
+          } as IntersectionObserverEntry,
+          {
+            target: secondRow,
+            isIntersecting: true,
+            boundingClientRect: { top: 120 } as DOMRectReadOnly,
+            rootBounds: { top: 100 } as DOMRectReadOnly,
+          } as IntersectionObserverEntry,
+        ],
+        {} as IntersectionObserver,
+      );
+      observerCallback?.(
+        [
+          {
+            target: secondRow,
+            isIntersecting: true,
+            boundingClientRect: { top: 110 } as DOMRectReadOnly,
+            rootBounds: { top: 100 } as DOMRectReadOnly,
+          } as IntersectionObserverEntry,
+        ],
+        {} as IntersectionObserver,
+      );
+    });
+
+    await user.click(screen.getByRole('button', { name: '未读 0' }));
+    await waitFor(() =>
+      expect(readingActions.saveReadingScopePosition).toHaveBeenCalledWith({ kind: 'inbox' }, ENTRY.id),
+    );
+    vi.unstubAllGlobals();
+  });
+
+  test('does not let a return-to-latest request skip restoration for a quickly selected different scope', async () => {
+    readingActions.getReadingScopePosition.mockImplementation(async (scope: ReadingScope) =>
+      scope.kind === 'inbox' ? { scope, anchorEntryId: SECOND_ENTRY.id, updatedAtMs: 1 } : null,
+    );
+    readingActions.getReadingAnchorWindow.mockResolvedValue({
+      status: 'available',
+      anchorEntryId: SECOND_ENTRY.id,
+      entries: [readingEntry(SECOND_ENTRY)],
+      nextCursor: null,
+      hasNewerEntries: true,
+    });
+    readingActions.listReadingEntries.mockResolvedValue({ entries: [], nextCursor: null });
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    const latest = await screen.findByRole('button', { name: '回到最新' });
+    act(() => {
+      fireEvent.click(latest);
+      fireEvent.click(screen.getByRole('button', { name: '未读 0' }));
+    });
+
+    await waitFor(() => expect(readingActions.getReadingScopePosition).toHaveBeenCalledWith({ kind: 'unread' }));
+  });
+
+  test('shows an unavailable anchor notice, loads latest, and keeps the article pane empty', async () => {
+    readingActions.getReadingScopePosition.mockResolvedValue({
+      scope: { kind: 'inbox' },
+      anchorEntryId: SECOND_ENTRY.id,
+      updatedAtMs: 1,
+    });
+    readingActions.getReadingAnchorWindow.mockResolvedValue({
+      status: 'unavailable',
+      anchorEntryId: SECOND_ENTRY.id,
+    });
+    readingActions.listReadingEntries.mockResolvedValue({ entries: [readingEntry(ENTRY)], nextCursor: null });
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    expect(await screen.findByText('原位置已不在当前列表，已回到最新')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: `阅读条目 ${ENTRY.title}` })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '选择一篇文章开始阅读' })).toBeInTheDocument();
+    expect(readingActions.commandReadingEntry).not.toHaveBeenCalled();
+  });
+
+  test('reapplies restored progress once after image layout and never overwrites a later user scroll', async () => {
+    const user = userEvent.setup();
+    const position = deferred<{ entryId: string; progress: number; updatedAtMs: number } | null>();
+    readingActions.listReadingEntries.mockResolvedValue({ entries: [readingEntry(ENTRY)], nextCursor: null });
+    readingActions.getEntryReadingPosition.mockReturnValue(position.promise);
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` }));
+    const scroller = await screen.findByTestId('article-scroll');
+    Object.defineProperties(scroller, {
+      scrollHeight: { configurable: true, value: 1_000 },
+      clientHeight: { configurable: true, value: 200 },
+    });
+    await act(async () => {
+      position.resolve({ entryId: ENTRY.id, progress: 0.5, updatedAtMs: 1 });
+      await position.promise;
+    });
+    await waitFor(() => expect(scroller.scrollTop).toBe(400));
+
+    fireEvent.scroll(scroller);
+    Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1_200 });
+    const image = screen.getByRole('img', { name: 'Article photo' });
+    fireEvent.load(image);
+    expect(scroller.scrollTop).toBe(500);
+
+    scroller.scrollTop = 120;
+    fireEvent.scroll(scroller);
+    fireEvent.load(image);
+    expect(scroller.scrollTop).toBe(120);
+  });
+
+  test('flushes pending article progress on scope switch and keeps a flush failure visible', async () => {
+    const user = userEvent.setup();
+    readingActions.listReadingEntries.mockImplementation(async ({ scope }: { scope: ReadingScope }) => ({
+      entries: scope.kind === 'inbox' ? [readingEntry(ENTRY)] : [],
+      nextCursor: null,
+    }));
+    readingActions.saveEntryReadingPosition.mockRejectedValue(
+      new ReadingActionError('POSITION_FLUSH_FAILED', 'database busy', 'position-flush'),
+    );
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` }));
+    const scroller = await screen.findByTestId('article-scroll');
+    Object.defineProperties(scroller, {
+      scrollHeight: { configurable: true, value: 1_000 },
+      clientHeight: { configurable: true, value: 200 },
+    });
+    scroller.scrollTop = 200;
+    fireEvent.scroll(scroller);
+    await user.click(screen.getByRole('button', { name: '未读 0' }));
+
+    expect(await screen.findByText('POSITION_FLUSH_FAILED')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '选择一篇文章开始阅读' })).toBeInTheDocument();
+    expect(readingActions.saveEntryReadingPosition).toHaveBeenCalledWith(ENTRY.id, 0.25);
   });
 });

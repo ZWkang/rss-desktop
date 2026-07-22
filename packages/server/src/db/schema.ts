@@ -119,6 +119,32 @@ export const FOLDER_EDITING_SQL: readonly string[] = [
   'CREATE INDEX feeds_folder_idx ON feeds(folder_id)',
 ];
 
+export const READING_POSITION_MIGRATION_ID = '008_reading_positions';
+
+export const READING_POSITION_SQL: readonly string[] = [
+  `
+  CREATE TABLE entry_reading_positions (
+    entry_id TEXT PRIMARY KEY REFERENCES entries(id) ON DELETE CASCADE,
+    progress REAL NOT NULL CHECK (progress >= 0 AND progress <= 1),
+    updated_at_ms INTEGER NOT NULL CHECK (updated_at_ms >= 0)
+  )
+  `,
+  `
+  CREATE TABLE reading_scope_positions (
+    scope_key TEXT PRIMARY KEY,
+    scope_kind TEXT NOT NULL CHECK (scope_kind IN ('inbox', 'unread', 'favorite', 'later', 'archive', 'feed', 'folder')),
+    scope_ref_id TEXT,
+    anchor_entry_id TEXT REFERENCES entries(id) ON DELETE SET NULL,
+    updated_at_ms INTEGER NOT NULL CHECK (updated_at_ms >= 0),
+    CHECK (
+      (scope_kind IN ('feed', 'folder') AND scope_ref_id IS NOT NULL AND length(scope_ref_id) > 0)
+      OR
+      (scope_kind NOT IN ('feed', 'folder') AND scope_ref_id IS NULL)
+    )
+  )
+  `,
+];
+
 export type SchemaMigration = {
   id: string;
   statements: readonly string[];
@@ -132,4 +158,5 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
   { id: ENTRY_READING_STATE_MIGRATION_ID, statements: ENTRY_READING_STATE_SQL },
   { id: READING_COLLECTIONS_MIGRATION_ID, statements: READING_COLLECTIONS_SQL },
   { id: FOLDER_EDITING_MIGRATION_ID, statements: FOLDER_EDITING_SQL },
+  { id: READING_POSITION_MIGRATION_ID, statements: READING_POSITION_SQL },
 ];

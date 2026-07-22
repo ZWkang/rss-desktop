@@ -50,6 +50,7 @@ import {
   type FormEvent,
   type MouseEvent,
   type ReactElement,
+  type RefObject,
   type SyntheticEvent,
 } from 'react';
 import { toast } from 'sonner';
@@ -75,11 +76,16 @@ import {
   commandReadingBatch,
   commandReadingEntry,
   commandReadingScope,
+  getEntryReadingPosition,
+  getReadingAnchorWindow,
   getReadingCounts,
+  getReadingScopePosition,
   getReadingScopeUnreadCount,
   listReadingEntries,
   previewReadingScopeCommand,
   ReadingActionError,
+  saveEntryReadingPosition,
+  saveReadingScopePosition,
 } from '@/actions/reading';
 import {
   cancelOpmlImport,
@@ -263,6 +269,13 @@ export default function FeedWorkspace({
   const [isLoadingEntries, setIsLoadingEntries] = useState(initialStatus.status === 'ready');
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [entriesError, setEntriesError] = useState<Notice | null>(null);
+  const [timelineNotice, setTimelineNotice] = useState<Notice | null>(null);
+  const [timelineSaveFailure, setTimelineSaveFailure] = useState<
+    (Notice & { scope: ReadingScope; anchorEntryId: string }) | null
+  >(null);
+  const [timelineHasNewerEntries, setTimelineHasNewerEntries] = useState(false);
+  const [pendingTimelineAnchor, setPendingTimelineAnchor] = useState<string | null>(null);
+  const [backgroundPositionFailure, setBackgroundPositionFailure] = useState<Notice | null>(null);
   const [addDialogOpen, setAddDialogOpen] = useState(false);
   const [url, setUrl] = useState('');
   const [feedDiscoveryDialog, setFeedDiscoveryDialog] = useState<FeedDiscoveryDialogState>({ stage: 'input' });
@@ -286,6 +299,9 @@ export default function FeedWorkspace({
   const readingListVersion = useRef(0);
   const pendingReadingEntryIdsRef = useRef(new Set<string>());
   const foldersRef = useRef(initialFolders);
+  const entriesScrollRef = useRef<HTMLDivElement>(null);
+  const visibleTimelineAnchorRef = useRef<string | null>(null);
+  const latestTimelineLoadRef = useRef<ReadingScope | null>(null);
 
   const feedsById = useMemo(() => new Map(feeds.map((feed) => [feed.id, feed])), [feeds]);
   const foldersById = useMemo(() => new Map(folders.map((folder) => [folder.id, folder])), [folders]);
@@ -422,23 +438,64 @@ export default function FeedWorkspace({
     setIsLoadingMore(false);
     setEntriesError(null);
     const scope = readingScopeFor(selection);
-    const request = listReadingEntries({ scope, limit: ENTRY_PAGE_LIMIT });
+    const loadLatest = async (): Promise<void> => {
+      const page = await listReadingEntries({ scope, limit: ENTRY_PAGE_LIMIT });
+      if (cancelled || readingListVersion.current !== listVersion) return;
+      setEntries(page.entries);
+      setNextCursor(page.nextCursor);
+      setTimelineHasNewerEntries(false);
+      setPendingTimelineAnchor(null);
+    };
+    const latestTimelineScope = latestTimelineLoadRef.current;
+    latestTimelineLoadRef.current = null;
+    const skipRestore = latestTimelineScope !== null && readingScopesMatch(latestTimelineScope, scope);
 
-    void request
-      .then((page) => {
-        if (cancelled || readingListVersion.current !== listVersion) return;
-        setEntries(page.entries);
-        setNextCursor(page.nextCursor);
-      })
-      .catch((error: unknown) => {
+    void (async () => {
+      try {
+        if (!skipRestore) {
+          try {
+            const saved = await getReadingScopePosition(scope);
+            if (cancelled || readingListVersion.current !== listVersion) return;
+            if (saved !== null) {
+              const window = await getReadingAnchorWindow({
+                scope,
+                anchorEntryId: saved.anchorEntryId,
+                limit: ENTRY_PAGE_LIMIT,
+              });
+              if (cancelled || readingListVersion.current !== listVersion) return;
+              if (window.status === 'available') {
+                setEntries(window.entries);
+                setNextCursor(window.nextCursor);
+                setTimelineHasNewerEntries(window.hasNewerEntries);
+                setPendingTimelineAnchor(window.anchorEntryId);
+                setTimelineNotice(null);
+                return;
+              }
+              setTimelineNotice({
+                kind: 'info',
+                title: '原位置已不在当前列表，已回到最新',
+                description: '条目状态或范围已经变化，没有自动打开其他文章。',
+              });
+            } else {
+              setTimelineNotice(null);
+            }
+          } catch (error) {
+            if (cancelled || readingListVersion.current !== listVersion) return;
+            setTimelineNotice(toErrorNotice(error, '读取时间线位置失败，已回到最新'));
+          }
+        } else {
+          setTimelineNotice(null);
+        }
+        await loadLatest();
+      } catch (error) {
         if (cancelled || readingListVersion.current !== listVersion) return;
         setEntries([]);
         setNextCursor(null);
         setEntriesError(toErrorNotice(error, '读取条目失败'));
-      })
-      .finally(() => {
+      } finally {
         if (!cancelled && readingListVersion.current === listVersion) setIsLoadingEntries(false);
-      });
+      }
+    })();
 
     const countsRequestVersion = ++readingCountsRequestVersion.current;
     void getReadingCounts()
@@ -462,6 +519,44 @@ export default function FeedWorkspace({
     selection.kind === 'folder' ? selection.folderId : null,
     serviceStatus.status,
   ]);
+
+  useEffect(() => {
+    if (pendingTimelineAnchor === null) return;
+    const row = [...(entriesScrollRef.current?.querySelectorAll<HTMLElement>('[data-entry-id]') ?? [])].find(
+      (candidate) => candidate.dataset.entryId === pendingTimelineAnchor,
+    );
+    row?.scrollIntoView({ block: 'start' });
+    setPendingTimelineAnchor(null);
+  }, [entries, pendingTimelineAnchor]);
+
+  useEffect(() => {
+    const root = entriesScrollRef.current;
+    if (root === null || entries.length === 0 || typeof IntersectionObserver === 'undefined') return;
+    let active = true;
+    const visibleRows = new Map<Element, { entryId: string; top: number }>();
+    visibleTimelineAnchorRef.current = null;
+    const observer = new IntersectionObserver(
+      (observations) => {
+        if (!active) return;
+        for (const observation of observations) {
+          const entryId = observation.target.getAttribute('data-entry-id');
+          if (!observation.isIntersecting || entryId === null) {
+            visibleRows.delete(observation.target);
+          } else {
+            visibleRows.set(observation.target, { entryId, top: observation.boundingClientRect.top });
+          }
+        }
+        visibleTimelineAnchorRef.current =
+          [...visibleRows.values()].toSorted((left, right) => left.top - right.top)[0]?.entryId ?? null;
+      },
+      { root, threshold: 0 },
+    );
+    for (const row of root.querySelectorAll('[data-entry-id]')) observer.observe(row);
+    return () => {
+      active = false;
+      observer.disconnect();
+    };
+  }, [entries]);
 
   useEffect(() => {
     if (serviceStatus.status !== 'ready') return;
@@ -612,8 +707,33 @@ export default function FeedWorkspace({
     }
   };
 
+  const persistTimelineAnchor = async (scope: ReadingScope, anchorEntryId: string): Promise<void> => {
+    try {
+      await saveReadingScopePosition(scope, anchorEntryId);
+      setTimelineSaveFailure((current) =>
+        current !== null && readingScopesMatch(current.scope, scope) ? null : current,
+      );
+    } catch (error) {
+      setTimelineSaveFailure({
+        ...toErrorNotice(error, '保存时间线位置失败'),
+        scope,
+        anchorEntryId,
+      });
+    }
+  };
+
+  const handleReturnToLatest = (): void => {
+    if (!isReadingSelection(selection)) return;
+    latestTimelineLoadRef.current = readingScopeFor(selection);
+    setEntriesVersion((current) => current + 1);
+  };
+
   const selectWorkspace = (nextSelection: WorkspaceSelection): void => {
     if (workspaceSelectionsEqual(selection, nextSelection)) return;
+    if (isReadingSelection(selection) && visibleTimelineAnchorRef.current !== null) {
+      void persistTimelineAnchor(readingScopeFor(selection), visibleTimelineAnchorRef.current);
+    }
+    visibleTimelineAnchorRef.current = null;
     readingContextVersion.current += 1;
     setOpenedEntry(null);
     setReadingCommandFailure(null);
@@ -726,6 +846,7 @@ export default function FeedWorkspace({
   };
 
   const handleOpenEntry = (target: ReadingEntry): void => {
+    setBackgroundPositionFailure(null);
     setOpenedEntry(target);
     setReadingCommandFailure(null);
     void runReadingCommand(target, 'mark-read');
@@ -1067,7 +1188,11 @@ export default function FeedWorkspace({
                   isBatchCommandPending={isBatchCommandPending}
                   isRefreshing={readingFeed !== null && refreshingFeedId === readingFeed.id}
                   nextCursor={nextCursor}
-                  notice={notice}
+                  notice={backgroundPositionFailure ?? notice}
+                  timelineHasNewerEntries={timelineHasNewerEntries}
+                  timelineNotice={timelineNotice}
+                  timelineSaveFailure={timelineSaveFailure}
+                  scrollContainerRef={entriesScrollRef}
                   readingCountsError={readingCountsError}
                   onLoadMore={() => void handleLoadMore()}
                   onBatchCommand={(command) => void runReadingBatchCommand(command)}
@@ -1077,6 +1202,12 @@ export default function FeedWorkspace({
                   }
                   onRefresh={readingFeed === null ? null : () => void handleRefresh(readingFeed.id)}
                   onRetry={() => setEntriesVersion((current) => current + 1)}
+                  onReturnToLatest={handleReturnToLatest}
+                  onRetryTimelineSave={() => {
+                    if (timelineSaveFailure !== null) {
+                      void persistTimelineAnchor(timelineSaveFailure.scope, timelineSaveFailure.anchorEntryId);
+                    }
+                  }}
                   onSelectEntry={handleOpenEntry}
                   onToggleEntrySelection={toggleEntrySelection}
                   selectedEntryId={openedEntry?.entry.id ?? null}
@@ -1093,6 +1224,7 @@ export default function FeedWorkspace({
                   feed={openedEntry === null ? null : (feedsById.get(openedEntry.entry.feedId) ?? null)}
                   isCommandPending={openedEntry !== null && pendingReadingEntryIds.has(openedEntry.entry.id)}
                   key={openedEntry?.entry.id ?? 'empty-article'}
+                  onPositionFlushFailure={setBackgroundPositionFailure}
                   onCommand={(command) => {
                     if (openedEntry !== null) void runReadingCommand(openedEntry, command);
                   }}
@@ -1238,6 +1370,19 @@ function readingScopeFor(
   if (selection.kind === 'feed') return { kind: 'feed', feedId: selection.feedId };
   if (selection.kind === 'folder') return { kind: 'folder', folderId: selection.folderId };
   return { kind: selection.kind };
+}
+
+function readingScopesMatch(left: ReadingScope, right: ReadingScope): boolean {
+  if (left.kind !== right.kind) return false;
+  if (left.kind === 'feed') return right.kind === 'feed' && left.feedId === right.feedId;
+  if (left.kind === 'folder') return right.kind === 'folder' && left.folderId === right.folderId;
+  return true;
+}
+
+export function readingProgress(scroller: Pick<HTMLElement, 'scrollTop' | 'scrollHeight' | 'clientHeight'>): number {
+  const maximum = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+  if (maximum === 0) return 0;
+  return Math.min(1, Math.max(0, scroller.scrollTop / maximum));
 }
 
 function readingScopeCommandScopeFor(selection: WorkspaceSelection): ReadingScopeCommandScope | null {
@@ -1794,7 +1939,13 @@ type EntryListPaneProps = {
   readingCountsError: Notice | null;
   selectedEntryId: string | null;
   selectedEntryIds: Set<string>;
+  scrollContainerRef: RefObject<HTMLDivElement | null>;
   pendingEntryIds: Set<string>;
+  timelineHasNewerEntries: boolean;
+  timelineNotice: Notice | null;
+  timelineSaveFailure: (Notice & { scope: ReadingScope; anchorEntryId: string }) | null;
+  onReturnToLatest: () => void;
+  onRetryTimelineSave: () => void;
   selection: Extract<
     WorkspaceSelection,
     { kind: 'inbox' | 'unread' | 'favorite' | 'later' | 'archive' | 'feed' | 'folder' }
@@ -1826,6 +1977,11 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
           <h1 className="truncate font-serif text-xl font-semibold tracking-[-0.02em]">{title}</h1>
         </div>
         <div className="flex shrink-0 gap-1">
+          {props.timelineHasNewerEntries ? (
+            <Button onClick={props.onReturnToLatest} size="sm" variant="outline">
+              回到最新
+            </Button>
+          ) : null}
           {props.onMarkAllRead === null ? null : (
             <Button disabled={props.folderUnreadCount === 0} onClick={props.onMarkAllRead} size="sm" variant="outline">
               <CircleCheckIcon data-icon="inline-start" />
@@ -1886,6 +2042,20 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
           <NoticeAlert notice={props.notice} />
         </div>
       )}
+      {props.timelineNotice === null ? null : (
+        <div className="border-b p-3">
+          <NoticeAlert notice={props.timelineNotice} />
+        </div>
+      )}
+      {props.timelineSaveFailure === null ? null : (
+        <div className="border-b p-3">
+          <NoticeAlert notice={props.timelineSaveFailure} />
+          <Button className="mt-2" onClick={props.onRetryTimelineSave} size="sm" variant="outline">
+            <RefreshCwIcon data-icon="inline-start" />
+            重试保存时间线位置
+          </Button>
+        </div>
+      )}
       {props.readingCountsError === null ? null : (
         <div className="border-b p-3">
           <NoticeAlert notice={props.readingCountsError} />
@@ -1901,7 +2071,7 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
         </div>
       )}
 
-      <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
+      <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]" ref={props.scrollContainerRef}>
         {props.isLoading ? (
           <EntryListSkeleton />
         ) : props.entries.length === 0 ? (
@@ -1914,7 +2084,7 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
               const isSelected = entry.id === props.selectedEntryId;
               const isChecked = props.selectedEntryIds.has(entry.id);
               return (
-                <li className="entry-list-item flex items-start border-b" key={entry.id}>
+                <li className="entry-list-item flex items-start border-b" data-entry-id={entry.id} key={entry.id}>
                   <Checkbox
                     aria-label={`选择 ${entry.title}`}
                     checked={isChecked}
@@ -2033,10 +2203,20 @@ type ArticlePaneProps = {
   feed: Feed | null;
   isCommandPending: boolean;
   onCommand: (command: ReadingEntryCommand['command']) => void;
+  onPositionFlushFailure: (notice: Notice) => void;
 };
 
 function ArticlePane(props: ArticlePaneProps): ReactElement {
   const [linkError, setLinkError] = useState<string | null>(null);
+  const [positionNotice, setPositionNotice] = useState<Notice | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latestProgressRef = useRef<number | null>(null);
+  const userScrolledRef = useRef(false);
+  const applyingRestoreRef = useRef(false);
+  const restoredScrollTopRef = useRef<number | null>(null);
+  const restoredProgressRef = useRef<number | null>(null);
+  const imageReapplyUsedRef = useRef(false);
   const article = props.entry?.entry ?? null;
   const content = useMemo(() => {
     if (article === null) return null;
@@ -2047,6 +2227,84 @@ function ArticlePane(props: ArticlePaneProps): ReactElement {
     });
   }, [article]);
   const sanitizedHtml = useMemo(() => ({ __html: content?.html ?? '' }), [content?.html]);
+
+  const applyRestoredProgress = (progress: number): void => {
+    const scroller = scrollRef.current;
+    if (scroller === null) return;
+    applyingRestoreRef.current = true;
+    const maximum = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+    const restoredScrollTop = maximum === 0 ? 0 : progress * maximum;
+    restoredScrollTopRef.current = restoredScrollTop;
+    scroller.scrollTop = restoredScrollTop;
+    queueMicrotask(() => {
+      applyingRestoreRef.current = false;
+    });
+  };
+
+  const persistProgress = async (entryId: string, progress: number): Promise<void> => {
+    try {
+      await saveEntryReadingPosition(entryId, progress);
+      if (latestProgressRef.current === progress) latestProgressRef.current = null;
+      setPositionNotice(null);
+    } catch (error) {
+      setPositionNotice(toErrorNotice(error, '保存阅读位置失败'));
+    }
+  };
+
+  useEffect(() => {
+    if (article === null) return;
+    let cancelled = false;
+    userScrolledRef.current = false;
+    applyingRestoreRef.current = false;
+    restoredScrollTopRef.current = null;
+    restoredProgressRef.current = null;
+    imageReapplyUsedRef.current = false;
+    latestProgressRef.current = null;
+    setPositionNotice(null);
+    void getEntryReadingPosition(article.id)
+      .then((position) => {
+        if (cancelled || position === null || position.entryId !== article.id || userScrolledRef.current) return;
+        restoredProgressRef.current = position.progress;
+        applyRestoredProgress(position.progress);
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) setPositionNotice(toErrorNotice(error, '读取阅读位置失败'));
+      });
+
+    return () => {
+      cancelled = true;
+      if (saveTimerRef.current !== null) clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+      const progress = latestProgressRef.current;
+      latestProgressRef.current = null;
+      if (progress !== null) {
+        void saveEntryReadingPosition(article.id, progress).catch((error: unknown) => {
+          props.onPositionFlushFailure(toErrorNotice(error, '保存阅读位置失败'));
+        });
+      }
+    };
+  }, [article?.id]);
+
+  const handleArticleScroll = (): void => {
+    if (article === null) return;
+    const scroller = scrollRef.current;
+    if (scroller === null) return;
+    const restoredScrollTop = restoredScrollTopRef.current;
+    if (restoredScrollTop !== null && Math.abs(scroller.scrollTop - restoredScrollTop) < 0.5) {
+      restoredScrollTopRef.current = null;
+      return;
+    }
+    if (applyingRestoreRef.current) return;
+    restoredScrollTopRef.current = null;
+    userScrolledRef.current = true;
+    const progress = readingProgress(scroller);
+    latestProgressRef.current = progress;
+    if (saveTimerRef.current !== null) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(() => {
+      saveTimerRef.current = null;
+      void persistProgress(article.id, progress);
+    }, 180);
+  };
 
   const handleArticleClick = (event: MouseEvent<HTMLElement>): void => {
     if (!(event.target instanceof Element)) return;
@@ -2067,6 +2325,14 @@ function ArticlePane(props: ArticlePaneProps): ReactElement {
     event.target.replaceWith(failed);
   };
 
+  const handleArticleImageLoad = (event: SyntheticEvent<HTMLElement>): void => {
+    if (!(event.target instanceof HTMLImageElement)) return;
+    const progress = restoredProgressRef.current;
+    if (progress === null || userScrolledRef.current || imageReapplyUsedRef.current) return;
+    imageReapplyUsedRef.current = true;
+    applyRestoredProgress(progress);
+  };
+
   return (
     <section className="flex min-h-0 min-w-0 flex-col bg-background" data-testid="article-pane">
       {article === null || props.entry === null || content === null ? (
@@ -2078,81 +2344,108 @@ function ArticlePane(props: ArticlePaneProps): ReactElement {
           </p>
         </div>
       ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
-          <article
-            className="mx-auto max-w-[640px] px-12 pb-24 pt-12"
-            onClick={handleArticleClick}
-            onErrorCapture={handleArticleImageError}
-          >
-            <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-primary">
-              {props.feed?.title ?? domainForNullable(article.url) ?? '订阅文章'}
-            </div>
-            <div className="mt-3 flex items-start gap-4">
-              <h1 className="min-w-0 flex-1 text-balance font-serif text-[42px] font-semibold leading-[1.1] tracking-[-0.02em]">
-                {article.title}
-              </h1>
-              <div className="flex max-w-56 shrink-0 flex-wrap justify-end gap-1.5">
-                <ArticleCommandButton
-                  command={props.entry.state.isRead ? 'mark-unread' : 'mark-read'}
-                  isPending={props.isCommandPending}
-                  onCommand={props.onCommand}
-                />
-                <ArticleCommandButton
-                  command={props.entry.state.isStarred ? 'unstar' : 'star'}
-                  isPending={props.isCommandPending}
-                  onCommand={props.onCommand}
-                />
-                <ArticleCommandButton
-                  command={props.entry.state.isSavedForLater ? 'remove-from-later' : 'save-for-later'}
-                  isPending={props.isCommandPending}
-                  onCommand={props.onCommand}
-                />
-                <ArticleCommandButton
-                  command={props.entry.state.isArchived ? 'unarchive' : 'archive'}
-                  isPending={props.isCommandPending}
-                  onCommand={props.onCommand}
-                />
-              </div>
-            </div>
-            <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-              {article.author === null ? null : <span>{article.author}</span>}
-              <span>{formatTimestamp(article.publishedAtMs ?? article.createdAtMs)}</span>
-              {article.url === null ? null : (
-                <a className="inline-flex items-center gap-1 text-primary hover:underline" href={article.url}>
-                  原文 <ExternalLinkIcon className="size-3" />
-                </a>
-              )}
-            </div>
-            {props.commandFailure === null ? null : (
-              <div className="mt-6">
-                <NoticeAlert notice={props.commandFailure} />
+        <>
+          {positionNotice === null ? null : (
+            <div className="border-b p-3">
+              <NoticeAlert notice={positionNotice} />
+              {latestProgressRef.current === null ? null : (
                 <Button
                   className="mt-2"
-                  disabled={props.isCommandPending}
-                  onClick={() => props.onCommand(props.commandFailure?.command ?? 'mark-read')}
+                  onClick={() => {
+                    const progress = latestProgressRef.current;
+                    if (progress !== null) void persistProgress(article.id, progress);
+                  }}
                   size="sm"
                   variant="outline"
                 >
                   <RefreshCwIcon data-icon="inline-start" />
-                  重试{readingCommandLabel(props.commandFailure.command)}
+                  重试保存阅读位置
                 </Button>
+              )}
+            </div>
+          )}
+          <div
+            className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]"
+            data-testid="article-scroll"
+            onScroll={handleArticleScroll}
+            ref={scrollRef}
+          >
+            <article
+              className="mx-auto max-w-[640px] px-12 pb-24 pt-12"
+              onClick={handleArticleClick}
+              onErrorCapture={handleArticleImageError}
+              onLoadCapture={handleArticleImageLoad}
+            >
+              <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-primary">
+                {props.feed?.title ?? domainForNullable(article.url) ?? '订阅文章'}
               </div>
-            )}
-            {article.summary === null ? null : (
-              <p className="mt-8 border-l-2 border-primary pl-5 font-serif text-xl leading-8 text-muted-foreground">
-                {article.summary}
-              </p>
-            )}
-            {linkError === null ? null : (
-              <Alert className="mt-6" variant="destructive">
-                <TriangleAlertIcon />
-                <AlertTitle>无法打开外部链接</AlertTitle>
-                <AlertDescription>{linkError}</AlertDescription>
-              </Alert>
-            )}
-            <div className="entry-article mt-10" dangerouslySetInnerHTML={sanitizedHtml} />
-          </article>
-        </div>
+              <div className="mt-3 flex items-start gap-4">
+                <h1 className="min-w-0 flex-1 text-balance font-serif text-[42px] font-semibold leading-[1.1] tracking-[-0.02em]">
+                  {article.title}
+                </h1>
+                <div className="flex max-w-56 shrink-0 flex-wrap justify-end gap-1.5">
+                  <ArticleCommandButton
+                    command={props.entry.state.isRead ? 'mark-unread' : 'mark-read'}
+                    isPending={props.isCommandPending}
+                    onCommand={props.onCommand}
+                  />
+                  <ArticleCommandButton
+                    command={props.entry.state.isStarred ? 'unstar' : 'star'}
+                    isPending={props.isCommandPending}
+                    onCommand={props.onCommand}
+                  />
+                  <ArticleCommandButton
+                    command={props.entry.state.isSavedForLater ? 'remove-from-later' : 'save-for-later'}
+                    isPending={props.isCommandPending}
+                    onCommand={props.onCommand}
+                  />
+                  <ArticleCommandButton
+                    command={props.entry.state.isArchived ? 'unarchive' : 'archive'}
+                    isPending={props.isCommandPending}
+                    onCommand={props.onCommand}
+                  />
+                </div>
+              </div>
+              <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                {article.author === null ? null : <span>{article.author}</span>}
+                <span>{formatTimestamp(article.publishedAtMs ?? article.createdAtMs)}</span>
+                {article.url === null ? null : (
+                  <a className="inline-flex items-center gap-1 text-primary hover:underline" href={article.url}>
+                    原文 <ExternalLinkIcon className="size-3" />
+                  </a>
+                )}
+              </div>
+              {props.commandFailure === null ? null : (
+                <div className="mt-6">
+                  <NoticeAlert notice={props.commandFailure} />
+                  <Button
+                    className="mt-2"
+                    disabled={props.isCommandPending}
+                    onClick={() => props.onCommand(props.commandFailure?.command ?? 'mark-read')}
+                    size="sm"
+                    variant="outline"
+                  >
+                    <RefreshCwIcon data-icon="inline-start" />
+                    重试{readingCommandLabel(props.commandFailure.command)}
+                  </Button>
+                </div>
+              )}
+              {article.summary === null ? null : (
+                <p className="mt-8 border-l-2 border-primary pl-5 font-serif text-xl leading-8 text-muted-foreground">
+                  {article.summary}
+                </p>
+              )}
+              {linkError === null ? null : (
+                <Alert className="mt-6" variant="destructive">
+                  <TriangleAlertIcon />
+                  <AlertTitle>无法打开外部链接</AlertTitle>
+                  <AlertDescription>{linkError}</AlertDescription>
+                </Alert>
+              )}
+              <div className="entry-article mt-10" dangerouslySetInnerHTML={sanitizedHtml} />
+            </article>
+          </div>
+        </>
       )}
     </section>
   );

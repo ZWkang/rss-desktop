@@ -1,11 +1,18 @@
 import {
+  canonicalizeReadingScope,
+  entryReadingPositionActionResultSchema,
+  readingAnchorWindowActionResultSchema,
   readingBatchCommandActionResultSchema,
   readingCountsActionResultSchema,
   readingEntriesActionResultSchema,
   readingEntryCommandActionResultSchema,
   readingScopeCommandActionResultSchema,
   readingScopeCommandPreviewActionResultSchema,
+  readingScopePositionActionResultSchema,
   readingScopeUnreadCountActionResultSchema,
+  type EntryReadingPosition,
+  type ReadingAnchorWindow,
+  type ReadingAnchorWindowQuery,
   type ReadingCounts,
   type ReadingBatchCommandRequest,
   type ReadingBatchCommandResponse,
@@ -13,12 +20,17 @@ import {
   type ReadingEntriesResponse,
   type ReadingEntryCommand,
   type ReadingEntryCommandResponse,
+  type ReadingScope,
   type ReadingScopeCommandScope,
   type ReadingScopeCommandRequest,
   type ReadingScopeCommandResponse,
+  type ReadingScopePosition,
 } from '@agent-collab/contracts';
 
 import { ipc } from '@/ipc/manager';
+
+const entryPositionWriteQueues = new Map<string, Promise<void>>();
+const scopePositionWriteQueues = new Map<string, Promise<void>>();
 
 export class ReadingActionError extends Error {
   constructor(
@@ -83,6 +95,99 @@ export async function commandReadingScope(
   request: ReadingScopeCommandRequest,
 ): Promise<ReadingScopeCommandResponse['data']> {
   return unwrap(readingScopeCommandActionResultSchema.parse(await ipc.client.reading.commandScope(request)));
+}
+
+export async function getEntryReadingPosition(entryId: string): Promise<EntryReadingPosition | null> {
+  const position = unwrap(
+    entryReadingPositionActionResultSchema.parse(await ipc.client.reading.getEntryPosition({ entryId })),
+  ).position;
+  if (position !== null) assertEntryPositionId(position, entryId);
+  return position;
+}
+
+export async function saveEntryReadingPosition(entryId: string, progress: number): Promise<EntryReadingPosition> {
+  return serializePositionWrite(entryPositionWriteQueues, entryId, async () => {
+    const position = unwrap(
+      entryReadingPositionActionResultSchema.parse(await ipc.client.reading.saveEntryPosition({ entryId, progress })),
+    ).position;
+    if (position === null) throw new Error(`Entry reading position response is missing: ${entryId}`);
+    assertEntryPositionId(position, entryId);
+    return position;
+  });
+}
+
+export async function getReadingScopePosition(scope: ReadingScope): Promise<ReadingScopePosition | null> {
+  const position = unwrap(
+    readingScopePositionActionResultSchema.parse(await ipc.client.reading.getScopePosition(scope)),
+  ).position;
+  if (position !== null) assertReadingScopeMatches(position.scope, scope);
+  return position;
+}
+
+export async function saveReadingScopePosition(
+  scope: ReadingScope,
+  anchorEntryId: string,
+): Promise<ReadingScopePosition> {
+  return serializePositionWrite(scopePositionWriteQueues, canonicalizeReadingScope(scope), async () => {
+    const position = unwrap(
+      readingScopePositionActionResultSchema.parse(
+        await ipc.client.reading.saveScopePosition({ scope, anchorEntryId }),
+      ),
+    ).position;
+    if (position === null) throw new Error(`Reading scope position response is missing: ${scope.kind}`);
+    assertReadingScopeMatches(position.scope, scope);
+    if (position.anchorEntryId !== anchorEntryId) {
+      throw new Error(
+        `Reading scope position anchor id mismatch: expected ${anchorEntryId}, received ${position.anchorEntryId}`,
+      );
+    }
+    return position;
+  });
+}
+
+export async function getReadingAnchorWindow(query: ReadingAnchorWindowQuery): Promise<ReadingAnchorWindow> {
+  const window = unwrap(readingAnchorWindowActionResultSchema.parse(await ipc.client.reading.getAnchorWindow(query)));
+  if (window.anchorEntryId !== query.anchorEntryId) {
+    throw new Error(
+      `Reading anchor window id mismatch: expected ${query.anchorEntryId}, received ${window.anchorEntryId}`,
+    );
+  }
+  return window;
+}
+
+function assertEntryPositionId(position: EntryReadingPosition, entryId: string): void {
+  if (position.entryId !== entryId) {
+    throw new Error(`Entry reading position id mismatch: expected ${entryId}, received ${position.entryId}`);
+  }
+}
+
+function assertReadingScopeMatches(actual: ReadingScope, expected: ReadingScope): void {
+  if (actual.kind !== expected.kind) {
+    throw new Error('Reading scope position response scope does not match the request');
+  }
+  if (actual.kind === 'feed' && (expected.kind !== 'feed' || actual.feedId !== expected.feedId)) {
+    throw new Error('Reading scope position response scope does not match the request');
+  }
+  if (actual.kind === 'folder' && (expected.kind !== 'folder' || actual.folderId !== expected.folderId)) {
+    throw new Error('Reading scope position response scope does not match the request');
+  }
+}
+
+function serializePositionWrite<T>(
+  queues: Map<string, Promise<void>>,
+  key: string,
+  operation: () => Promise<T>,
+): Promise<T> {
+  const previous = queues.get(key);
+  const current = previous === undefined ? operation() : previous.then(operation, operation);
+  const barrier = current.then(
+    () => undefined,
+    () => undefined,
+  );
+  queues.set(key, barrier);
+  return current.finally(() => {
+    if (queues.get(key) === barrier) queues.delete(key);
+  });
 }
 
 function unwrap<T>(result: { success: true; data: T } | { success: false; error: ErrorPayload }): T {

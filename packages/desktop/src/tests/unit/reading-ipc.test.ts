@@ -1,6 +1,13 @@
 import { describe, expect, test } from 'vitest';
 
-import { readingCommandPath, readingEntriesPath, readingScopeUnreadCountPath } from '@/ipc/reading/handlers';
+import {
+  entryReadingPositionPath,
+  readingAnchorWindowPath,
+  readingCommandPath,
+  readingEntriesPath,
+  readingScopePositionPath,
+  readingScopeUnreadCountPath,
+} from '@/ipc/reading/handlers';
 
 describe('reading IPC HTTP paths', () => {
   test('encodes scopes, cursors, and entry ids without exposing the local service origin', () => {
@@ -21,5 +28,16 @@ describe('reading IPC HTTP paths', () => {
       '/api/reading/scope-unread-count?scope=folder&folderId=folder+%2F+one',
     );
     expect(readingCommandPath('entry / one')).toBe('/api/reading/entries/entry%20%2F%20one/commands');
+    expect(entryReadingPositionPath('entry / one')).toBe('/api/reading/entries/entry%20%2F%20one/position');
+    expect(readingScopePositionPath({ kind: 'feed', feedId: 'feed / one' })).toBe(
+      '/api/reading/scope-position?scope=feed&feedId=feed+%2F+one',
+    );
+    expect(
+      readingAnchorWindowPath({
+        scope: { kind: 'folder', folderId: 'folder / one' },
+        anchorEntryId: 'entry / one',
+        limit: 25,
+      }),
+    ).toBe('/api/reading/anchor-window?scope=folder&folderId=folder+%2F+one&anchorEntryId=entry+%2F+one&limit=25');
   });
 });

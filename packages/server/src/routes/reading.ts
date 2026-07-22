@@ -1,15 +1,25 @@
 import {
+  entryReadingPositionResponseSchema,
+  readingAnchorWindowQuerySchema,
+  readingAnchorWindowResponseSchema,
   readingBatchCommandRequestSchema,
   readingEntriesQuerySchema,
   readingEntryCommandSchema,
   readingScopeCommandScopeSchema,
   readingScopeCommandRequestSchema,
+  readingScopePositionResponseSchema,
+  readingScopeSchema,
+  saveEntryReadingPositionRequestSchema,
+  saveReadingScopePositionRequestSchema,
+  type EntryReadingPositionResponse,
+  type ReadingAnchorWindowResponse,
   type ReadingCountsResponse,
   type ReadingBatchCommandResponse,
   type ReadingEntriesResponse,
   type ReadingEntryCommandResponse,
   type ReadingScopeCommandPreviewResponse,
   type ReadingScopeCommandResponse,
+  type ReadingScopePositionResponse,
   type ReadingScopeUnreadCountResponse,
 } from '@agent-collab/contracts';
 import { Hono, type Context } from 'hono';
@@ -20,6 +30,90 @@ import type { AppBindings } from '../types';
 
 export function createReadingRoutes(service: ReadingService): Hono<AppBindings> {
   const routes = new Hono<AppBindings>();
+
+  routes.get('/entries/:entryId/position', (context) => {
+    try {
+      const response: EntryReadingPositionResponse = {
+        success: true,
+        data: { position: service.getEntryReadingPosition(context.req.param('entryId')) },
+      };
+      return context.json(entryReadingPositionResponseSchema.parse(response));
+    } catch (error) {
+      return handleServiceError(context, error);
+    }
+  });
+
+  routes.put('/entries/:entryId/position', async (context) => {
+    const body = await readJsonBody(context);
+    if (!body.success) return invalidRequest(context, 'Request body must be valid JSON');
+    const request = saveEntryReadingPositionRequestSchema.safeParse(body.data);
+    if (!request.success) {
+      return invalidRequest(context, request.error.issues[0]?.message ?? 'Invalid entry reading position');
+    }
+    try {
+      const response: EntryReadingPositionResponse = {
+        success: true,
+        data: { position: service.saveEntryReadingPosition(context.req.param('entryId'), request.data) },
+      };
+      return context.json(entryReadingPositionResponseSchema.parse(response));
+    } catch (error) {
+      return handleServiceError(context, error);
+    }
+  });
+
+  routes.get('/scope-position', (context) => {
+    const scope = readingScopeSchema.safeParse(
+      scopeFromQuery(context.req.query('scope'), context.req.query('feedId'), context.req.query('folderId')),
+    );
+    if (!scope.success) return invalidRequest(context, scope.error.issues[0]?.message ?? 'Invalid reading scope');
+    try {
+      const response: ReadingScopePositionResponse = {
+        success: true,
+        data: { position: service.getReadingScopePosition(scope.data) },
+      };
+      return context.json(readingScopePositionResponseSchema.parse(response));
+    } catch (error) {
+      return handleServiceError(context, error);
+    }
+  });
+
+  routes.put('/scope-position', async (context) => {
+    const body = await readJsonBody(context);
+    if (!body.success) return invalidRequest(context, 'Request body must be valid JSON');
+    const request = saveReadingScopePositionRequestSchema.safeParse(body.data);
+    if (!request.success) {
+      return invalidRequest(context, request.error.issues[0]?.message ?? 'Invalid reading scope position');
+    }
+    try {
+      const response: ReadingScopePositionResponse = {
+        success: true,
+        data: { position: service.saveReadingScopePosition(request.data) },
+      };
+      return context.json(readingScopePositionResponseSchema.parse(response));
+    } catch (error) {
+      return handleServiceError(context, error);
+    }
+  });
+
+  routes.get('/anchor-window', (context) => {
+    const query = readingAnchorWindowQuerySchema.safeParse({
+      scope: scopeFromQuery(context.req.query('scope'), context.req.query('feedId'), context.req.query('folderId')),
+      anchorEntryId: context.req.query('anchorEntryId'),
+      limit: context.req.query('limit'),
+    });
+    if (!query.success) {
+      return invalidRequest(context, query.error.issues[0]?.message ?? 'Invalid reading anchor window query');
+    }
+    try {
+      const response: ReadingAnchorWindowResponse = {
+        success: true,
+        data: service.getReadingAnchorWindow(query.data),
+      };
+      return context.json(readingAnchorWindowResponseSchema.parse(response));
+    } catch (error) {
+      return handleServiceError(context, error);
+    }
+  });
 
   routes.get('/entries', (context) => {
     const query = readingEntriesQuerySchema.safeParse({
@@ -169,6 +263,8 @@ function handleServiceError(context: Context<AppBindings>, error: unknown): Resp
   if (!(error instanceof ReadingServiceError)) throw error;
   return context.json(
     createErrorResponse({ code: error.code, message: error.message, requestId: context.get('requestId') }),
-    error.code === 'ENTRY_NOT_FOUND' || error.code === 'FOLDER_NOT_FOUND' ? 404 : 400,
+    error.code === 'ENTRY_NOT_FOUND' || error.code === 'FEED_NOT_FOUND' || error.code === 'FOLDER_NOT_FOUND'
+      ? 404
+      : 400,
   );
 }

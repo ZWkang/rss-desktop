@@ -1,9 +1,16 @@
 import {
+  readingAnchorWindowQuerySchema,
   readingBatchCommandRequestSchema,
   readingEntriesQuerySchema,
   readingEntryCommandSchema,
   readingScopeCommandRequestSchema,
   readingScopeCommandScopeSchema,
+  readingScopeSchema,
+  saveEntryReadingPositionRequestSchema,
+  saveReadingScopePositionRequestSchema,
+  type EntryReadingPosition,
+  type ReadingAnchorWindow,
+  type ReadingAnchorWindowQuery,
   type ReadingCounts,
   type ReadingBatchCommandRequest,
   type ReadingBatchCommandResponse,
@@ -11,16 +18,20 @@ import {
   type ReadingEntriesResponse,
   type ReadingEntryCommand,
   type ReadingEntryCommandResponse,
+  type ReadingScope,
   type ReadingScopeCommandScope,
   type ReadingScopeCommandPreviewResponse,
   type ReadingScopeCommandRequest,
   type ReadingScopeCommandResponse,
+  type ReadingScopePosition,
   type ReadingScopeUnreadCountResponse,
+  type SaveEntryReadingPositionRequest,
+  type SaveReadingScopePositionRequest,
 } from '@agent-collab/contracts';
 
 import { ReadingRepositoryError, type ReadingRepository } from '../db/reading-repository';
 
-export type ReadingServiceErrorCode = 'ENTRY_NOT_FOUND' | 'FOLDER_NOT_FOUND' | 'INVALID_REQUEST';
+export type ReadingServiceErrorCode = 'ENTRY_NOT_FOUND' | 'FEED_NOT_FOUND' | 'FOLDER_NOT_FOUND' | 'INVALID_REQUEST';
 
 export class ReadingServiceError extends Error {
   constructor(
@@ -41,6 +52,11 @@ export type ReadingService = {
   getScopeUnreadCount: (scope: ReadingScopeCommandScope) => ReadingScopeUnreadCountResponse['data'];
   previewScopeCommand: (request: ReadingScopeCommandRequest) => ReadingScopeCommandPreviewResponse['data'];
   commandScope: (request: ReadingScopeCommandRequest) => ReadingScopeCommandResponse['data'];
+  getEntryReadingPosition: (entryId: string) => EntryReadingPosition | null;
+  saveEntryReadingPosition: (entryId: string, request: SaveEntryReadingPositionRequest) => EntryReadingPosition;
+  getReadingScopePosition: (scope: ReadingScope) => ReadingScopePosition | null;
+  saveReadingScopePosition: (request: SaveReadingScopePositionRequest) => ReadingScopePosition;
+  getReadingAnchorWindow: (query: ReadingAnchorWindowQuery) => ReadingAnchorWindow;
 };
 
 export type CreateReadingServiceOptions = {
@@ -99,6 +115,45 @@ export function createReadingService(options: CreateReadingServiceOptions): Read
         throw mapRepositoryError(error);
       }
     },
+    getEntryReadingPosition: (entryId) => {
+      try {
+        return options.repository.getEntryReadingPosition(entryId);
+      } catch (error) {
+        throw mapRepositoryError(error);
+      }
+    },
+    saveEntryReadingPosition: (entryId, request) => {
+      const parsed = saveEntryReadingPositionRequestSchema.parse(request);
+      try {
+        return options.repository.saveEntryReadingPosition(entryId, parsed.progress, now());
+      } catch (error) {
+        throw mapRepositoryError(error);
+      }
+    },
+    getReadingScopePosition: (scope) => {
+      const parsed = readingScopeSchema.parse(scope);
+      try {
+        return options.repository.getReadingScopePosition(parsed);
+      } catch (error) {
+        throw mapRepositoryError(error);
+      }
+    },
+    saveReadingScopePosition: (request) => {
+      const parsed = saveReadingScopePositionRequestSchema.parse(request);
+      try {
+        return options.repository.saveReadingScopePosition(parsed.scope, parsed.anchorEntryId, now());
+      } catch (error) {
+        throw mapRepositoryError(error);
+      }
+    },
+    getReadingAnchorWindow: (query) => {
+      const parsed = readingAnchorWindowQuerySchema.parse(query);
+      try {
+        return options.repository.getReadingAnchorWindow(parsed);
+      } catch (error) {
+        throw mapRepositoryError(error);
+      }
+    },
   };
 }
 
@@ -107,6 +162,8 @@ function mapRepositoryError(error: unknown): unknown {
   switch (error.code) {
     case 'ENTRY_NOT_FOUND':
       return new ReadingServiceError('ENTRY_NOT_FOUND', error.message, { cause: error });
+    case 'FEED_NOT_FOUND':
+      return new ReadingServiceError('FEED_NOT_FOUND', error.message, { cause: error });
     case 'FOLDER_NOT_FOUND':
       return new ReadingServiceError('FOLDER_NOT_FOUND', error.message, { cause: error });
     case 'INVALID_READING_CURSOR':

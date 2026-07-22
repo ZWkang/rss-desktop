@@ -16,6 +16,7 @@ import {
   OPML_FOLDER_SCHEMA_MIGRATION_ID,
   OPML_FOLDER_SCHEMA_SQL,
   READING_COLLECTIONS_MIGRATION_ID,
+  READING_POSITION_MIGRATION_ID,
   SCHEMA_MIGRATIONS,
   SCHEMA_MIGRATIONS_TABLE_SQL,
 } from './schema';
@@ -41,9 +42,11 @@ describe('createDatabase', () => {
 
       expect(tables.map((table) => table.name)).toEqual([
         'entries',
+        'entry_reading_positions',
         'entry_reading_states',
         'feeds',
         'folders',
+        'reading_scope_positions',
         'schema_migrations',
       ]);
       expect(migrationCount?.count).toBe(SCHEMA_MIGRATIONS.length);
@@ -276,6 +279,105 @@ describe('createDatabase', () => {
         saved_for_later_at_ms: null,
         archived_at_ms: null,
       });
+      expect(migrationCount?.count).toBe(1);
+      reopened.close();
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  test('upgrades a real 007 file database with position tables without changing existing reading facts', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'agent-collab-server-position-upgrade-test-'));
+    const databasePath = join(directory, 'control-plane.sqlite');
+
+    try {
+      const first = createDatabase({ path: databasePath });
+      first.connection.run(SCHEMA_MIGRATIONS_TABLE_SQL);
+      const recordMigration = first.connection.query('INSERT INTO schema_migrations (id, applied_at_ms) VALUES (?, ?)');
+      for (const [index, migration] of SCHEMA_MIGRATIONS.entries()) {
+        if (migration.id === READING_POSITION_MIGRATION_ID) break;
+        for (const statement of migration.statements) first.connection.run(statement);
+        recordMigration.run(migration.id, index + 1);
+      }
+      first.connection
+        .query(
+          `INSERT INTO feeds (
+            id, url, site_url, title, description, format, folder_id,
+            last_checked_at_ms, last_successful_at_ms,
+            etag, last_modified, last_http_status, consecutive_failure_count,
+            last_error_code, last_error_message, last_error_at_ms, created_at_ms
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          'position-feed',
+          'https://positions.example/feed.xml',
+          null,
+          'Position Feed',
+          null,
+          'rss',
+          null,
+          10,
+          10,
+          null,
+          null,
+          200,
+          0,
+          null,
+          null,
+          null,
+          10,
+        );
+      first.connection
+        .query(
+          `INSERT INTO entries (
+            id, feed_id, source_key, url, title, author, summary,
+            content_html, content_text, published_at_ms, updated_at_ms, created_at_ms
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          'position-entry',
+          'position-feed',
+          'position-source',
+          null,
+          'Position entry',
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          12,
+        );
+      first.connection
+        .query(
+          `INSERT INTO entry_reading_states (
+            entry_id, read_at_ms, starred_at_ms, saved_for_later_at_ms, archived_at_ms
+          ) VALUES (?, ?, ?, ?, ?)`,
+        )
+        .run('position-entry', 15, 16, null, null);
+      first.close();
+
+      const reopened = createDatabase({ path: databasePath });
+      reopened.initialize();
+      reopened.initialize();
+      const tables = reopened.connection
+        .query<SqliteNameRow, []>(
+          `SELECT name FROM sqlite_schema
+           WHERE type = 'table' AND name IN ('entry_reading_positions', 'reading_scope_positions')
+           ORDER BY name`,
+        )
+        .all();
+      const state = reopened.connection
+        .query<{ read_at_ms: number | null; starred_at_ms: number | null }, []>(
+          `SELECT read_at_ms, starred_at_ms FROM entry_reading_states WHERE entry_id = 'position-entry'`,
+        )
+        .get();
+      const migrationCount = reopened.connection
+        .query<CountRow, [string]>('SELECT COUNT(*) AS count FROM schema_migrations WHERE id = ?')
+        .get(READING_POSITION_MIGRATION_ID);
+
+      expect(tables.map((table) => table.name)).toEqual(['entry_reading_positions', 'reading_scope_positions']);
+      expect(state).toEqual({ read_at_ms: 15, starred_at_ms: 16 });
       expect(migrationCount?.count).toBe(1);
       reopened.close();
     } finally {

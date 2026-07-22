@@ -321,6 +321,96 @@ export const readingScopeSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('archive') }).strict(),
 ]);
 
+export function canonicalizeReadingScope(scope: ReadingScope): string {
+  const parsed = readingScopeSchema.parse(scope);
+  if (parsed.kind === 'feed') return JSON.stringify([parsed.kind, parsed.feedId]);
+  if (parsed.kind === 'folder') return JSON.stringify([parsed.kind, parsed.folderId]);
+  return JSON.stringify([parsed.kind]);
+}
+
+export const entryReadingPositionSchema = z
+  .object({
+    entryId: z.string().min(1),
+    progress: z.number().finite().min(0).max(1),
+    updatedAtMs: unixTimestampMsSchema,
+  })
+  .strict();
+
+export const saveEntryReadingPositionRequestSchema = z
+  .object({ progress: entryReadingPositionSchema.shape.progress })
+  .strict();
+
+export const entryReadingPositionResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: z.object({ position: entryReadingPositionSchema.nullable() }).strict(),
+  })
+  .strict();
+
+export const readingScopePositionSchema = z
+  .object({
+    scope: readingScopeSchema,
+    anchorEntryId: z.string().min(1),
+    updatedAtMs: unixTimestampMsSchema,
+  })
+  .strict();
+
+export const saveReadingScopePositionRequestSchema = z
+  .object({
+    scope: readingScopeSchema,
+    anchorEntryId: z.string().min(1),
+  })
+  .strict();
+
+export const readingScopePositionResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: z.object({ position: readingScopePositionSchema.nullable() }).strict(),
+  })
+  .strict();
+
+export const readingAnchorWindowQuerySchema = z
+  .object({
+    scope: readingScopeSchema,
+    anchorEntryId: z.string().min(1),
+    limit: z.coerce.number().int().min(1).max(100).default(50),
+  })
+  .strict();
+
+export const readingAnchorWindowSchema = z.discriminatedUnion('status', [
+  z
+    .object({
+      status: z.literal('available'),
+      anchorEntryId: z.string().min(1),
+      entries: z.array(readingEntrySchema).min(1),
+      nextCursor: z.string().min(1).nullable(),
+      hasNewerEntries: z.boolean(),
+    })
+    .strict()
+    .refine((value) => value.entries.some((item) => item.entry.id === value.anchorEntryId), {
+      message: 'Available anchor window must contain its anchor entry',
+      path: ['entries'],
+    }),
+  z.object({ status: z.literal('unavailable'), anchorEntryId: z.string().min(1) }).strict(),
+]);
+
+export const readingAnchorWindowResponseSchema = z
+  .object({ success: z.literal(true), data: readingAnchorWindowSchema })
+  .strict();
+
+export const entryReadingPositionActionResultSchema = z.union([
+  entryReadingPositionResponseSchema,
+  apiErrorResponseSchema,
+]);
+export const readingScopePositionActionResultSchema = z.union([
+  readingScopePositionResponseSchema,
+  apiErrorResponseSchema,
+]);
+export const readingAnchorWindowActionResultSchema = z.union([
+  readingAnchorWindowResponseSchema,
+  apiErrorResponseSchema,
+]);
+
 export const readingEntriesQuerySchema = z
   .object({
     scope: readingScopeSchema,
@@ -948,6 +1038,18 @@ export type RefreshFeedResponse = z.infer<typeof refreshFeedResponseSchema>;
 export type RefreshFeedActionResult = z.infer<typeof refreshFeedActionResultSchema>;
 export type ReadingEntry = z.infer<typeof readingEntrySchema>;
 export type ReadingScope = z.infer<typeof readingScopeSchema>;
+export type EntryReadingPosition = z.infer<typeof entryReadingPositionSchema>;
+export type SaveEntryReadingPositionRequest = z.infer<typeof saveEntryReadingPositionRequestSchema>;
+export type EntryReadingPositionResponse = z.infer<typeof entryReadingPositionResponseSchema>;
+export type EntryReadingPositionActionResult = z.infer<typeof entryReadingPositionActionResultSchema>;
+export type ReadingScopePosition = z.infer<typeof readingScopePositionSchema>;
+export type SaveReadingScopePositionRequest = z.infer<typeof saveReadingScopePositionRequestSchema>;
+export type ReadingScopePositionResponse = z.infer<typeof readingScopePositionResponseSchema>;
+export type ReadingScopePositionActionResult = z.infer<typeof readingScopePositionActionResultSchema>;
+export type ReadingAnchorWindowQuery = z.infer<typeof readingAnchorWindowQuerySchema>;
+export type ReadingAnchorWindow = z.infer<typeof readingAnchorWindowSchema>;
+export type ReadingAnchorWindowResponse = z.infer<typeof readingAnchorWindowResponseSchema>;
+export type ReadingAnchorWindowActionResult = z.infer<typeof readingAnchorWindowActionResultSchema>;
 export type ReadingScopeCommandScope = z.infer<typeof readingScopeCommandScopeSchema>;
 export type ReadingEntriesQuery = z.infer<typeof readingEntriesQuerySchema>;
 export type ReadingEntriesResponse = z.infer<typeof readingEntriesResponseSchema>;

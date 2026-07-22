@@ -1,4 +1,7 @@
 import {
+  entryReadingPositionActionResultSchema,
+  readingAnchorWindowActionResultSchema,
+  readingAnchorWindowQuerySchema,
   readingBatchCommandActionResultSchema,
   readingBatchCommandRequestSchema,
   readingCountsActionResultSchema,
@@ -10,8 +13,14 @@ import {
   readingScopeCommandPreviewActionResultSchema,
   readingScopeCommandRequestSchema,
   readingScopeCommandScopeSchema,
+  readingScopePositionActionResultSchema,
+  readingScopeSchema,
   readingScopeUnreadCountActionResultSchema,
+  saveEntryReadingPositionRequestSchema,
+  saveReadingScopePositionRequestSchema,
+  type ReadingAnchorWindowQuery,
   type ReadingEntriesQuery,
+  type ReadingScope,
   type ReadingScopeCommandScope,
 } from '@agent-collab/contracts';
 import { os } from '@orpc/server';
@@ -67,6 +76,38 @@ export const commandScope = os
     readingScopeCommandActionResultSchema.parse(await requestJson('/api/reading/scope-commands', jsonPost(input))),
   );
 
+export const getEntryPosition = os
+  .input(z.object({ entryId: z.string().min(1) }).strict())
+  .handler(async ({ input }) =>
+    entryReadingPositionActionResultSchema.parse(await requestJson(entryReadingPositionPath(input.entryId))),
+  );
+
+export const saveEntryPosition = os
+  .input(saveEntryReadingPositionRequestSchema.extend({ entryId: z.string().min(1) }))
+  .handler(async ({ input }) =>
+    entryReadingPositionActionResultSchema.parse(
+      await requestJson(entryReadingPositionPath(input.entryId), jsonPut({ progress: input.progress })),
+    ),
+  );
+
+export const getScopePosition = os
+  .input(readingScopeSchema)
+  .handler(async ({ input }) =>
+    readingScopePositionActionResultSchema.parse(await requestJson(readingScopePositionPath(input))),
+  );
+
+export const saveScopePosition = os
+  .input(saveReadingScopePositionRequestSchema)
+  .handler(async ({ input }) =>
+    readingScopePositionActionResultSchema.parse(await requestJson('/api/reading/scope-position', jsonPut(input))),
+  );
+
+export const getAnchorWindow = os
+  .input(readingAnchorWindowQuerySchema)
+  .handler(async ({ input }) =>
+    readingAnchorWindowActionResultSchema.parse(await requestJson(readingAnchorWindowPath(input))),
+  );
+
 export function readingEntriesPath(query: ReadingEntriesQuery): string {
   const parsed = readingEntriesQuerySchema.parse(query);
   const search = new URLSearchParams({ scope: parsed.scope.kind });
@@ -87,7 +128,23 @@ export function readingCommandPath(entryId: string): string {
   return `/api/reading/entries/${encodeURIComponent(entryId)}/commands`;
 }
 
-function readingScopeSearchParams(scope: ReadingScopeCommandScope): URLSearchParams {
+export function entryReadingPositionPath(entryId: string): string {
+  return `/api/reading/entries/${encodeURIComponent(entryId)}/position`;
+}
+
+export function readingScopePositionPath(scope: ReadingScope): string {
+  return `/api/reading/scope-position?${readingScopeSearchParams(readingScopeSchema.parse(scope)).toString()}`;
+}
+
+export function readingAnchorWindowPath(query: ReadingAnchorWindowQuery): string {
+  const parsed = readingAnchorWindowQuerySchema.parse(query);
+  const search = readingScopeSearchParams(parsed.scope);
+  search.set('anchorEntryId', parsed.anchorEntryId);
+  search.set('limit', String(parsed.limit));
+  return `/api/reading/anchor-window?${search.toString()}`;
+}
+
+function readingScopeSearchParams(scope: ReadingScope): URLSearchParams {
   const search = new URLSearchParams({ scope: scope.kind });
   if (scope.kind === 'feed') search.set('feedId', scope.feedId);
   if (scope.kind === 'folder') search.set('folderId', scope.folderId);
@@ -100,6 +157,10 @@ function jsonPost(body: unknown): RequestInit {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
   };
+}
+
+function jsonPut(body: unknown): RequestInit {
+  return { ...jsonPost(body), method: 'PUT' };
 }
 
 async function requestJson(path: string, init?: RequestInit): Promise<unknown> {

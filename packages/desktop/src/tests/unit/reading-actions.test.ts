@@ -4,10 +4,15 @@ const readingClient = vi.hoisted(() => ({
   commandBatch: vi.fn(),
   commandEntry: vi.fn(),
   commandScope: vi.fn(),
+  getAnchorWindow: vi.fn(),
   getCounts: vi.fn(),
+  getEntryPosition: vi.fn(),
+  getScopePosition: vi.fn(),
   getScopeUnreadCount: vi.fn(),
   listEntries: vi.fn(),
   previewScopeCommand: vi.fn(),
+  saveEntryPosition: vi.fn(),
+  saveScopePosition: vi.fn(),
 }));
 
 vi.mock('@/ipc/manager', () => ({ ipc: { client: { reading: readingClient } } }));
@@ -17,10 +22,15 @@ import {
   commandReadingEntry,
   commandReadingScope,
   getReadingCounts,
+  getEntryReadingPosition,
+  getReadingAnchorWindow,
+  getReadingScopePosition,
   getReadingScopeUnreadCount,
   listReadingEntries,
   previewReadingScopeCommand,
   ReadingActionError,
+  saveEntryReadingPosition,
+  saveReadingScopePosition,
 } from '@/actions/reading';
 
 beforeEach(() => vi.clearAllMocks());
@@ -39,6 +49,16 @@ function readState(entryId: string, readAtMs: number | null) {
     isArchived: false,
     archivedAtMs: null,
   };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+  return { promise, reject, resolve };
 }
 
 describe('reading renderer actions', () => {
@@ -166,5 +186,118 @@ describe('reading renderer actions', () => {
     await expect(commandReadingBatch(request)).rejects.toThrow(
       'Reading batch response entry ids do not match the requested entries',
     );
+  });
+
+  test('parses entry and scope positions plus anchor windows after IPC', async () => {
+    const scope = { kind: 'feed' as const, feedId: 'feed-1' };
+    const entryPosition = { entryId: 'entry-1', progress: 0.4, updatedAtMs: 100 };
+    const scopePosition = { scope, anchorEntryId: 'entry-1', updatedAtMs: 200 };
+    readingClient.getEntryPosition.mockResolvedValue({ success: true, data: { position: entryPosition } });
+    readingClient.saveEntryPosition.mockResolvedValue({ success: true, data: { position: entryPosition } });
+    readingClient.getScopePosition.mockResolvedValue({ success: true, data: { position: scopePosition } });
+    readingClient.saveScopePosition.mockResolvedValue({ success: true, data: { position: scopePosition } });
+    readingClient.getAnchorWindow.mockResolvedValue({
+      success: true,
+      data: { status: 'unavailable', anchorEntryId: 'entry-1' },
+    });
+
+    await expect(getEntryReadingPosition('entry-1')).resolves.toEqual(entryPosition);
+    await expect(saveEntryReadingPosition('entry-1', 0.4)).resolves.toEqual(entryPosition);
+    await expect(getReadingScopePosition(scope)).resolves.toEqual(scopePosition);
+    await expect(saveReadingScopePosition(scope, 'entry-1')).resolves.toEqual(scopePosition);
+    await expect(getReadingAnchorWindow({ scope, anchorEntryId: 'entry-1', limit: 25 })).resolves.toEqual({
+      status: 'unavailable',
+      anchorEntryId: 'entry-1',
+    });
+    expect(readingClient.saveEntryPosition).toHaveBeenCalledWith({ entryId: 'entry-1', progress: 0.4 });
+    expect(readingClient.saveScopePosition).toHaveBeenCalledWith({ scope, anchorEntryId: 'entry-1' });
+
+    readingClient.getEntryPosition.mockResolvedValueOnce({
+      success: false,
+      error: { code: 'ENTRY_NOT_FOUND', message: 'Missing', requestId: 'position-request' },
+    });
+    await expect(getEntryReadingPosition('missing')).rejects.toMatchObject({
+      code: 'ENTRY_NOT_FOUND',
+      requestId: 'position-request',
+    });
+  });
+
+  test('rejects schema-valid position responses that are bound to another request identity', async () => {
+    const scope = { kind: 'feed' as const, feedId: 'feed-1' };
+    const otherScope = { kind: 'feed' as const, feedId: 'feed-2' };
+    readingClient.getEntryPosition.mockResolvedValue({
+      success: true,
+      data: { position: { entryId: 'entry-2', progress: 0.4, updatedAtMs: 100 } },
+    });
+    await expect(getEntryReadingPosition('entry-1')).rejects.toThrow(
+      'Entry reading position id mismatch: expected entry-1, received entry-2',
+    );
+
+    readingClient.getScopePosition.mockResolvedValue({
+      success: true,
+      data: { position: { scope: otherScope, anchorEntryId: 'entry-1', updatedAtMs: 200 } },
+    });
+    await expect(getReadingScopePosition(scope)).rejects.toThrow(
+      'Reading scope position response scope does not match the request',
+    );
+
+    readingClient.saveScopePosition.mockResolvedValue({
+      success: true,
+      data: { position: { scope, anchorEntryId: 'entry-2', updatedAtMs: 200 } },
+    });
+    await expect(saveReadingScopePosition(scope, 'entry-1')).rejects.toThrow(
+      'Reading scope position anchor id mismatch: expected entry-1, received entry-2',
+    );
+
+    readingClient.getAnchorWindow.mockResolvedValue({
+      success: true,
+      data: { status: 'unavailable', anchorEntryId: 'entry-2' },
+    });
+    await expect(getReadingAnchorWindow({ scope, anchorEntryId: 'entry-1', limit: 25 })).rejects.toThrow(
+      'Reading anchor window id mismatch: expected entry-1, received entry-2',
+    );
+  });
+
+  test('serializes writes for the same entry and scope so an older response cannot overwrite newer progress', async () => {
+    const firstEntryWrite = deferred<unknown>();
+    readingClient.saveEntryPosition.mockReturnValueOnce(firstEntryWrite.promise).mockResolvedValueOnce({
+      success: true,
+      data: { position: { entryId: 'entry-1', progress: 0.8, updatedAtMs: 200 } },
+    });
+    const entryWriteOne = saveEntryReadingPosition('entry-1', 0.2);
+    const entryWriteTwo = saveEntryReadingPosition('entry-1', 0.8);
+    await Promise.resolve();
+    expect(readingClient.saveEntryPosition).toHaveBeenCalledTimes(1);
+    firstEntryWrite.resolve({
+      success: true,
+      data: { position: { entryId: 'entry-1', progress: 0.2, updatedAtMs: 100 } },
+    });
+    await expect(entryWriteOne).resolves.toMatchObject({ progress: 0.2 });
+    await expect(entryWriteTwo).resolves.toMatchObject({ progress: 0.8 });
+    expect(readingClient.saveEntryPosition.mock.calls).toEqual([
+      [{ entryId: 'entry-1', progress: 0.2 }],
+      [{ entryId: 'entry-1', progress: 0.8 }],
+    ]);
+
+    const scope = { kind: 'folder' as const, folderId: 'folder-1' };
+    const firstScopeWrite = deferred<unknown>();
+    readingClient.saveScopePosition.mockReturnValueOnce(firstScopeWrite.promise).mockResolvedValueOnce({
+      success: true,
+      data: { position: { scope, anchorEntryId: 'entry-2', updatedAtMs: 400 } },
+    });
+    const scopeWriteOne = saveReadingScopePosition(scope, 'entry-1');
+    const scopeWriteTwo = saveReadingScopePosition(scope, 'entry-2');
+    await Promise.resolve();
+    expect(readingClient.saveScopePosition).toHaveBeenCalledTimes(1);
+    firstScopeWrite.resolve({
+      success: true,
+      data: { position: { scope, anchorEntryId: 'entry-1', updatedAtMs: 300 } },
+    });
+    await expect(scopeWriteOne).resolves.toMatchObject({ anchorEntryId: 'entry-1' });
+    await expect(scopeWriteTwo).resolves.toMatchObject({ anchorEntryId: 'entry-2' });
+    expect(readingClient.saveScopePosition.mock.calls).toEqual([
+      [{ scope, anchorEntryId: 'entry-1' }],
+      [{ scope, anchorEntryId: 'entry-2' }],
+    ]);
   });
 });

@@ -8,7 +8,7 @@
 - `src/net/`：Feed 与媒体共用的 HTTP(S) URL、公网地址和逐跳重定向基础策略。
 - `src/media/`：受控远程图片抓取、请求合并和磁盘 LRU 缓存。
 - `src/folder/`：Folder CRUD、安全删除、子树移动和 Feed 归属变更的服务编排。
-- `src/reading/`：七类阅读范围、计数、单篇/显式批量状态命令和范围全部已读的服务编排。
+- `src/reading/`：七类阅读范围、计数、单篇/显式批量状态命令、范围全部已读、正文/时间线位置和 anchor window 的服务编排。
 - `src/http/`：统一响应构造。
 - `src/middleware/`：请求上下文、日志和错误映射。
 - `src/routes/`：Hono 路由组合。
@@ -47,10 +47,14 @@
 - `005_entry_reading_state` 将升级前已有 Entry 以自身 `created_at_ms` 回填为已读；缺失状态行是数据库完整性错误，查询不得用 `COALESCE` 或默认未读掩盖。不得提前创建没有契约和用例支撑的搜索或 AI 表。
 - `006_reading_collections` 必须位于 005 与 007 之间，向 `entry_reading_states` 增加 `starred_at_ms`、`saved_for_later_at_ms`、`archived_at_ms` 及对应 partial order indexes。迁移测试要手工构造只应用到 005 的真实文件库，再验证 006/007 顺序、旧状态保留、索引和重复 initialize；不能先运行当前完整 initialize 冒充旧库。
 - `007_folder_editing` 补齐 Folder 层级约束。rename/move 必须在一个 transaction 内先给受影响子树写入临时唯一 key，再按 parent -> child 写入最终 `path_key`；同级重名、缺父级和移动成环显式失败，不能留下半搬迁子树。
+- `008_reading_positions` 在 007 后创建 `entry_reading_positions` 与 `reading_scope_positions`。正文 progress 必须受 `0..1` check 约束；scope kind/ref 必须一致；Entry 删除级联正文位置并将 scope anchor 置空。迁移测试从真实只到 007 的文件库升级，验证旧 reading facts、幂等 initialize 与 close/reopen。
 - OPML 确认导入先用一个 transaction 批量 get-or-create 全部显式 `folderPaths`，再逐项处理 Feed。任一路径创建失败时整批 Folder 回滚；后续 Feed 失败不删除已经确认的空文件夹层级。
 - Folder 阅读范围使用同一个 recursive CTE predicate 覆盖目标 Folder 与全部后代，并复用于 page、scope unread count、mark-read preview 与 commit。不得为四条路径分别实现层级遍历。
 - inbox/unread/feed/folder 查询统一排除 archived；favorite 包含已归档收藏，later 要求 saved-for-later 且未归档，archive 只含归档。前三个集合范围按各自 timestamp DESC、entry_id DESC 排序，其余范围按 Entry created time DESC、id DESC；游标必须绑定完整 scope，不能跨范围复用。
 - 单篇与显式批量命令复用同一状态转换表。archive 原子设置 archived、将未读变为已读、清除 later、保留 starred；unarchive 只清 archived。批量 transaction 先验证全部 Entry/状态存在再写，任一缺失整批回滚，`affectedCount` 按前后确认 state 的实际变化计算。
+- 正文和 scope 位置 upsert 只在 progress/anchor 真正变化时更新，重复保存保持原 `updatedAtMs`。Feed 刷新命中既有 Entry 不得重置任何位置。
+- anchor window 必须复用普通阅读页的 scope membership、过滤、排序列与游标编码；available 从 anchor 开始向旧条目读取并报告 `hasNewerEntries`，anchor 不属于当前 filter 时返回 unavailable。Feed/folder scope 先验证真实 ID，不能把不存在范围当空窗口。
+- 每个 position/anchor HTTP success 都在生产路由边界解析共享 response schema；服务索引同步公开三个位置端点。
 
 参考：`packages/server/src/db/client.ts`、`src/db/schema.ts`、`src/db/client.test.ts`。
 

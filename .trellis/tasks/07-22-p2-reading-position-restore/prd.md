@@ -6,7 +6,7 @@
 
 ## Dependency
 
-- position migration/repository/service/routes/actions 可与文件夹任务并行；folder scope 与 `FeedWorkspace` 接线必须等待 `07-22-p2-folder-editing-opml` 和 collections/batch 的公共契约稳定，再按最新 ReadingScope 完成。
+- collections/batch、folder 与 `FeedWorkspace` 公共契约现已稳定；本任务按最新七类 `ReadingScope` 接线，folder scope 沿用递归后代语义。
 
 ## Requirements
 
@@ -20,12 +20,12 @@
 
 ## Acceptance Criteria
 
-- [ ] 明确打开 Entry 后恢复上次相对正文进度；初次进入任何 scope 仍保持右栏空状态。
-- [ ] 新文章插入后返回 scope 能定位旧 Entry 锚点，不依赖旧像素。
-- [ ] 已读/归档导致锚点离开过滤 scope 时返回显式 unavailable 并回到最新，不产生错误选择。
-- [ ] 所有定义 scope 的位置彼此隔离，Feed/folder id 不串位；搜索不写 timeline position。
-- [ ] 写入失败可见且不阻断阅读；重启真实文件型 SQLite 后可恢复。
-- [ ] 最窄测试、`bun run check` 与 `git diff --check` 通过。
+- [x] 明确打开 Entry 后恢复上次相对正文进度；初次进入任何 scope 仍保持右栏空状态。
+- [x] 新文章插入后返回 scope 能定位旧 Entry 锚点，不依赖旧像素。
+- [x] 已读/归档导致锚点离开过滤 scope 时返回显式 unavailable 并回到最新，不产生错误选择。
+- [x] 所有定义 scope 的位置彼此隔离，Feed/folder id 不串位；搜索不写 timeline position。
+- [x] 写入失败可见且不阻断阅读；重启真实文件型 SQLite 后可恢复。
+- [x] 最窄测试、`bun run check` 与 `git diff --check` 通过。
 
 ## Out of Scope
 
