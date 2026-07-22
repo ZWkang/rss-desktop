@@ -1,0 +1,8 @@
+{"file": ".trellis/spec/shared/index.md", "reason": "检查无静默丢弃、模拟成功和最终质量门"}
+{"file": ".trellis/spec/shared/opml-portability.md", "reason": "检查 file/session/atomic save 复用且类型隔离"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "检查 document 到 transaction 与 UI 的全数据流"}
+{"file": ".trellis/spec/guides/code-reuse-thinking-guide.md", "reason": "检查无平行身份规范化和位置格式"}
+{"file": ".trellis/spec/contracts/backend/index.md", "reason": "检查 strict versioned contract"}
+{"file": ".trellis/spec/contracts/frontend/index.md", "reason": "检查 Renderer 不接收路径/document"}
+{"file": ".trellis/spec/server/backend/index.md", "reason": "检查 preview 零写入、恢复原子性和幂等"}
+{"file": ".trellis/spec/desktop/frontend/index.md", "reason": "检查取消、重试、原子保存和可见错误"}

@@ -1,0 +1,7 @@
+{"file": ".trellis/spec/shared/index.md", "reason": "检查无级联、无静默搬移及最终质量门"}
+{"file": ".trellis/spec/shared/opml-portability.md", "reason": "检查空文件夹扩展未破坏 P1 OPML 边界"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "检查 mutation、recursive scope、IPC、UI 一致性"}
+{"file": ".trellis/spec/contracts/backend/index.md", "reason": "检查 folder/OPML 生产者契约"}
+{"file": ".trellis/spec/contracts/frontend/index.md", "reason": "检查桌面消费公共 schema"}
+{"file": ".trellis/spec/server/backend/index.md", "reason": "检查树事务、循环拒绝、真实计数与递归查询"}
+{"file": ".trellis/spec/desktop/frontend/index.md", "reason": "检查 disclosure/选择独立、失败保留和键盘语义"}

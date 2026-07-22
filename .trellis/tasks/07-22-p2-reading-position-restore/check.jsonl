@@ -1,0 +1,6 @@
+{"file": ".trellis/spec/shared/index.md", "reason": "检查位置与状态/抓取分离及错误可见性"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "检查 observe、save、window query、restore 全链路"}
+{"file": ".trellis/spec/contracts/backend/index.md", "reason": "检查唯一位置与窗口契约"}
+{"file": ".trellis/spec/contracts/frontend/index.md", "reason": "检查桌面运行时解析"}
+{"file": ".trellis/spec/server/backend/index.md", "reason": "检查真实 SQLite、scope 隔离和 anchor 稳定性"}
+{"file": ".trellis/spec/desktop/frontend/index.md", "reason": "检查无自动选择、scroll 竞争与非阻断失败"}

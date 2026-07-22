@@ -1,0 +1,6 @@
+{"file": ".trellis/spec/shared/index.md", "reason": "位置持久化边界、显式失败与质量门"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "位置从 DOM 观察到 SQLite 和恢复窗口的全链路"}
+{"file": ".trellis/spec/contracts/backend/index.md", "reason": "progress、scope position 与 anchor window 契约"}
+{"file": ".trellis/spec/contracts/frontend/index.md", "reason": "desktop 解析位置结果与 unavailable 状态"}
+{"file": ".trellis/spec/server/backend/index.md", "reason": "位置 migration、repository、稳定窗口与文件库测试"}
+{"file": ".trellis/spec/desktop/frontend/index.md", "reason": "滚动容器、节流、无自动打开和非阻断反馈"}

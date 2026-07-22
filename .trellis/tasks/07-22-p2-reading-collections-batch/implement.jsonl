@@ -1,0 +1,6 @@
+{"file": ".trellis/spec/shared/index.md", "reason": "状态写入、错误传播和质量门"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "单篇、批量、范围命令与计数全链路"}
+{"file": ".trellis/spec/contracts/backend/index.md", "reason": "状态命令、批量、scope、page 与 count 契约"}
+{"file": ".trellis/spec/contracts/frontend/index.md", "reason": "桌面解析服务端确认状态"}
+{"file": ".trellis/spec/server/backend/index.md", "reason": "迁移、事务、稳定排序和真实 changes"}
+{"file": ".trellis/spec/desktop/frontend/index.md", "reason": "选择保留、确认对话框、右栏保留和可见失败"}

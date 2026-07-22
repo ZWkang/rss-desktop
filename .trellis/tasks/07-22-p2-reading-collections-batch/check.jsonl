@@ -1,0 +1,6 @@
+{"file": ".trellis/spec/shared/index.md", "reason": "检查独立状态语义和失败显式性"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "检查 query、command、count、IPC、UI 数据流"}
+{"file": ".trellis/spec/contracts/backend/index.md", "reason": "检查 command/result 唯一契约"}
+{"file": ".trellis/spec/contracts/frontend/index.md", "reason": "检查 desktop 不伪造服务端状态"}
+{"file": ".trellis/spec/server/backend/index.md", "reason": "检查批量原子性、游标、scope SQL 与真实 affectedCount"}
+{"file": ".trellis/spec/desktop/frontend/index.md", "reason": "检查加载更多选择、确认、反向操作和可访问性"}

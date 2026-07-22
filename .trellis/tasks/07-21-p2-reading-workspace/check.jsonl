@@ -1,0 +1,8 @@
+{"file": ".trellis/spec/shared/index.md", "reason": "检查跨包契约、错误传播与最终质量门"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "检查六个子任务组合后的端到端数据流"}
+{"file": ".trellis/spec/guides/code-reuse-thinking-guide.md", "reason": "检查是否出现平行 DTO、重复状态或未复用基础设施"}
+{"file": ".trellis/spec/contracts/backend/index.md", "reason": "检查所有生产者通过共享 schema"}
+{"file": ".trellis/spec/contracts/frontend/index.md", "reason": "检查所有桌面消费者解析共享 schema"}
+{"file": ".trellis/spec/server/backend/index.md", "reason": "检查迁移、事务、查询、游标和真实 SQLite 测试"}
+{"file": ".trellis/spec/desktop/frontend/index.md", "reason": "检查三栏交互、键盘语义、IPC 与错误可见性"}
+{"file": ".trellis/spec/shared/opml-portability.md", "reason": "检查 OPML 安全、会话和原子文件边界未回归"}

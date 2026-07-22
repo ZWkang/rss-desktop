@@ -1,0 +1,7 @@
+{"file": ".trellis/spec/shared/index.md", "reason": "文件夹跨包契约、显式失败与质量门"}
+{"file": ".trellis/spec/shared/opml-portability.md", "reason": "保持 OPML 安全、预检、会话和原子文件边界"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "树写入、递归 scope、OPML 与 UI 全链路"}
+{"file": ".trellis/spec/contracts/backend/index.md", "reason": "Folder mutation、阻塞错误和 OPML 契约"}
+{"file": ".trellis/spec/contracts/frontend/index.md", "reason": "desktop 解析 folder/OPML 结果"}
+{"file": ".trellis/spec/server/backend/index.md", "reason": "SQLite 树事务、recursive CTE、route 与 OPML service"}
+{"file": ".trellis/spec/desktop/frontend/index.md", "reason": "树控件、Dialog、IPC 和可见失败"}

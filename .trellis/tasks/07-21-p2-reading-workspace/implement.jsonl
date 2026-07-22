@@ -1,0 +1,8 @@
+{"file": ".trellis/spec/shared/index.md", "reason": "P2 跨包边界、显式失败与全仓质量门"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "核对 contracts 到 SQLite 与 Renderer 的完整数据流"}
+{"file": ".trellis/spec/guides/code-reuse-thinking-guide.md", "reason": "复用现有 Feed、OPML、IPC、错误响应和工作台模式"}
+{"file": ".trellis/spec/contracts/backend/index.md", "reason": "阅读状态、文件夹、位置、搜索和备份公共契约"}
+{"file": ".trellis/spec/contracts/frontend/index.md", "reason": "桌面 action 对公共响应的运行时解析边界"}
+{"file": ".trellis/spec/server/backend/index.md", "reason": "SQLite migration、repository、service 与 HTTP 规范"}
+{"file": ".trellis/spec/desktop/frontend/index.md", "reason": "Electron IPC、文件协调、三栏交互与可见错误规范"}
+{"file": ".trellis/spec/shared/opml-portability.md", "reason": "扩展空文件夹往返时保持 P1 OPML 已成立边界"}

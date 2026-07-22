@@ -1,0 +1,8 @@
+{"file": ".trellis/spec/shared/index.md", "reason": "备份恢复边界、显式失败和质量门"}
+{"file": ".trellis/spec/shared/opml-portability.md", "reason": "复用并隔离原生文件会话与原子保存模式"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "export、preview、transaction restore、IPC、UI 全链路"}
+{"file": ".trellis/spec/guides/code-reuse-thinking-guide.md", "reason": "复用 URL normalization、folder path、state/position schema"}
+{"file": ".trellis/spec/contracts/backend/index.md", "reason": "versioned document、preview/result 公共契约"}
+{"file": ".trellis/spec/contracts/frontend/index.md", "reason": "desktop file/action 运行时解析"}
+{"file": ".trellis/spec/server/backend/index.md", "reason": "真实 SQLite identity resolution 与单事务恢复"}
+{"file": ".trellis/spec/desktop/frontend/index.md", "reason": "Electron 文件协调、Dialog、路径隔离与错误反馈"}

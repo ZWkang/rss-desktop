@@ -1,0 +1,7 @@
+{"file": ".trellis/spec/shared/index.md", "reason": "检查 P2/P3 边界、错误暴露和质量门"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "检查 projection 到 UI 的端到端一致性"}
+{"file": ".trellis/spec/guides/code-reuse-thinking-guide.md", "reason": "检查无平行 Entry/state/游标实现"}
+{"file": ".trellis/spec/contracts/backend/index.md", "reason": "检查 search 生产者共享 schema"}
+{"file": ".trellis/spec/contracts/frontend/index.md", "reason": "检查 desktop 消费者解析边界"}
+{"file": ".trellis/spec/server/backend/index.md", "reason": "检查真实 parse5/SQLite、原子投影与稳定分页"}
+{"file": ".trellis/spec/desktop/frontend/index.md", "reason": "检查空白查询、错误状态、清空和键盘语义"}

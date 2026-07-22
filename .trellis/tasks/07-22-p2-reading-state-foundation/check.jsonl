@@ -1,0 +1,7 @@
+{"file": ".trellis/spec/shared/index.md", "reason": "检查状态独立性、错误暴露和全仓质量门"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "检查 migration、query、command、IPC、UI 全链路"}
+{"file": ".trellis/spec/contracts/backend/index.md", "reason": "检查所有生产者使用唯一 runtime schema"}
+{"file": ".trellis/spec/contracts/frontend/index.md", "reason": "检查桌面消费者不信任 IPC 响应"}
+{"file": ".trellis/spec/server/backend/index.md", "reason": "检查真实 SQLite、事务和游标边界"}
+{"file": ".trellis/spec/desktop/frontend/index.md", "reason": "检查正文不阻断、无 optimistic 假状态和键盘语义"}
+{"file": ".trellis/spec/shared/reading-state.md", "reason": "检查迁移、范围分页、命令确认与桌面并发状态机的稳定阅读约束"}

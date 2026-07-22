@@ -1,0 +1,7 @@
+{"file": ".trellis/spec/shared/index.md", "reason": "本地搜索边界、显式失败与质量门"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "projection、query、IPC 与搜索 UI 全链路"}
+{"file": ".trellis/spec/guides/code-reuse-thinking-guide.md", "reason": "复用 ReadingEntry、游标、错误和 Feed 写入事务"}
+{"file": ".trellis/spec/contracts/backend/index.md", "reason": "search query/page 公共契约"}
+{"file": ".trellis/spec/contracts/frontend/index.md", "reason": "desktop search action 运行时解析"}
+{"file": ".trellis/spec/server/backend/index.md", "reason": "projection migration/materialization、真实 SQLite 查询"}
+{"file": ".trellis/spec/desktop/frontend/index.md", "reason": "搜索入口、结果状态、无自动选择和错误反馈"}

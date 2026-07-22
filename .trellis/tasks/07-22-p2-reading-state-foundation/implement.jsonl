@@ -1,0 +1,6 @@
+{"file": ".trellis/spec/shared/index.md", "reason": "阅读状态跨包边界、显式失败与质量门"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "状态从 SQLite 到三栏 UI 的完整数据流"}
+{"file": ".trellis/spec/contracts/backend/index.md", "reason": "ReadingEntry、scope、count 与 command 契约"}
+{"file": ".trellis/spec/contracts/frontend/index.md", "reason": "Renderer action 的共享响应解析"}
+{"file": ".trellis/spec/server/backend/index.md", "reason": "向前迁移、repository transaction、route 测试"}
+{"file": ".trellis/spec/desktop/frontend/index.md", "reason": "IPC、无自动选择、可见失败和可访问操作"}

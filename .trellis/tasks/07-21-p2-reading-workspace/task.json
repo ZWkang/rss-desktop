@@ -1,0 +1,33 @@
+{
+  "id": "p2-reading-workspace",
+  "name": "p2-reading-workspace",
+  "title": "规划与实现 P2 阅读工作台",
+  "description": "澄清并规划 P2 阅读工作台完成门，拆分为可独立 TDD 验收的子任务；在用户确认共同理解和启动实现前保持 planning。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": "desktop",
+  "priority": "P2",
+  "creator": "zwkang",
+  "assignee": "zwkang",
+  "createdAt": "2026-07-21",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "07-22-p2-reading-state-foundation",
+    "07-22-p2-reading-collections-batch",
+    "07-22-p2-reading-position-restore",
+    "07-22-p2-folder-editing-opml",
+    "07-22-p2-basic-search",
+    "07-22-p2-reading-data-portability"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}
