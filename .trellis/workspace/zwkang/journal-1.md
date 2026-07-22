@@ -258,7 +258,11 @@
 
 ### Main Changes
 
-(Add details)
+- 新增正文相对进度、七类阅读范围位置与 anchor-window 公共契约，并在 Desktop action 层精确绑定请求身份、串行同一位置写入。
+- 新增 `008_reading_positions`、真实文件 SQLite 升级/重开、位置 repository/service/routes 与七类 scope 稳定窗口。
+- 桌面端实现明确打开后的正文恢复、节流保存与 flush、图片布局竞争处理、跨批首可见锚点及 unavailable 回到最新。
+- 独立复核修复响应错配、并发旧进度覆盖、observer 锚点漂移、快速 scope 切换串位和非阻断错误不可见问题。
+- 新增七段式位置恢复 spec，并同步 contracts、server、desktop 规范与任务验收状态。
 
 ### Git Commits
 
@@ -307,7 +311,11 @@
 
 ### Testing
 
-- [OK] (Add test results)
+- [OK] `bun run check`：425/425
+- [OK] Contracts 57、Server 236、Desktop 118、CLI 5、Root 9
+- [OK] desktop package
+- [OK] 真实 packaged Electron E2E 2/2
+- [OK] `git diff --check`
 
 ### Status
 
@@ -315,7 +323,7 @@
 
 ### Next Steps
 
-- None - task complete
+- 无，本次正文与时间线位置恢复子任务已归档。
 
 
 ## Session 9: 完成后台 Feed 刷新调度
@@ -487,6 +495,40 @@
 | Hash | Message |
 |------|---------|
 | `f2848b8` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
+
+
+## Session 14: 完成 P2 正文与时间线位置恢复
+
+**Date**: 2026-07-22
+**Task**: 完成 P2 正文与时间线位置恢复
+**Package**: desktop
+**Branch**: `main`
+
+### Summary
+
+完成正文相对进度、七类阅读范围时间线锚点、稳定窗口、跨重启恢复及桌面滚动竞态处理，并通过独立复核与真实打包 E2E。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `4fd587e` | (see git log) |
 
 ### Testing
 
