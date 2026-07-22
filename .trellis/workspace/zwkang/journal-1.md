@@ -617,3 +617,37 @@
 ### Next Steps
 
 - None - task complete
+
+
+## Session 17: 完成 P2 阅读工作台集成验收
+
+**Date**: 2026-07-23
+**Task**: 完成 P2 阅读工作台集成验收
+**Package**: desktop
+**Branch**: `main`
+
+### Summary
+
+六个 P2 子任务全部完成并归档；在干净 HEAD 上完成 R7-R27 证据复核、P1 回归、全仓 474 项测试、desktop package 与 packaged Electron E2E 2/2，确认无 P3/P4 占位并归档父任务。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `34331bb` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
