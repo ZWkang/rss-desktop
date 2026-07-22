@@ -59,8 +59,27 @@
 
 ## 5. 父任务最终完成门
 
-- [ ] 六个子任务均 completed/archived，并行所有权、集成检查点和提交可追踪。
-- [ ] Parent PRD R7–R27 的每项行为均有至少一个跨层或用户可见测试证据。
-- [ ] P3/P4 能力没有占位接口、空索引、模型调用或不可用控件。
-- [ ] `bun run check` 与 `git diff --check` 通过。
-- [ ] 根 `design.md` 未修改；无静默降级、模拟成功或吞错。
+- [x] 六个子任务均 completed/archived，并行所有权、集成检查点和提交可追踪。
+- [x] Parent PRD R7–R27 的每项行为均有至少一个跨层或用户可见测试证据。
+- [x] P3/P4 能力没有占位接口、空索引、模型调用或不可用控件。
+- [x] `bun run check` 与 `git diff --check` 通过。
+- [x] 根 `design.md` 未修改；无静默降级、模拟成功或吞错。
+
+## 6. 最终集成证据
+
+父任务在干净 `HEAD=e22404c` 上完成独立 `trellis-check`，未使用工作区中另行保留的未提交改动：
+
+| Child | Work commit | Archive commit |
+| --- | --- | --- |
+| `07-22-p2-reading-state-foundation` | `6f821af` | `3dd495f` |
+| `07-22-p2-folder-editing-opml` | `6f821af` | `3dd495f` |
+| `07-22-p2-reading-collections-batch` | `f2848b8` | `d1e5fac` |
+| `07-22-p2-reading-position-restore` | `4fd587e` | `8117671` |
+| `07-22-p2-basic-search` | `865518d` | `7f53977` |
+| `07-22-p2-reading-data-portability` | `95ca6b7` | `398edce` |
+
+- R7–R27 已逐项映射到 contracts、真实 SQLite repository/service/route、Renderer action/组件或 packaged Electron 测试；旧库升级、阅读状态/批量、递归 Folder、位置恢复、跨归档搜索、OPML 空文件夹和阅读数据事务恢复均有公共边界证据。
+- P1 订阅、刷新、分页、HTML 清洗、安全外链、媒体代理/缓存、诊断与完整重启回归通过。
+- `bun run check`：Contracts 64、Server 260、Desktop 136、CLI 5、Root 9，共 474 项通过。
+- desktop package 通过，packaged Electron E2E 2/2 通过，`git diff --check` 通过，无遗留 Electron/sidecar 进程。
+- 根 `design.md` 的 blob 与基线一致；生产源码未发现 P3/P4 FTS、分词、向量、embedding、模型调用或不可用入口。
