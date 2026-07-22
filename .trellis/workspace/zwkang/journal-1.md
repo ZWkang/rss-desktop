@@ -583,3 +583,37 @@
 ### Next Steps
 
 - None - task complete
+
+
+## Session 16: 完成 P2 阅读数据备份与恢复
+
+**Date**: 2026-07-23
+**Task**: 完成 P2 阅读数据备份与恢复
+**Package**: desktop
+**Branch**: `main`
+
+### Summary
+
+完成严格 version 1 阅读数据导出、零副作用预览、稳定身份匹配、单事务恢复、Electron 原生文件协调与迁移区 UI；独立检查补齐 fsync 原子写、规范化重复检测、真实 HTTP/SQLite 和打包入口验证。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `95ca6b7` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
