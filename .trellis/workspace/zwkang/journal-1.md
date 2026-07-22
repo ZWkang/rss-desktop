@@ -216,7 +216,11 @@
 
 ### Main Changes
 
-(Add details)
+- 新增阅读集合状态协议与 `006_reading_collections` 数据库迁移，支持收藏、稍后读、归档及对应时间戳和索引。
+- 补齐七类阅读视图、五类计数、稳定游标排序、归档原子语义，以及显式条目批量命令和范围标记已读。
+- 桌面端新增收藏/稍后读/归档入口、官方 shadcn Checkbox、多选批量工具栏、单条操作与服务端确认后的状态同步。
+- 修复迁移测试覆盖、批量响应绑定、集合排序、离开视图后的选择清理，以及并发命令导致旧计数覆盖新状态的问题。
+- 同步 contracts、server、desktop 与 shared Trellis 规范，并归档当前子任务。
 
 ### Git Commits
 
@@ -264,7 +268,10 @@
 
 ### Testing
 
-- [OK] (Add test results)
+- [OK] `bun run check`
+- [OK] contracts 53、server 230、desktop 106、CLI 5、root 9
+- [OK] desktop Electron E2E 2/2
+- [OK] `git diff --check`
 
 ### Status
 
@@ -272,7 +279,7 @@
 
 ### Next Steps
 
-- None - task complete
+- 无，本次收藏、稍后读、归档与批量处理子任务已归档。
 
 
 ## Session 8: 完成 Feed 条件请求与抓取诊断
@@ -458,3 +465,37 @@
 ### 后续
 
 - 无，本次阅读基础与文件夹/OPML 子任务已归档。
+
+
+## Session 13: 完成 P2 收藏稍后读归档与批量处理
+
+**Date**: 2026-07-22
+**Task**: 完成 P2 收藏稍后读归档与批量处理
+**Package**: desktop
+**Branch**: `main`
+
+### Summary
+
+完成收藏、稍后读、归档、显式批量处理与跨页范围标记已读闭环，补齐协议、迁移、服务端、桌面端及自动化测试。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `f2848b8` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
