@@ -1,6 +1,7 @@
 import type { Entry, Feed } from '@agent-collab/contracts';
 import {
   apiErrorResponseSchema,
+  readingBatchCommandResponseSchema,
   readingCountsResponseSchema,
   readingEntriesResponseSchema,
   readingEntryCommandResponseSchema,
@@ -83,7 +84,13 @@ describe('/api/reading', () => {
     expect(page.data.entries[0]?.state.isRead).toBe(false);
 
     const countsResponse = await app.request('/api/reading/counts');
-    expect(readingCountsResponseSchema.parse(await countsResponse.json()).data).toEqual({ inbox: 1, unread: 1 });
+    expect(readingCountsResponseSchema.parse(await countsResponse.json()).data).toEqual({
+      inbox: 1,
+      unread: 1,
+      favorite: 0,
+      later: 0,
+      archive: 0,
+    });
 
     const commandResponse = await app.request(`/api/reading/entries/${encodeURIComponent(entry.id)}/commands`, {
       method: 'POST',
@@ -93,8 +100,18 @@ describe('/api/reading', () => {
     const command = readingEntryCommandResponseSchema.parse(await commandResponse.json());
     expect(commandResponse.status).toBe(200);
     expect(command.data).toEqual({
-      state: { entryId: entry.id, isRead: true, readAtMs: 500 },
-      counts: { inbox: 1, unread: 0 },
+      state: {
+        entryId: entry.id,
+        isRead: true,
+        readAtMs: 500,
+        isStarred: false,
+        starredAtMs: null,
+        isSavedForLater: false,
+        savedForLaterAtMs: null,
+        isArchived: false,
+        archivedAtMs: null,
+      },
+      counts: { inbox: 1, unread: 0, favorite: 0, later: 0, archive: 0 },
     });
 
     const unread = readingEntriesResponseSchema.parse(
@@ -105,7 +122,7 @@ describe('/api/reading', () => {
 
   test('rejects illegal scopes, cursors, JSON, commands, and missing entries with request ids', async () => {
     for (const path of [
-      '/api/reading/entries?scope=archive',
+      '/api/reading/entries?scope=unknown',
       '/api/reading/entries?scope=feed',
       '/api/reading/entries?scope=inbox&feedId=feed-1',
       '/api/reading/entries?scope=inbox&cursor=bad',
@@ -141,7 +158,7 @@ describe('/api/reading', () => {
     const badCommand = await app.request(`/api/reading/entries/${encodeURIComponent(entry.id)}/commands`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-request-id': 'bad-command' },
-      body: JSON.stringify({ command: 'archive' }),
+      body: JSON.stringify({ command: 'favorite' }),
     });
     expect(badCommand.status).toBe(400);
     expect(apiErrorResponseSchema.parse(await badCommand.json()).error).toMatchObject({
@@ -159,6 +176,53 @@ describe('/api/reading', () => {
       code: 'ENTRY_NOT_FOUND',
       requestId: 'missing-entry',
     });
+  });
+
+  test('applies an explicit batch through the public route and leaves every state unchanged on a missing id', async () => {
+    const secondEntry: Entry = {
+      ...entry,
+      id: 'entry-second',
+      sourceKey: 'source-second',
+      title: 'Second entry',
+      createdAtMs: 3,
+    };
+    createFeedRepository(database.connection).recordSuccessfulFetch(feed, [secondEntry], {
+      etag: null,
+      lastModified: null,
+    });
+
+    const response = await app.request('/api/reading/entries/batch-commands', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ entryIds: [entry.id, secondEntry.id], command: 'star' }),
+    });
+    expect(response.status).toBe(200);
+    const result = readingBatchCommandResponseSchema.parse(await response.json()).data;
+    expect(result.items.map((state) => state.entryId)).toEqual([entry.id, secondEntry.id]);
+    expect(result.affectedCount).toBe(2);
+    expect(result.counts.favorite).toBe(2);
+
+    const missing = await app.request('/api/reading/entries/batch-commands', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-request-id': 'missing-batch-entry' },
+      body: JSON.stringify({ entryIds: [entry.id, 'missing'], command: 'unstar' }),
+    });
+    expect(missing.status).toBe(404);
+    expect(apiErrorResponseSchema.parse(await missing.json()).error).toMatchObject({
+      code: 'ENTRY_NOT_FOUND',
+      requestId: 'missing-batch-entry',
+    });
+    const favorite = readingEntriesResponseSchema.parse(
+      await (await app.request('/api/reading/entries?scope=favorite')).json(),
+    ).data.entries;
+    expect(favorite.map((item) => item.entry.id)).toEqual([entry.id, secondEntry.id]);
+
+    const duplicate = await app.request('/api/reading/entries/batch-commands', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ entryIds: [entry.id, entry.id], command: 'star' }),
+    });
+    expect(duplicate.status).toBe(400);
   });
 
   test('does not hide a missing reading state behind an empty page', async () => {
@@ -210,7 +274,7 @@ describe('/api/reading', () => {
     expect(commandResponse.status).toBe(200);
     expect(readingScopeCommandResponseSchema.parse(await commandResponse.json()).data).toEqual({
       affectedCount: 1,
-      counts: { inbox: 1, unread: 0 },
+      counts: { inbox: 1, unread: 0, favorite: 0, later: 0, archive: 0 },
     });
   });
 

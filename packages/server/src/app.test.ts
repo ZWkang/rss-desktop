@@ -97,6 +97,7 @@ describe('createApp', () => {
       '/api/reading/scope-unread-count',
       '/api/reading/scope-commands/preview',
       '/api/reading/scope-commands',
+      '/api/reading/entries/batch-commands',
       '/api/reading/entries/:entryId/commands',
     ]);
     expect(parsed.data.requestId).toBe('root-request');
@@ -124,6 +125,7 @@ describe('createApp', () => {
       '/api/reading/scope-unread-count',
       '/api/reading/scope-commands/preview',
       '/api/reading/scope-commands',
+      '/api/reading/entries/batch-commands',
       '/api/reading/entries/:entryId/commands',
     ]);
   });

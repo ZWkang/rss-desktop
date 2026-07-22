@@ -1,18 +1,23 @@
-import { Database } from 'bun:sqlite';
+import { Database, type SQLQueryBindings } from 'bun:sqlite';
 
 import {
   entryReadingStateSchema,
+  readingBatchCommandRequestSchema,
   readingCountsSchema,
   readingEntriesQuerySchema,
   readingEntryCommandSchema,
   readingEntrySchema,
+  readingScopeSchema,
   readingScopeCommandRequestSchema,
   type EntryReadingState,
+  type ReadingBatchCommandRequest,
+  type ReadingBatchCommandResponse,
   type ReadingCounts,
   type ReadingEntriesQuery,
   type ReadingEntry,
   type ReadingEntryCommand,
   type ReadingScope,
+  type ReadingScopeCommandScope,
   type ReadingScopeCommandPreviewResponse,
   type ReadingScopeCommandRequest,
   type ReadingScopeCommandResponse,
@@ -47,7 +52,8 @@ export type ReadingRepository = {
   listEntries: (query: ReadingEntriesQuery) => ReadingPage;
   getCounts: () => ReadingCounts;
   setReadState: (entryId: string, command: ReadingEntryCommand['command'], atMs: number) => ReadingCommandResult;
-  getScopeUnreadCount: (scope: ReadingScope) => ReadingScopeUnreadCountResponse['data'];
+  commandBatch: (request: ReadingBatchCommandRequest, atMs: number) => ReadingBatchCommandResponse['data'];
+  getScopeUnreadCount: (scope: ReadingScopeCommandScope) => ReadingScopeUnreadCountResponse['data'];
   previewScopeCommand: (request: ReadingScopeCommandRequest) => ReadingScopeCommandPreviewResponse['data'];
   commandScope: (request: ReadingScopeCommandRequest, atMs: number) => ReadingScopeCommandResponse['data'];
 };
@@ -67,13 +73,23 @@ type ReadingRow = {
   created_at_ms: number;
   state_entry_id: string;
   read_at_ms: number | null;
+  starred_at_ms: number | null;
+  saved_for_later_at_ms: number | null;
+  archived_at_ms: number | null;
+  sort_at_ms: number;
 };
 
-type StateRow = { entry_id: string; read_at_ms: number | null };
+type StateRow = {
+  entry_id: string;
+  read_at_ms: number | null;
+  starred_at_ms: number | null;
+  saved_for_later_at_ms: number | null;
+  archived_at_ms: number | null;
+};
 type MissingStateRow = { id: string };
-type CountRow = { inbox: number; unread: number };
+type CountRow = { inbox: number; unread: number; favorite: number; later: number; archive: number };
 type ScalarCountRow = { count: number };
-type EntryCursor = { createdAtMs: number; id: string };
+type EntryCursor = { scope: ReadingScope; sortAtMs: number; id: string };
 
 type ScopeBindings = {
   $feedId: string | null;
@@ -95,8 +111,53 @@ const READING_SCOPE_MEMBERSHIP_SQL = `
   AND ($folderId IS NULL OR feeds.folder_id IN (SELECT id FROM folder_scope))
 `;
 
+type ReadingCommandMutation = {
+  sql: string;
+  parameters: (atMs: number, entryId: string) => SQLQueryBindings[];
+};
+
+const READING_COMMAND_MUTATIONS: Record<ReadingEntryCommand['command'], ReadingCommandMutation> = {
+  'mark-read': {
+    sql: 'UPDATE entry_reading_states SET read_at_ms = COALESCE(read_at_ms, ?) WHERE entry_id = ?',
+    parameters: (atMs, entryId) => [atMs, entryId],
+  },
+  'mark-unread': {
+    sql: 'UPDATE entry_reading_states SET read_at_ms = NULL WHERE entry_id = ?',
+    parameters: (_atMs, entryId) => [entryId],
+  },
+  star: {
+    sql: 'UPDATE entry_reading_states SET starred_at_ms = COALESCE(starred_at_ms, ?) WHERE entry_id = ?',
+    parameters: (atMs, entryId) => [atMs, entryId],
+  },
+  unstar: {
+    sql: 'UPDATE entry_reading_states SET starred_at_ms = NULL WHERE entry_id = ?',
+    parameters: (_atMs, entryId) => [entryId],
+  },
+  'save-for-later': {
+    sql: `UPDATE entry_reading_states
+          SET saved_for_later_at_ms = COALESCE(saved_for_later_at_ms, ?)
+          WHERE entry_id = ?`,
+    parameters: (atMs, entryId) => [atMs, entryId],
+  },
+  'remove-from-later': {
+    sql: 'UPDATE entry_reading_states SET saved_for_later_at_ms = NULL WHERE entry_id = ?',
+    parameters: (_atMs, entryId) => [entryId],
+  },
+  archive: {
+    sql: `UPDATE entry_reading_states
+          SET archived_at_ms = COALESCE(archived_at_ms, ?),
+              read_at_ms = COALESCE(read_at_ms, ?),
+              saved_for_later_at_ms = NULL
+          WHERE entry_id = ?`,
+    parameters: (atMs, entryId) => [atMs, atMs, entryId],
+  },
+  unarchive: {
+    sql: 'UPDATE entry_reading_states SET archived_at_ms = NULL WHERE entry_id = ?',
+    parameters: (_atMs, entryId) => [entryId],
+  },
+};
+
 export function createReadingRepository(connection: Database): ReadingRepository {
-  const hasArchivedState = hasTableColumn(connection, 'entry_reading_states', 'archived_at_ms');
   const commandTransaction = connection.transaction(
     (entryId: string, command: ReadingEntryCommand['command'], atMs: number): ReadingCommandResult => {
       readingEntryCommandSchema.parse({ command });
@@ -111,15 +172,34 @@ export function createReadingRepository(connection: Database): ReadingRepository
       }
       requireState(connection, entryId);
 
-      if (command === 'mark-read') {
-        connection
-          .query('UPDATE entry_reading_states SET read_at_ms = COALESCE(read_at_ms, ?) WHERE entry_id = ?')
-          .run(atMs, entryId);
-      } else {
-        connection.query('UPDATE entry_reading_states SET read_at_ms = NULL WHERE entry_id = ?').run(entryId);
-      }
+      applyReadingCommandMutation(connection, entryId, command, atMs);
 
       return { state: requireState(connection, entryId), counts: getCounts(connection) };
+    },
+  );
+  const batchCommandTransaction = connection.transaction(
+    (request: ReadingBatchCommandRequest, atMs: number): ReadingBatchCommandResponse['data'] => {
+      const parsed = readingBatchCommandRequestSchema.parse(request);
+      assertReadingCommandTimestamp(atMs);
+      const before = parsed.entryIds.map((entryId) => {
+        const existingEntry = connection
+          .query<{ id: string }, string>('SELECT id FROM entries WHERE id = ?')
+          .get(entryId);
+        if (existingEntry === null) {
+          throw new ReadingRepositoryError('ENTRY_NOT_FOUND', `Entry not found: ${entryId}`);
+        }
+        return requireState(connection, entryId);
+      });
+
+      const items = parsed.entryIds.map((entryId) => {
+        applyReadingCommandMutation(connection, entryId, parsed.command, atMs);
+        return requireState(connection, entryId);
+      });
+      const affectedCount = items.reduce(
+        (count, state, index) => count + (isSameReadingState(before[index], state) ? 0 : 1),
+        0,
+      );
+      return { items, affectedCount, counts: getCounts(connection) };
     },
   );
   const scopeCommandTransaction = connection.transaction(
@@ -129,7 +209,6 @@ export function createReadingRepository(connection: Database): ReadingRepository
       const bindings = resolveScopeBindings(connection, parsed.scope);
       assertReadingStateIntegrity(connection, bindings);
 
-      const archivedPredicate = hasArchivedState ? 'AND entry_reading_states.archived_at_ms IS NULL' : '';
       const result = connection
         .query<unknown, ScopeBindings & { $atMs: number }>(
           `
@@ -137,7 +216,7 @@ export function createReadingRepository(connection: Database): ReadingRepository
           UPDATE entry_reading_states
           SET read_at_ms = COALESCE(read_at_ms, $atMs)
           WHERE read_at_ms IS NULL
-            ${archivedPredicate}
+            AND entry_reading_states.archived_at_ms IS NULL
             AND EXISTS (
               SELECT 1
               FROM entries
@@ -149,31 +228,54 @@ export function createReadingRepository(connection: Database): ReadingRepository
         )
         .run({ ...bindings, $atMs: atMs });
 
-      return { affectedCount: result.changes, counts: getCounts(connection, hasArchivedState) };
+      return { affectedCount: result.changes, counts: getCounts(connection) };
     },
   );
 
   return {
-    listEntries: (query) => listEntries(connection, query, hasArchivedState),
-    getCounts: () => getCounts(connection, hasArchivedState),
+    listEntries: (query) => listEntries(connection, query),
+    getCounts: () => getCounts(connection),
     setReadState: (entryId, command, atMs) => commandTransaction(entryId, command, atMs),
-    getScopeUnreadCount: (scope) => getScopeUnreadCount(connection, scope, hasArchivedState),
+    commandBatch: (request, atMs) => batchCommandTransaction(request, atMs),
+    getScopeUnreadCount: (scope) => getScopeUnreadCount(connection, scope),
     previewScopeCommand: (request) => {
       const parsed = readingScopeCommandRequestSchema.parse(request);
-      const { unreadCount } = getScopeUnreadCount(connection, parsed.scope, hasArchivedState);
+      const { unreadCount } = getScopeUnreadCount(connection, parsed.scope);
       return { candidateCount: unreadCount };
     },
     commandScope: (request, atMs) => scopeCommandTransaction(request, atMs),
   };
 }
 
-function listEntries(connection: Database, query: ReadingEntriesQuery, hasArchivedState: boolean): ReadingPage {
+function applyReadingCommandMutation(
+  connection: Database,
+  entryId: string,
+  command: ReadingEntryCommand['command'],
+  atMs: number,
+): void {
+  const mutation = READING_COMMAND_MUTATIONS[command];
+  connection.run(mutation.sql, mutation.parameters(atMs, entryId));
+}
+
+function isSameReadingState(left: EntryReadingState | undefined, right: EntryReadingState): boolean {
+  return (
+    left !== undefined &&
+    left.readAtMs === right.readAtMs &&
+    left.starredAtMs === right.starredAtMs &&
+    left.savedForLaterAtMs === right.savedForLaterAtMs &&
+    left.archivedAtMs === right.archivedAtMs
+  );
+}
+
+function listEntries(connection: Database, query: ReadingEntriesQuery): ReadingPage {
   const parsed = readingEntriesQuerySchema.parse(query);
   const bindings = resolveScopeBindings(connection, parsed.scope);
   assertReadingStateIntegrity(connection, bindings);
   const cursor = parsed.cursor === undefined ? undefined : decodeCursor(parsed.cursor);
-  const unreadOnly = parsed.scope.kind === 'unread' ? 1 : 0;
-  const archivedPredicate = hasArchivedState ? 'AND entry_reading_states.archived_at_ms IS NULL' : '';
+  if (cursor !== undefined && !isSameReadingScope(cursor.scope, parsed.scope)) {
+    throw new ReadingRepositoryError('INVALID_READING_CURSOR', 'Invalid reading cursor');
+  }
+  const view = readingView(parsed.scope);
   const rows = connection
     .query<ReadingRow, ReadingPageBindings>(
       `
@@ -181,26 +283,28 @@ function listEntries(connection: Database, query: ReadingEntriesQuery, hasArchiv
       SELECT
         entries.*,
         entry_reading_states.entry_id AS state_entry_id,
-        entry_reading_states.read_at_ms
+        entry_reading_states.read_at_ms,
+        entry_reading_states.starred_at_ms,
+        entry_reading_states.saved_for_later_at_ms,
+        entry_reading_states.archived_at_ms,
+        ${view.sortColumn} AS sort_at_ms
       FROM entries
       INNER JOIN feeds ON feeds.id = entries.feed_id
       INNER JOIN entry_reading_states ON entry_reading_states.entry_id = entries.id
       WHERE ${READING_SCOPE_MEMBERSHIP_SQL}
-        AND ($unreadOnly = 0 OR entry_reading_states.read_at_ms IS NULL)
-        ${archivedPredicate}
+        AND ${view.filterSql}
         AND (
-          $cursorCreatedAtMs IS NULL
-          OR entries.created_at_ms < $cursorCreatedAtMs
-          OR (entries.created_at_ms = $cursorCreatedAtMs AND entries.id < $cursorId)
+          $cursorSortAtMs IS NULL
+          OR ${view.sortColumn} < $cursorSortAtMs
+          OR (${view.sortColumn} = $cursorSortAtMs AND entries.id < $cursorId)
         )
-      ORDER BY entries.created_at_ms DESC, entries.id DESC
+      ORDER BY ${view.sortColumn} DESC, entries.id DESC
       LIMIT $limit
     `,
     )
     .all({
       ...bindings,
-      $unreadOnly: unreadOnly,
-      $cursorCreatedAtMs: cursor?.createdAtMs ?? null,
+      $cursorSortAtMs: cursor?.sortAtMs ?? null,
       $cursorId: cursor?.id ?? null,
       $limit: parsed.limit + 1,
     });
@@ -211,7 +315,7 @@ function listEntries(connection: Database, query: ReadingEntriesQuery, hasArchiv
     entries: pageRows.map(mapReadingRow),
     nextCursor:
       rows.length > parsed.limit && lastRow !== undefined
-        ? encodeCursor({ createdAtMs: lastRow.created_at_ms, id: lastRow.id })
+        ? encodeCursor({ scope: parsed.scope, sortAtMs: lastRow.sort_at_ms, id: lastRow.id })
         : null,
   };
 }
@@ -219,43 +323,51 @@ function listEntries(connection: Database, query: ReadingEntriesQuery, hasArchiv
 type ReadingPageBindings = {
   $feedId: string | null;
   $folderId: string | null;
-  $unreadOnly: number;
-  $cursorCreatedAtMs: number | null;
+  $cursorSortAtMs: number | null;
   $cursorId: string | null;
   $limit: number;
 };
 
-function getCounts(
-  connection: Database,
-  hasArchivedState = hasTableColumn(connection, 'entry_reading_states', 'archived_at_ms'),
-): ReadingCounts {
+function getCounts(connection: Database): ReadingCounts {
   const bindings = resolveScopeBindings(connection, { kind: 'inbox' });
   assertReadingStateIntegrity(connection, bindings);
-  const archivedPredicate = hasArchivedState ? 'WHERE entry_reading_states.archived_at_ms IS NULL' : '';
   const row = connection
     .query<CountRow, []>(
       `
       SELECT
-        COUNT(*) AS inbox,
-        SUM(CASE WHEN entry_reading_states.read_at_ms IS NULL THEN 1 ELSE 0 END) AS unread
+        SUM(CASE WHEN entry_reading_states.archived_at_ms IS NULL THEN 1 ELSE 0 END) AS inbox,
+        SUM(CASE
+          WHEN entry_reading_states.archived_at_ms IS NULL AND entry_reading_states.read_at_ms IS NULL THEN 1
+          ELSE 0
+        END) AS unread,
+        SUM(CASE WHEN entry_reading_states.starred_at_ms IS NOT NULL THEN 1 ELSE 0 END) AS favorite,
+        SUM(CASE
+          WHEN entry_reading_states.archived_at_ms IS NULL
+            AND entry_reading_states.saved_for_later_at_ms IS NOT NULL THEN 1
+          ELSE 0
+        END) AS later,
+        SUM(CASE WHEN entry_reading_states.archived_at_ms IS NOT NULL THEN 1 ELSE 0 END) AS archive
       FROM entries
       INNER JOIN entry_reading_states ON entry_reading_states.entry_id = entries.id
-      ${archivedPredicate}
     `,
     )
     .get();
   if (row === null) throw new Error('Reading counts query returned no row');
-  return readingCountsSchema.parse({ inbox: row.inbox, unread: row.unread ?? 0 });
+  return readingCountsSchema.parse({
+    inbox: row.inbox ?? 0,
+    unread: row.unread ?? 0,
+    favorite: row.favorite ?? 0,
+    later: row.later ?? 0,
+    archive: row.archive ?? 0,
+  });
 }
 
 function getScopeUnreadCount(
   connection: Database,
-  scope: ReadingScope,
-  hasArchivedState: boolean,
+  scope: ReadingScopeCommandScope,
 ): ReadingScopeUnreadCountResponse['data'] {
   const bindings = resolveScopeBindings(connection, scope);
   assertReadingStateIntegrity(connection, bindings);
-  const archivedPredicate = hasArchivedState ? 'AND entry_reading_states.archived_at_ms IS NULL' : '';
   const row = connection
     .query<ScalarCountRow, ScopeBindings>(
       `
@@ -266,7 +378,7 @@ function getScopeUnreadCount(
       INNER JOIN entry_reading_states ON entry_reading_states.entry_id = entries.id
       WHERE ${READING_SCOPE_MEMBERSHIP_SQL}
         AND entry_reading_states.read_at_ms IS NULL
-        ${archivedPredicate}
+        AND entry_reading_states.archived_at_ms IS NULL
     `,
     )
     .get(bindings);
@@ -307,13 +419,6 @@ function assertReadingStateIntegrity(connection: Database, bindings: ScopeBindin
   }
 }
 
-function hasTableColumn(connection: Database, table: string, column: string): boolean {
-  return connection
-    .query<{ name: string }, []>(`PRAGMA table_info(${table})`)
-    .all()
-    .some((row) => row.name === column);
-}
-
 function assertReadingCommandTimestamp(atMs: number): void {
   if (!Number.isInteger(atMs) || atMs < 0) {
     throw new Error(`Reading command timestamp is invalid: ${atMs}`);
@@ -322,7 +427,10 @@ function assertReadingCommandTimestamp(atMs: number): void {
 
 function requireState(connection: Database, entryId: string): EntryReadingState {
   const row = connection
-    .query<StateRow, string>('SELECT entry_id, read_at_ms FROM entry_reading_states WHERE entry_id = ?')
+    .query<StateRow, string>(
+      `SELECT entry_id, read_at_ms, starred_at_ms, saved_for_later_at_ms, archived_at_ms
+       FROM entry_reading_states WHERE entry_id = ?`,
+    )
     .get(entryId);
   if (row === null) {
     throw new ReadingRepositoryError('READING_STATE_MISSING', `Reading state missing for entry: ${entryId}`);
@@ -331,6 +439,12 @@ function requireState(connection: Database, entryId: string): EntryReadingState 
     entryId: row.entry_id,
     isRead: row.read_at_ms !== null,
     readAtMs: row.read_at_ms,
+    isStarred: row.starred_at_ms !== null,
+    starredAtMs: row.starred_at_ms,
+    isSavedForLater: row.saved_for_later_at_ms !== null,
+    savedForLaterAtMs: row.saved_for_later_at_ms,
+    isArchived: row.archived_at_ms !== null,
+    archivedAtMs: row.archived_at_ms,
   });
 }
 
@@ -354,6 +468,12 @@ function mapReadingRow(row: ReadingRow): ReadingEntry {
       entryId: row.state_entry_id,
       isRead: row.read_at_ms !== null,
       readAtMs: row.read_at_ms,
+      isStarred: row.starred_at_ms !== null,
+      starredAtMs: row.starred_at_ms,
+      isSavedForLater: row.saved_for_later_at_ms !== null,
+      savedForLaterAtMs: row.saved_for_later_at_ms,
+      isArchived: row.archived_at_ms !== null,
+      archivedAtMs: row.archived_at_ms,
     },
   });
 }
@@ -372,14 +492,57 @@ function decodeCursor(value: string): EntryCursor {
   if (
     typeof candidate !== 'object' ||
     candidate === null ||
-    !('createdAtMs' in candidate) ||
-    !Number.isInteger(candidate.createdAtMs) ||
-    (candidate.createdAtMs as number) < 0 ||
+    !('scope' in candidate) ||
+    !('sortAtMs' in candidate) ||
+    !Number.isInteger(candidate.sortAtMs) ||
+    (candidate.sortAtMs as number) < 0 ||
     !('id' in candidate) ||
     typeof candidate.id !== 'string' ||
     candidate.id.length === 0
   ) {
     throw new ReadingRepositoryError('INVALID_READING_CURSOR', 'Invalid reading cursor');
   }
-  return { createdAtMs: candidate.createdAtMs as number, id: candidate.id };
+  const scope = readingScopeSchema.safeParse(candidate.scope);
+  if (!scope.success) throw new ReadingRepositoryError('INVALID_READING_CURSOR', 'Invalid reading cursor');
+  return { scope: scope.data, sortAtMs: candidate.sortAtMs as number, id: candidate.id };
+}
+
+function readingView(scope: ReadingScope): { filterSql: string; sortColumn: string } {
+  switch (scope.kind) {
+    case 'favorite':
+      return {
+        filterSql: 'entry_reading_states.starred_at_ms IS NOT NULL',
+        sortColumn: 'entry_reading_states.starred_at_ms',
+      };
+    case 'later':
+      return {
+        filterSql:
+          'entry_reading_states.saved_for_later_at_ms IS NOT NULL AND entry_reading_states.archived_at_ms IS NULL',
+        sortColumn: 'entry_reading_states.saved_for_later_at_ms',
+      };
+    case 'archive':
+      return {
+        filterSql: 'entry_reading_states.archived_at_ms IS NOT NULL',
+        sortColumn: 'entry_reading_states.archived_at_ms',
+      };
+    case 'unread':
+      return {
+        filterSql: 'entry_reading_states.read_at_ms IS NULL AND entry_reading_states.archived_at_ms IS NULL',
+        sortColumn: 'entries.created_at_ms',
+      };
+    case 'inbox':
+    case 'feed':
+    case 'folder':
+      return {
+        filterSql: 'entry_reading_states.archived_at_ms IS NULL',
+        sortColumn: 'entries.created_at_ms',
+      };
+  }
+}
+
+function isSameReadingScope(left: ReadingScope, right: ReadingScope): boolean {
+  if (left.kind !== right.kind) return false;
+  if (left.kind === 'feed' && right.kind === 'feed') return left.feedId === right.feedId;
+  if (left.kind === 'folder' && right.kind === 'folder') return left.folderId === right.folderId;
+  return true;
 }

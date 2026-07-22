@@ -1,4 +1,5 @@
 import {
+  commandBatch,
   commandEntry,
   commandScope,
   getCounts,
@@ -7,4 +8,12 @@ import {
   previewScopeCommand,
 } from './handlers';
 
-export const reading = { commandEntry, commandScope, getCounts, getScopeUnreadCount, listEntries, previewScopeCommand };
+export const reading = {
+  commandBatch,
+  commandEntry,
+  commandScope,
+  getCounts,
+  getScopeUnreadCount,
+  listEntries,
+  previewScopeCommand,
+};

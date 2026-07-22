@@ -265,6 +265,12 @@ export const entryReadingStateSchema = z
     entryId: z.string().min(1),
     isRead: z.boolean(),
     readAtMs: unixTimestampMsSchema.nullable(),
+    isStarred: z.boolean(),
+    starredAtMs: unixTimestampMsSchema.nullable(),
+    isSavedForLater: z.boolean(),
+    savedForLaterAtMs: unixTimestampMsSchema.nullable(),
+    isArchived: z.boolean(),
+    archivedAtMs: unixTimestampMsSchema.nullable(),
   })
   .strict()
   .superRefine((state, context) => {
@@ -274,6 +280,19 @@ export const entryReadingStateSchema = z
         message: 'isRead must be true exactly when readAtMs is present',
         path: ['isRead'],
       });
+    }
+    for (const [flag, timestamp, message] of [
+      ['isStarred', 'starredAtMs', 'isStarred must be true exactly when starredAtMs is present'],
+      [
+        'isSavedForLater',
+        'savedForLaterAtMs',
+        'isSavedForLater must be true exactly when savedForLaterAtMs is present',
+      ],
+      ['isArchived', 'archivedAtMs', 'isArchived must be true exactly when archivedAtMs is present'],
+    ] as const) {
+      if (state[flag] !== (state[timestamp] !== null)) {
+        context.addIssue({ code: 'custom', message, path: [flag] });
+      }
     }
   });
 
@@ -288,11 +307,18 @@ export const readingEntrySchema = z
     path: ['state', 'entryId'],
   });
 
-export const readingScopeSchema = z.discriminatedUnion('kind', [
+export const readingScopeCommandScopeSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('inbox') }).strict(),
   z.object({ kind: z.literal('unread') }).strict(),
   z.object({ kind: z.literal('feed'), feedId: z.string().min(1) }).strict(),
   z.object({ kind: z.literal('folder'), folderId: z.string().min(1) }).strict(),
+]);
+
+export const readingScopeSchema = z.discriminatedUnion('kind', [
+  ...readingScopeCommandScopeSchema.options,
+  z.object({ kind: z.literal('favorite') }).strict(),
+  z.object({ kind: z.literal('later') }).strict(),
+  z.object({ kind: z.literal('archive') }).strict(),
 ]);
 
 export const readingEntriesQuerySchema = z
@@ -319,6 +345,9 @@ export const readingCountsSchema = z
   .object({
     inbox: z.number().int().nonnegative(),
     unread: z.number().int().nonnegative(),
+    favorite: z.number().int().nonnegative(),
+    later: z.number().int().nonnegative(),
+    archive: z.number().int().nonnegative(),
   })
   .strict();
 
@@ -329,7 +358,20 @@ export const readingCountsResponseSchema = z
   })
   .strict();
 
-export const readingEntryCommandSchema = z.object({ command: z.enum(['mark-read', 'mark-unread']) }).strict();
+export const readingEntryCommandSchema = z
+  .object({
+    command: z.enum([
+      'mark-read',
+      'mark-unread',
+      'star',
+      'unstar',
+      'save-for-later',
+      'remove-from-later',
+      'archive',
+      'unarchive',
+    ]),
+  })
+  .strict();
 export const readingEntryCommandRequestSchema = readingEntryCommandSchema;
 
 export const readingEntryCommandResponseSchema = z
@@ -344,6 +386,59 @@ export const readingEntryCommandResponseSchema = z
   })
   .strict();
 
+const uniqueEntryIdsSchema = z
+  .array(z.string().min(1))
+  .min(1)
+  .superRefine((entryIds, context) => {
+    const seen = new Set<string>();
+    for (const [index, entryId] of entryIds.entries()) {
+      if (seen.has(entryId)) {
+        context.addIssue({ code: 'custom', message: 'Entry ids must be unique', path: [index] });
+      }
+      seen.add(entryId);
+    }
+  });
+
+export const readingBatchCommandRequestSchema = z
+  .object({
+    entryIds: uniqueEntryIdsSchema,
+    command: readingEntryCommandSchema.shape.command,
+  })
+  .strict();
+
+export const readingBatchCommandResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: z
+      .object({
+        items: z.array(entryReadingStateSchema),
+        affectedCount: z.number().int().nonnegative(),
+        counts: readingCountsSchema,
+      })
+      .strict()
+      .superRefine((data, context) => {
+        const seen = new Set<string>();
+        for (const [index, item] of data.items.entries()) {
+          if (seen.has(item.entryId)) {
+            context.addIssue({
+              code: 'custom',
+              message: 'Batch result entry ids must be unique',
+              path: ['items', index],
+            });
+          }
+          seen.add(item.entryId);
+        }
+        if (data.affectedCount > data.items.length) {
+          context.addIssue({
+            code: 'custom',
+            message: 'Batch affected count cannot exceed confirmed item count',
+            path: ['affectedCount'],
+          });
+        }
+      }),
+  })
+  .strict();
+
 export const readingScopeUnreadCountResponseSchema = z
   .object({
     success: z.literal(true),
@@ -353,7 +448,7 @@ export const readingScopeUnreadCountResponseSchema = z
 
 export const readingScopeCommandRequestSchema = z
   .object({
-    scope: readingScopeSchema,
+    scope: readingScopeCommandScopeSchema,
     command: z.literal('mark-read'),
   })
   .strict();
@@ -381,6 +476,10 @@ export const readingEntriesActionResultSchema = z.union([readingEntriesResponseS
 export const readingCountsActionResultSchema = z.union([readingCountsResponseSchema, apiErrorResponseSchema]);
 export const readingEntryCommandActionResultSchema = z.union([
   readingEntryCommandResponseSchema,
+  apiErrorResponseSchema,
+]);
+export const readingBatchCommandActionResultSchema = z.union([
+  readingBatchCommandResponseSchema,
   apiErrorResponseSchema,
 ]);
 export const readingScopeUnreadCountActionResultSchema = z.union([
@@ -849,6 +948,7 @@ export type RefreshFeedResponse = z.infer<typeof refreshFeedResponseSchema>;
 export type RefreshFeedActionResult = z.infer<typeof refreshFeedActionResultSchema>;
 export type ReadingEntry = z.infer<typeof readingEntrySchema>;
 export type ReadingScope = z.infer<typeof readingScopeSchema>;
+export type ReadingScopeCommandScope = z.infer<typeof readingScopeCommandScopeSchema>;
 export type ReadingEntriesQuery = z.infer<typeof readingEntriesQuerySchema>;
 export type ReadingEntriesResponse = z.infer<typeof readingEntriesResponseSchema>;
 export type ReadingEntriesActionResult = z.infer<typeof readingEntriesActionResultSchema>;
@@ -859,6 +959,9 @@ export type ReadingEntryCommand = z.infer<typeof readingEntryCommandSchema>;
 export type ReadingEntryCommandRequest = z.infer<typeof readingEntryCommandRequestSchema>;
 export type ReadingEntryCommandResponse = z.infer<typeof readingEntryCommandResponseSchema>;
 export type ReadingEntryCommandActionResult = z.infer<typeof readingEntryCommandActionResultSchema>;
+export type ReadingBatchCommandRequest = z.infer<typeof readingBatchCommandRequestSchema>;
+export type ReadingBatchCommandResponse = z.infer<typeof readingBatchCommandResponseSchema>;
+export type ReadingBatchCommandActionResult = z.infer<typeof readingBatchCommandActionResultSchema>;
 export type ReadingScopeUnreadCountResponse = z.infer<typeof readingScopeUnreadCountResponseSchema>;
 export type ReadingScopeUnreadCountActionResult = z.infer<typeof readingScopeUnreadCountActionResultSchema>;
 export type ReadingScopeCommandRequest = z.infer<typeof readingScopeCommandRequestSchema>;

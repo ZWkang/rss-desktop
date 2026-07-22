@@ -92,6 +92,26 @@ export const ENTRY_READING_STATE_SQL: readonly string[] = [
   `,
 ];
 
+export const READING_COLLECTIONS_MIGRATION_ID = '006_reading_collections';
+
+export const READING_COLLECTIONS_SQL: readonly string[] = [
+  'ALTER TABLE entry_reading_states ADD COLUMN starred_at_ms INTEGER CHECK (starred_at_ms IS NULL OR starred_at_ms >= 0)',
+  'ALTER TABLE entry_reading_states ADD COLUMN saved_for_later_at_ms INTEGER CHECK (saved_for_later_at_ms IS NULL OR saved_for_later_at_ms >= 0)',
+  'ALTER TABLE entry_reading_states ADD COLUMN archived_at_ms INTEGER CHECK (archived_at_ms IS NULL OR archived_at_ms >= 0)',
+  `CREATE INDEX entry_reading_states_starred_order_idx
+   ON entry_reading_states(starred_at_ms DESC, entry_id DESC)
+   WHERE starred_at_ms IS NOT NULL`,
+  `CREATE INDEX entry_reading_states_later_order_idx
+   ON entry_reading_states(saved_for_later_at_ms DESC, entry_id DESC)
+   WHERE saved_for_later_at_ms IS NOT NULL`,
+  `CREATE INDEX entry_reading_states_archived_order_idx
+   ON entry_reading_states(archived_at_ms DESC, entry_id DESC)
+   WHERE archived_at_ms IS NOT NULL`,
+  `CREATE INDEX entry_reading_states_unarchived_read_idx
+   ON entry_reading_states(read_at_ms, entry_id)
+   WHERE archived_at_ms IS NULL`,
+];
+
 export const FOLDER_EDITING_MIGRATION_ID = '007_folder_editing';
 
 export const FOLDER_EDITING_SQL: readonly string[] = [
@@ -110,5 +130,6 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
   { id: OPML_FOLDER_SCHEMA_MIGRATION_ID, statements: OPML_FOLDER_SCHEMA_SQL },
   { id: FEED_FETCH_DIAGNOSTICS_MIGRATION_ID, statements: FEED_FETCH_DIAGNOSTICS_SQL },
   { id: ENTRY_READING_STATE_MIGRATION_ID, statements: ENTRY_READING_STATE_SQL },
+  { id: READING_COLLECTIONS_MIGRATION_ID, statements: READING_COLLECTIONS_SQL },
   { id: FOLDER_EDITING_MIGRATION_ID, statements: FOLDER_EDITING_SQL },
 ];

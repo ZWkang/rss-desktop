@@ -1,14 +1,17 @@
 import {
+  readingBatchCommandRequestSchema,
   readingEntriesQuerySchema,
   readingEntryCommandSchema,
   readingScopeCommandRequestSchema,
-  readingScopeSchema,
+  readingScopeCommandScopeSchema,
   type ReadingCounts,
+  type ReadingBatchCommandRequest,
+  type ReadingBatchCommandResponse,
   type ReadingEntriesQuery,
   type ReadingEntriesResponse,
   type ReadingEntryCommand,
   type ReadingEntryCommandResponse,
-  type ReadingScope,
+  type ReadingScopeCommandScope,
   type ReadingScopeCommandPreviewResponse,
   type ReadingScopeCommandRequest,
   type ReadingScopeCommandResponse,
@@ -34,7 +37,8 @@ export type ReadingService = {
   listEntries: (query: ReadingEntriesQuery) => ReadingEntriesResponse['data'];
   getCounts: () => ReadingCounts;
   command: (entryId: string, request: ReadingEntryCommand) => ReadingEntryCommandResponse['data'];
-  getScopeUnreadCount: (scope: ReadingScope) => ReadingScopeUnreadCountResponse['data'];
+  commandBatch: (request: ReadingBatchCommandRequest) => ReadingBatchCommandResponse['data'];
+  getScopeUnreadCount: (scope: ReadingScopeCommandScope) => ReadingScopeUnreadCountResponse['data'];
   previewScopeCommand: (request: ReadingScopeCommandRequest) => ReadingScopeCommandPreviewResponse['data'];
   commandScope: (request: ReadingScopeCommandRequest) => ReadingScopeCommandResponse['data'];
 };
@@ -63,8 +67,16 @@ export function createReadingService(options: CreateReadingServiceOptions): Read
         throw mapRepositoryError(error);
       }
     },
+    commandBatch: (request) => {
+      const parsed = readingBatchCommandRequestSchema.parse(request);
+      try {
+        return options.repository.commandBatch(parsed, now());
+      } catch (error) {
+        throw mapRepositoryError(error);
+      }
+    },
     getScopeUnreadCount: (scope) => {
-      const parsed = readingScopeSchema.parse(scope);
+      const parsed = readingScopeCommandScopeSchema.parse(scope);
       try {
         return options.repository.getScopeUnreadCount(parsed);
       } catch (error) {

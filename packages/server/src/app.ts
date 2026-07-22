@@ -61,6 +61,7 @@ export function createApp(options: CreateAppOptions): App {
           '/api/reading/scope-unread-count',
           '/api/reading/scope-commands/preview',
           '/api/reading/scope-commands',
+          '/api/reading/entries/batch-commands',
           '/api/reading/entries/:entryId/commands',
         ],
         requestId: context.get('requestId'),

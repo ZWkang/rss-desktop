@@ -1,4 +1,5 @@
 import {
+  readingBatchCommandActionResultSchema,
   readingCountsActionResultSchema,
   readingEntriesActionResultSchema,
   readingEntryCommandActionResultSchema,
@@ -6,11 +7,13 @@ import {
   readingScopeCommandPreviewActionResultSchema,
   readingScopeUnreadCountActionResultSchema,
   type ReadingCounts,
+  type ReadingBatchCommandRequest,
+  type ReadingBatchCommandResponse,
   type ReadingEntriesQuery,
   type ReadingEntriesResponse,
   type ReadingEntryCommand,
   type ReadingEntryCommandResponse,
-  type ReadingScope,
+  type ReadingScopeCommandScope,
   type ReadingScopeCommandRequest,
   type ReadingScopeCommandResponse,
 } from '@agent-collab/contracts';
@@ -51,7 +54,21 @@ export async function commandReadingEntry(
   return result;
 }
 
-export async function getReadingScopeUnreadCount(scope: ReadingScope): Promise<number> {
+export async function commandReadingBatch(
+  request: ReadingBatchCommandRequest,
+): Promise<ReadingBatchCommandResponse['data']> {
+  const result = unwrap(readingBatchCommandActionResultSchema.parse(await ipc.client.reading.commandBatch(request)));
+  const requestedEntryIds = new Set(request.entryIds);
+  if (
+    result.items.length !== request.entryIds.length ||
+    result.items.some((item) => !requestedEntryIds.has(item.entryId))
+  ) {
+    throw new Error('Reading batch response entry ids do not match the requested entries');
+  }
+  return result;
+}
+
+export async function getReadingScopeUnreadCount(scope: ReadingScopeCommandScope): Promise<number> {
   return unwrap(readingScopeUnreadCountActionResultSchema.parse(await ipc.client.reading.getScopeUnreadCount(scope)))
     .unreadCount;
 }

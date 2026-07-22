@@ -4,7 +4,21 @@ import { ReadingRepositoryError, type ReadingRepository } from '../db/reading-re
 import { createReadingService, ReadingServiceError } from './service';
 
 const emptyPage = { entries: [], nextCursor: null };
-const counts = { inbox: 1, unread: 1 };
+const counts = { inbox: 1, unread: 1, favorite: 0, later: 0, archive: 0 };
+
+function readState(entryId: string, readAtMs: number) {
+  return {
+    entryId,
+    isRead: true,
+    readAtMs,
+    isStarred: false,
+    starredAtMs: null,
+    isSavedForLater: false,
+    savedForLaterAtMs: null,
+    isArchived: false,
+    archivedAtMs: null,
+  } as const;
+}
 
 describe('reading service', () => {
   test('uses server time for commands and returns repository-confirmed state and counts', () => {
@@ -15,16 +29,20 @@ describe('reading service', () => {
       getScopeUnreadCount: () => ({ unreadCount: 1 }),
       previewScopeCommand: () => ({ candidateCount: 1 }),
       commandScope: () => ({ affectedCount: 1, counts }),
+      commandBatch: () => ({ items: [], affectedCount: 0, counts }),
       setReadState: (...args) => {
         calls.push(args);
-        return { state: { entryId: args[0], isRead: true, readAtMs: args[2] }, counts: { inbox: 1, unread: 0 } };
+        return {
+          state: readState(args[0], args[2]),
+          counts: { inbox: 1, unread: 0, favorite: 0, later: 0, archive: 0 },
+        };
       },
     };
     const service = createReadingService({ repository, now: () => 321 });
 
     expect(service.command('entry-1', { command: 'mark-read' })).toEqual({
-      state: { entryId: 'entry-1', isRead: true, readAtMs: 321 },
-      counts: { inbox: 1, unread: 0 },
+      state: readState('entry-1', 321),
+      counts: { inbox: 1, unread: 0, favorite: 0, later: 0, archive: 0 },
     });
     expect(calls).toEqual([['entry-1', 'mark-read', 321]]);
     expect(service.getCounts()).toEqual(counts);
@@ -40,6 +58,7 @@ describe('reading service', () => {
       getScopeUnreadCount: () => ({ unreadCount: 1 }),
       previewScopeCommand: () => ({ candidateCount: 1 }),
       commandScope: () => ({ affectedCount: 1, counts }),
+      commandBatch: () => ({ items: [], affectedCount: 0, counts }),
       setReadState: () => {
         throw new ReadingRepositoryError('ENTRY_NOT_FOUND', 'Entry not found: missing');
       },
@@ -65,8 +84,9 @@ describe('reading service', () => {
     const repository: ReadingRepository = {
       listEntries: () => emptyPage,
       getCounts: () => counts,
+      commandBatch: () => ({ items: [], affectedCount: 0, counts }),
       setReadState: () => ({
-        state: { entryId: 'entry-1', isRead: true, readAtMs: 1 },
+        state: readState('entry-1', 1),
         counts,
       }),
       getScopeUnreadCount: (receivedScope) => {
@@ -79,7 +99,7 @@ describe('reading service', () => {
       },
       commandScope: (request, atMs) => {
         calls.push(['commit', request, atMs]);
-        return { affectedCount: 2, counts: { inbox: 4, unread: 1 } };
+        return { affectedCount: 2, counts: { inbox: 4, unread: 1, favorite: 0, later: 0, archive: 0 } };
       },
     };
     const service = createReadingService({ repository, now: () => 654 });
@@ -88,7 +108,7 @@ describe('reading service', () => {
     expect(service.previewScopeCommand({ scope, command: 'mark-read' })).toEqual({ candidateCount: 3 });
     expect(service.commandScope({ scope, command: 'mark-read' })).toEqual({
       affectedCount: 2,
-      counts: { inbox: 4, unread: 1 },
+      counts: { inbox: 4, unread: 1, favorite: 0, later: 0, archive: 0 },
     });
     expect(calls).toEqual([
       ['count', scope],

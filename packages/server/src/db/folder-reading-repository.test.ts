@@ -102,7 +102,7 @@ describe('recursive folder reading scope', () => {
       repository.setReadState('direct-old', 'mark-read', 500);
       expect(repository.commandScope({ scope, command: 'mark-read' }, 600)).toEqual({
         affectedCount: 2,
-        counts: { inbox: 5, unread: 1 },
+        counts: { inbox: 5, unread: 1, favorite: 0, later: 0, archive: 0 },
       });
       expect(
         repository.listEntries({ scope: { kind: 'unread' }, limit: 10 }).entries.map((item) => item.entry.id),
@@ -115,7 +115,7 @@ describe('recursive folder reading scope', () => {
       });
       expect(repository.commandScope({ scope: emptyScope, command: 'mark-read' }, 700)).toEqual({
         affectedCount: 0,
-        counts: { inbox: 5, unread: 1 },
+        counts: { inbox: 5, unread: 1, favorite: 0, later: 0, archive: 0 },
       });
     } finally {
       database.close();
@@ -159,9 +159,6 @@ describe('recursive folder reading scope', () => {
   test('uses the same scope primitive to exclude archived descendants when the 006 column is present', () => {
     const { database, scope } = seed();
     try {
-      database.connection.run(
-        'ALTER TABLE entry_reading_states ADD COLUMN archived_at_ms INTEGER CHECK (archived_at_ms IS NULL OR archived_at_ms >= 0)',
-      );
       database.connection
         .query("UPDATE entry_reading_states SET archived_at_ms = 550 WHERE entry_id = 'grandchild'")
         .run();

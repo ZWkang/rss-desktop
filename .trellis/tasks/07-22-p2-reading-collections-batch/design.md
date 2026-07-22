@@ -30,11 +30,11 @@ repository 以命令映射为单一状态转换源：
 
 ## 4. Query/UI behavior
 
-ReadingRepository 根据 scope 选择排序键；游标包含 view kind、排序时间与 entry id，跨 view 使用显式拒绝。收件箱/unread/feed 添加 `archived_at_ms IS NULL`；later 同时要求 saved 非空且未归档；favorite 不限制 archive；archive 要求 archived 非空。
+ReadingRepository 根据 scope 选择排序键；游标包含 view kind、排序时间与 entry id，跨 view 使用显式拒绝。收件箱/unread/feed/folder 添加 `archived_at_ms IS NULL`；later 同时要求 saved 非空且未归档；favorite 不限制 archive；archive 要求 archived 非空。Folder 继续复用现有 recursive CTE，不另写一套后代遍历。
 
 Renderer 用 `Set<entryId>` 保存显式选择，追加页不重置；范围改变才清空。成功响应合并 state/counts 并按当前 filter 移除行；失败保留选择。右栏 `openedEntry` 不依赖中栏数组存活。
 
-范围全部已读先调用 preview action，再显示确认 Dialog；确认期间 scope 固定，提交仍由 server 按该 scope 计算，结果提示实际影响数。若期间状态变化，candidate 与 affected 可不同，UI 展示实际值，不伪造相等。
+范围全部已读先调用 preview action，再显示确认 Dialog；确认期间 scope 固定，提交仍由 server 按该 scope 计算，结果提示实际影响数。若期间状态变化，candidate 与 affected 可不同，UI 展示实际值，不伪造相等。现有 inbox/unread/feed/folder scope-command 保持可用；favorite/later/archive 不增加跨分页命令。
 
 ## 5. Mock boundaries
 

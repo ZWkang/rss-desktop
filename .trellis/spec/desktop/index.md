@@ -26,18 +26,20 @@
 - 路由数据通过 TanStack Router loader 获取，页面组件接收已解析数据。
 - 基础布局使用组合式 `children`，不要用不断增长的布尔属性控制布局变体。
 - shadcn 组件放在 `src/components/ui/`；项目组件放在 `src/components/`。
-- Dialog、Button、Input、Alert、Badge、Separator、Skeleton、Spinner、Collapsible、DropdownMenu、Select 等通用交互优先复用已有 shadcn 组件；导航行、条目行这类整行选择器在没有匹配的 shadcn 专用组件时使用语义化原生 `button`，不要为套用 Button variant 破坏参考布局。
+- Dialog、Button、Input、Alert、Badge、Separator、Skeleton、Spinner、Collapsible、DropdownMenu、Select、Checkbox 等通用交互优先复用已有 shadcn 组件；导航行、条目行这类整行选择器在没有匹配的 shadcn 专用组件时使用语义化原生 `button`，不要为套用 Button variant 破坏参考布局。
 - `src/routeTree.gen.ts` 是生成文件，不得手工编辑。
 - 根 `design.md` 是用户拥有的视觉合同，默认只读；`demos/reader-home.html` 是产品结构参考，不是可复制的假数据页面。视觉取 `design.md`，窗口骨架、三栏关系、密度与分隔取 `reader-home.html`。
 - 首页不是 Dashboard 卡片网格。应用壳使用连续 pane、暖色语义 token 和发丝分隔：全局 `36px` 标题栏，下方默认 `260px / 400px / minmax(0, 1fr)` 的来源导航、条目列表、正文阅读区；窗口小于 `1100px` 时使用 `220px / 340px / minmax(360px, 1fr)`。
-- `WorkspaceSelection` 是 `inbox | unread | feed | folder | all-sources | needs-attention` 判别联合。前四种显示 `EntryListPane + ArticlePane`；后两种显示 `SourceListPane + SourceDetailPane`。Folder 名称代表包含后代的递归阅读范围，不是来源管理筛选；抓取诊断只属于来源管理详情，不能常驻挤占阅读区。
-- 左栏必须真实填满 `收件箱`、`未读`、`全部来源`、`需要处理`、真实 Sources、可编辑文件夹和本地 SQLite 状态。收件箱/未读数量来自服务端计数，Folder 数量来自对应递归范围的服务端未读计数，不能用当前页或直接 Feed 数估算；`需要处理` 只取 `lastError !== null`。搜索、AI 等尚无数据契约的能力不得因为参考 HTML 中存在就创建入口。
+- `WorkspaceSelection` 是 `inbox | unread | favorite | later | archive | feed | folder | all-sources | needs-attention` 判别联合。前七种显示 `EntryListPane + ArticlePane`；后两种显示 `SourceListPane + SourceDetailPane`。Folder 名称代表包含后代的递归阅读范围，不是来源管理筛选；抓取诊断只属于来源管理详情，不能常驻挤占阅读区。
+- 左栏必须真实填满 `收件箱`、`未读`、`收藏`、`稍后读`、`归档`、`全部来源`、`需要处理`、真实 Sources、可编辑文件夹和本地 SQLite 状态。前五项数量来自服务端 reading counts，Folder 数量来自对应递归范围的服务端未读计数，不能用当前页或直接 Feed 数估算；`需要处理` 只取 `lastError !== null`。搜索、AI 等尚无数据契约的能力不得因为参考 HTML 中存在就创建入口。
 - 左栏当前导航/来源使用不透明 `surface-cream-strong` 暖底、圆角和中等字重；中栏当前条目使用同一不透明暖底铺满整行、不加卡片圆角。不能用半透明背景、描边卡片或主色实底替代 `reader-home.html` 的选择层级。
 - 添加订阅由左栏 `+` 和空状态 CTA 共同打开同一个受控 Dialog。URL 校验、请求错误和 request id 留在 Dialog；成功后进入新 Feed 并加载真实 Entry，但不自动打开第一篇正文；重复订阅定位现有 Feed。首页不得常驻添加表单。
-- 阅读列表统一消费 `ReadingEntry`。进入收件箱、未读或 Feed、切换范围、刷新和加载更多都不得自动选择条目；重复选择当前范围是 no-op，不能清空已加载列表或正文。
+- 阅读列表统一消费 `ReadingEntry`。进入任一阅读范围、切换范围、刷新和加载更多都不得自动选择条目；重复选择当前范围是 no-op，不能清空已加载列表或正文。
 - 文件夹 disclosure、阅读范围选择和操作菜单是三个独立控件：展开/收起不能切换范围，选择 Folder 不能改写展开状态。新建、重命名、移动、安全删除与移动 Feed 使用 action -> IPC -> loopback HTTP；失败保留 Dialog 与最后确认树，成功后重读 folders、feeds、reading counts 和递归 Folder counts，禁止按 mutation response 乐观搬树。
 - Folder 非空删除必须展示服务端 `directFeedCount` 与 `directChildFolderCount`。事实重读使用独立结果标记；部分失败只能提示“部分刷新”，不能报告所有事实已同步。较旧的 Folder count 请求不得覆盖较新的树或计数。
-- 点击条目先保存独立的已打开正文快照，再发送服务端已读命令。只有提交成功才能更新状态与计数；失败保留正文和未读事实并显示 request id。未读范围内成功标记已读时移除中栏行但保留右栏，标记未读时按稳定顺序放回。
+- 点击条目先保存独立的已打开正文快照，再发送服务端已读命令。只有提交成功才能更新状态与计数；失败保留正文、状态与选择并显示 request id。状态变化让行离开当前范围时移除中栏行并清除该行显式选择，但右栏继续持有独立正文快照；若仍属于当前范围，favorite/later/archive 分别按 starred/saved/archived timestamp + Entry id 重排，不能统一退回 createdAt 排序。
+- 显式批量选择用 `Set<entryId>` 保存：加载更多保留，真实范围切换清空；请求只携带当前明确选择的 IDs。失败保留选择与已确认事实，成功只应用响应 `items` 并清除这些确认项。集合范围不得显示跨分页“全部”命令；inbox/unread/feed/folder 继续复用 mark-read preview/commit。
+- `commandReadingEntry` 校验响应 Entry ID，`commandReadingBatch` 除 schema parse 外还要校验响应 ID 集合与请求精确相同。并发 mutation 使用单调版本；较旧命令响应不得覆盖较新 counts，发现过期时从服务端重读计数。
 - 切换范围使旧列表、加载更多和命令响应失效，刷新/重试的整页重载也必须丢弃此前的分页响应；完成中的命令若已在服务端提交，必须重新加载当前范围，不能让旧响应混入新列表。列表重载失败不得关闭已打开正文，计数失败也不得阻断列表。
 - Article 只渲染经过 `sanitizeEntryContent()` 的 HTML；外链统一调用 `openExternalLink`。首页默认以 `automatic` 通过本地媒体代理加载远程图片，不放图片模式、缓存用量或清空缓存控件；`automatic / on-demand / blocked` 的全局选择及缓存管理只属于后续独立设置页。任何状态都不能让 Renderer 直连源站。
 - macOS `hiddenInset` 使用原生红黄绿按钮：36px 标题栏下 `trafficLightPosition` 保持 `{ x: 14, y: 12 }`。标题内容先按 flex 几何居中，再针对 PingFang/Geist 字面偏高做 `translateY(1px)` 光学校正，使真实截图中的圆点与文字视觉中心重合。标题栏必须横跨整个窗口，首个产品内容的横向起点不小于 `76px`；来源栏从标题栏下方 `y=36px` 开始。不得绘制假的 traffic lights，也不得把品牌或按钮放进原生按钮安全区。

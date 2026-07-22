@@ -3,7 +3,9 @@ import {
   type Entry,
   type Feed,
   type Folder,
+  type ReadingCounts,
   type ReadingEntry,
+  type ReadingEntryCommand,
   type ReadingScope,
 } from '@agent-collab/contracts';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
@@ -21,6 +23,7 @@ const feedActions = vi.hoisted(() => ({
 }));
 const shellActions = vi.hoisted(() => ({ openExternalLink: vi.fn() }));
 const readingActions = vi.hoisted(() => ({
+  commandReadingBatch: vi.fn(),
   commandReadingEntry: vi.fn(),
   commandReadingScope: vi.fn(),
   getReadingCounts: vi.fn(),
@@ -177,7 +180,26 @@ const SECOND_ENTRY: Entry = {
 };
 
 function readingEntry(entry: Entry, isRead = false, readAtMs: number | null = isRead ? 1 : null): ReadingEntry {
-  return { entry, state: { entryId: entry.id, isRead, readAtMs } };
+  return { entry, state: readingState(entry.id, { isRead, readAtMs }) };
+}
+
+function readingState(entryId: string, overrides: Partial<ReadingEntry['state']> = {}): ReadingEntry['state'] {
+  return {
+    entryId,
+    isRead: false,
+    readAtMs: null,
+    isStarred: false,
+    starredAtMs: null,
+    isSavedForLater: false,
+    savedForLaterAtMs: null,
+    isArchived: false,
+    archivedAtMs: null,
+    ...overrides,
+  };
+}
+
+function readingCounts(overrides: Partial<ReadingCounts> = {}): ReadingCounts {
+  return { inbox: 0, unread: 0, favorite: 0, later: 0, archive: 0, ...overrides };
 }
 
 function deferred<T>() {
@@ -195,6 +217,7 @@ const metadata = { productName: 'Agent Collab', version: '0.1.0', platform: 'dar
 beforeEach(() => {
   vi.clearAllMocks();
   readingActions.commandReadingEntry.mockReset();
+  readingActions.commandReadingBatch.mockReset();
   readingActions.getReadingCounts.mockReset();
   readingActions.listReadingEntries.mockReset();
   folderActions.createFolder.mockReset();
@@ -211,18 +234,17 @@ beforeEach(() => {
   feedActions.listFeeds.mockResolvedValue([]);
   feedActions.listAllEntries.mockResolvedValue({ entries: [], nextCursor: null });
   feedActions.listEntries.mockResolvedValue({ entries: [], nextCursor: null });
-  readingActions.getReadingCounts.mockResolvedValue({ inbox: 0, unread: 0 });
+  readingActions.getReadingCounts.mockResolvedValue(readingCounts());
   readingActions.getReadingScopeUnreadCount.mockResolvedValue(0);
   readingActions.listReadingEntries.mockResolvedValue({ entries: [], nextCursor: null });
   readingActions.previewReadingScopeCommand.mockResolvedValue(0);
-  readingActions.commandReadingScope.mockResolvedValue({ affectedCount: 0, counts: { inbox: 0, unread: 0 } });
+  readingActions.commandReadingScope.mockResolvedValue({ affectedCount: 0, counts: readingCounts() });
   readingActions.commandReadingEntry.mockImplementation(async (entryId: string, request: { command: string }) => ({
-    state: {
-      entryId,
+    state: readingState(entryId, {
       isRead: request.command === 'mark-read',
       readAtMs: request.command === 'mark-read' ? 1 : null,
-    },
-    counts: { inbox: 1, unread: request.command === 'mark-read' ? 0 : 1 },
+    }),
+    counts: readingCounts({ inbox: 1, unread: request.command === 'mark-read' ? 0 : 1 }),
   }));
   opmlActions.listFolders.mockResolvedValue([]);
   folderActions.listFolders.mockResolvedValue([]);
@@ -251,7 +273,7 @@ describe('FeedWorkspace', () => {
 
   test('loads the inbox without auto-selecting and opens an entry only after an explicit click', async () => {
     const user = userEvent.setup();
-    readingActions.getReadingCounts.mockResolvedValue({ inbox: 1, unread: 1 });
+    readingActions.getReadingCounts.mockResolvedValue(readingCounts({ inbox: 1, unread: 1 }));
     readingActions.listReadingEntries.mockResolvedValue({ entries: [readingEntry(ENTRY)], nextCursor: null });
     render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
 
@@ -275,7 +297,7 @@ describe('FeedWorkspace', () => {
 
   test('removes a confirmed read item from unread while keeping the article open and supports marking it unread again', async () => {
     const user = userEvent.setup();
-    readingActions.getReadingCounts.mockResolvedValue({ inbox: 1, unread: 1 });
+    readingActions.getReadingCounts.mockResolvedValue(readingCounts({ inbox: 1, unread: 1 }));
     readingActions.listReadingEntries
       .mockResolvedValueOnce({ entries: [], nextCursor: null })
       .mockResolvedValueOnce({ entries: [readingEntry(ENTRY)], nextCursor: null });
@@ -295,15 +317,127 @@ describe('FeedWorkspace', () => {
     expect(screen.getByRole('button', { name: '标记已读' })).toBeInTheDocument();
   });
 
+  test('keeps the article open while archive removes the inbox row and unarchive restores it', async () => {
+    const user = userEvent.setup();
+    readingActions.listReadingEntries.mockResolvedValue({ entries: [readingEntry(ENTRY)], nextCursor: null });
+    readingActions.commandReadingEntry.mockImplementation(
+      async (_entryId: string, request: { command: ReadingEntryCommand['command'] }) => {
+        if (request.command === 'archive') {
+          return {
+            state: readingState(ENTRY.id, { isRead: true, readAtMs: 700, isArchived: true, archivedAtMs: 700 }),
+            counts: readingCounts({ archive: 1 }),
+          };
+        }
+        if (request.command === 'unarchive') {
+          return {
+            state: readingState(ENTRY.id, { isRead: true, readAtMs: 700 }),
+            counts: readingCounts({ inbox: 1 }),
+          };
+        }
+        return {
+          state: readingState(ENTRY.id, { isRead: true, readAtMs: 700 }),
+          counts: readingCounts({ inbox: 1 }),
+        };
+      },
+    );
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` }));
+    await user.click(await screen.findByRole('button', { name: '归档' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: `阅读条目 ${ENTRY.title}` })).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole('heading', { level: 1, name: ENTRY.title })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '取消归档' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '取消归档' }));
+    expect(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: ENTRY.title })).toBeInTheDocument();
+    expect(readingActions.commandReadingEntry).toHaveBeenCalledWith(ENTRY.id, { command: 'archive' });
+    expect(readingActions.commandReadingEntry).toHaveBeenCalledWith(ENTRY.id, { command: 'unarchive' });
+  });
+
+  test('runs a single collection command from the row menu without opening the article', async () => {
+    const user = userEvent.setup();
+    readingActions.listReadingEntries.mockResolvedValue({ entries: [readingEntry(ENTRY)], nextCursor: null });
+    readingActions.commandReadingEntry.mockResolvedValue({
+      state: readingState(ENTRY.id, { isStarred: true, starredAtMs: 700 }),
+      counts: readingCounts({ inbox: 1, favorite: 1 }),
+    });
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(await screen.findByRole('button', { name: `条目 ${ENTRY.title} 操作` }));
+    await user.click(screen.getByRole('menuitem', { name: '收藏' }));
+
+    expect(readingActions.commandReadingEntry).toHaveBeenCalledWith(ENTRY.id, { command: 'star' });
+    expect(screen.getByText('选择一篇文章开始阅读')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: `条目 ${ENTRY.title} 操作` }));
+    expect(screen.getByRole('menuitem', { name: '取消收藏' })).toBeInTheDocument();
+  });
+
+  test('keeps favorite rows ordered by starred time after another single state command', async () => {
+    const user = userEvent.setup();
+    const olderEntry = { ...SECOND_ENTRY, createdAtMs: ENTRY.createdAtMs - 1 };
+    const newerFavorite = readingEntry(ENTRY);
+    newerFavorite.state = readingState(ENTRY.id, { isStarred: true, starredAtMs: 700 });
+    const olderFavorite = readingEntry(olderEntry);
+    olderFavorite.state = readingState(olderEntry.id, { isStarred: true, starredAtMs: 800 });
+    readingActions.getReadingCounts.mockResolvedValue(readingCounts({ inbox: 2, unread: 2, favorite: 2 }));
+    readingActions.listReadingEntries.mockImplementation(async ({ scope }: { scope: ReadingScope }) => ({
+      entries: scope.kind === 'favorite' ? [olderFavorite, newerFavorite] : [],
+      nextCursor: null,
+    }));
+    readingActions.commandReadingEntry.mockResolvedValue({
+      state: readingState(ENTRY.id, { isRead: true, readAtMs: 900, isStarred: true, starredAtMs: 700 }),
+      counts: readingCounts({ inbox: 2, unread: 1, favorite: 2 }),
+    });
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(await screen.findByRole('button', { name: '收藏 2' }));
+    const entryButtons = () =>
+      within(screen.getByTestId('entries-pane')).getAllByRole('button', { name: /^阅读条目 / });
+    expect(entryButtons().map((button) => button.getAttribute('aria-label'))).toEqual([
+      `阅读条目 ${olderEntry.title}`,
+      `阅读条目 ${ENTRY.title}`,
+    ]);
+
+    await user.click(screen.getByRole('button', { name: `条目 ${ENTRY.title} 操作` }));
+    await user.click(screen.getByRole('menuitem', { name: '标记已读' }));
+
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: `阅读条目 ${ENTRY.title}` })).toHaveTextContent('已读'),
+    );
+    expect(entryButtons().map((button) => button.getAttribute('aria-label'))).toEqual([
+      `阅读条目 ${olderEntry.title}`,
+      `阅读条目 ${ENTRY.title}`,
+    ]);
+  });
+
+  test('keeps a row command failure visible without removing the confirmed row', async () => {
+    const user = userEvent.setup();
+    readingActions.listReadingEntries.mockResolvedValue({ entries: [readingEntry(ENTRY)], nextCursor: null });
+    readingActions.commandReadingEntry.mockRejectedValue(
+      new ReadingActionError('ENTRY_COMMAND_FAILED', 'star failed', 'row-command-failure'),
+    );
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(await screen.findByRole('button', { name: `条目 ${ENTRY.title} 操作` }));
+    await user.click(screen.getByRole('menuitem', { name: '收藏' }));
+
+    expect(await screen.findByText('request row-command-failure')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: `阅读条目 ${ENTRY.title}` })).toBeInTheDocument();
+    expect(screen.getByText('选择一篇文章开始阅读')).toBeInTheDocument();
+  });
+
   test('keeps the article and unread fact on mark-read failure, then retries the exact command', async () => {
     const user = userEvent.setup();
-    readingActions.getReadingCounts.mockResolvedValue({ inbox: 1, unread: 1 });
+    readingActions.getReadingCounts.mockResolvedValue(readingCounts({ inbox: 1, unread: 1 }));
     readingActions.listReadingEntries.mockResolvedValue({ entries: [readingEntry(ENTRY)], nextCursor: null });
     readingActions.commandReadingEntry
       .mockRejectedValueOnce(new ReadingActionError('READING_WRITE_FAILED', 'database busy', 'request-reading'))
       .mockResolvedValueOnce({
-        state: { entryId: ENTRY.id, isRead: true, readAtMs: 10 },
-        counts: { inbox: 1, unread: 0 },
+        state: readingState(ENTRY.id, { isRead: true, readAtMs: 10 }),
+        counts: readingCounts({ inbox: 1, unread: 0 }),
       });
     render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
 
@@ -323,7 +457,7 @@ describe('FeedWorkspace', () => {
     const user = userEvent.setup();
     readingActions.listReadingEntries.mockResolvedValue({ entries: [readingEntry(ENTRY)], nextCursor: null });
     readingActions.getReadingCounts
-      .mockResolvedValueOnce({ inbox: 1, unread: 1 })
+      .mockResolvedValueOnce(readingCounts({ inbox: 1, unread: 1 }))
       .mockRejectedValueOnce(new ReadingActionError('COUNTS_FAILED', 'count query failed', 'request-counts'));
     render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
 
@@ -352,7 +486,7 @@ describe('FeedWorkspace', () => {
 
   test('treats selecting the active reading scope as a no-op and preserves the open article', async () => {
     const user = userEvent.setup();
-    readingActions.getReadingCounts.mockResolvedValue({ inbox: 1, unread: 1 });
+    readingActions.getReadingCounts.mockResolvedValue(readingCounts({ inbox: 1, unread: 1 }));
     readingActions.listReadingEntries.mockResolvedValue({ entries: [readingEntry(ENTRY)], nextCursor: null });
     render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
 
@@ -368,7 +502,7 @@ describe('FeedWorkspace', () => {
 
   test('clears the opened article when switching reading scopes without auto-selecting the next range', async () => {
     const user = userEvent.setup();
-    readingActions.getReadingCounts.mockResolvedValue({ inbox: 1, unread: 1 });
+    readingActions.getReadingCounts.mockResolvedValue(readingCounts({ inbox: 1, unread: 1 }));
     readingActions.listReadingEntries.mockResolvedValue({ entries: [readingEntry(ENTRY)], nextCursor: null });
     render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
 
@@ -384,11 +518,11 @@ describe('FeedWorkspace', () => {
     const user = userEvent.setup();
     const first = deferred<{
       state: ReadingEntry['state'];
-      counts: { inbox: number; unread: number };
+      counts: ReadingCounts;
     }>();
     const second = deferred<{
       state: ReadingEntry['state'];
-      counts: { inbox: number; unread: number };
+      counts: ReadingCounts;
     }>();
     readingActions.listReadingEntries.mockResolvedValue({
       entries: [readingEntry(ENTRY), readingEntry(SECOND_ENTRY)],
@@ -406,8 +540,8 @@ describe('FeedWorkspace', () => {
 
     await act(async () => {
       first.resolve({
-        state: { entryId: ENTRY.id, isRead: true, readAtMs: 10 },
-        counts: { inbox: 2, unread: 1 },
+        state: readingState(ENTRY.id, { isRead: true, readAtMs: 10 }),
+        counts: readingCounts({ inbox: 2, unread: 1 }),
       });
       await first.promise;
     });
@@ -415,25 +549,63 @@ describe('FeedWorkspace', () => {
 
     await act(async () => {
       second.resolve({
-        state: { entryId: SECOND_ENTRY.id, isRead: true, readAtMs: 11 },
-        counts: { inbox: 2, unread: 0 },
+        state: readingState(SECOND_ENTRY.id, { isRead: true, readAtMs: 11 }),
+        counts: readingCounts({ inbox: 2, unread: 0 }),
       });
       await second.promise;
     });
     expect(screen.getByRole('button', { name: '标记未读' })).toBeEnabled();
   });
 
+  test('does not let an older command response overwrite newer reading counts', async () => {
+    const user = userEvent.setup();
+    const first = deferred<{ state: ReadingEntry['state']; counts: ReadingCounts }>();
+    const second = deferred<{ state: ReadingEntry['state']; counts: ReadingCounts }>();
+    readingActions.getReadingCounts
+      .mockResolvedValueOnce(readingCounts({ inbox: 2, unread: 2 }))
+      .mockResolvedValue(readingCounts({ inbox: 2, unread: 0 }));
+    readingActions.listReadingEntries.mockResolvedValue({
+      entries: [readingEntry(ENTRY), readingEntry(SECOND_ENTRY)],
+      nextCursor: null,
+    });
+    readingActions.commandReadingEntry.mockImplementation((entryId: string) =>
+      entryId === ENTRY.id ? first.promise : second.promise,
+    );
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` }));
+    await user.click(screen.getByRole('button', { name: `阅读条目 ${SECOND_ENTRY.title}` }));
+    await act(async () => {
+      second.resolve({
+        state: readingState(SECOND_ENTRY.id, { isRead: true, readAtMs: 20 }),
+        counts: readingCounts({ inbox: 2, unread: 0 }),
+      });
+      await second.promise;
+    });
+    expect(screen.getByRole('button', { name: '未读 0' })).toBeInTheDocument();
+
+    await act(async () => {
+      first.resolve({
+        state: readingState(ENTRY.id, { isRead: true, readAtMs: 10 }),
+        counts: readingCounts({ inbox: 2, unread: 1 }),
+      });
+      await first.promise;
+    });
+
+    await waitFor(() => expect(screen.getByRole('button', { name: '未读 0' })).toBeInTheDocument());
+  });
+
   test('reloads the new scope after an in-flight reading command commits', async () => {
     const user = userEvent.setup();
     const command = deferred<{
       state: ReadingEntry['state'];
-      counts: { inbox: number; unread: number };
+      counts: ReadingCounts;
     }>();
     let unreadLoads = 0;
     readingActions.getReadingCounts
-      .mockResolvedValueOnce({ inbox: 1, unread: 1 })
-      .mockResolvedValueOnce({ inbox: 1, unread: 1 })
-      .mockResolvedValue({ inbox: 1, unread: 0 });
+      .mockResolvedValueOnce(readingCounts({ inbox: 1, unread: 1 }))
+      .mockResolvedValueOnce(readingCounts({ inbox: 1, unread: 1 }))
+      .mockResolvedValue(readingCounts({ inbox: 1, unread: 0 }));
     readingActions.listReadingEntries.mockImplementation((query: { scope: ReadingScope }) => {
       if (query.scope.kind !== 'unread') {
         return Promise.resolve({ entries: [readingEntry(ENTRY)], nextCursor: null });
@@ -450,8 +622,8 @@ describe('FeedWorkspace', () => {
 
     await act(async () => {
       command.resolve({
-        state: { entryId: ENTRY.id, isRead: true, readAtMs: 10 },
-        counts: { inbox: 1, unread: 0 },
+        state: readingState(ENTRY.id, { isRead: true, readAtMs: 10 }),
+        counts: readingCounts({ inbox: 1, unread: 0 }),
       });
       await command.promise;
     });
@@ -501,10 +673,119 @@ describe('FeedWorkspace', () => {
     });
   });
 
+  test('keeps an explicit row selection when loading another page', async () => {
+    const user = userEvent.setup();
+    readingActions.listReadingEntries
+      .mockResolvedValueOnce({ entries: [readingEntry(ENTRY)], nextCursor: 'cursor-next' })
+      .mockResolvedValueOnce({ entries: [readingEntry(SECOND_ENTRY)], nextCursor: null });
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    const firstSelection = await screen.findByRole('checkbox', { name: `选择 ${ENTRY.title}` });
+    await user.click(firstSelection);
+    expect(firstSelection).toBeChecked();
+    expect(screen.getByText('已选择 1 篇')).toBeInTheDocument();
+    await user.click(firstSelection);
+    expect(firstSelection).not.toBeChecked();
+    expect(screen.queryByText('已选择 1 篇')).not.toBeInTheDocument();
+    await user.click(firstSelection);
+
+    await user.click(screen.getByRole('button', { name: '加载更多' }));
+    expect(await screen.findByRole('checkbox', { name: `选择 ${SECOND_ENTRY.title}` })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: `选择 ${ENTRY.title}` })).toBeChecked();
+    expect(screen.getByText('已选择 1 篇')).toBeInTheDocument();
+  });
+
+  test('keeps selection and rows on batch failure, then removes only server-confirmed archived rows', async () => {
+    const user = userEvent.setup();
+    readingActions.listReadingEntries.mockResolvedValue({
+      entries: [readingEntry(ENTRY), readingEntry(SECOND_ENTRY)],
+      nextCursor: null,
+    });
+    readingActions.commandReadingBatch
+      .mockRejectedValueOnce(new ReadingActionError('ENTRY_NOT_FOUND', 'missing entry', 'batch-failure'))
+      .mockResolvedValueOnce({
+        items: [
+          readingState(ENTRY.id, { isRead: true, readAtMs: 700, isArchived: true, archivedAtMs: 700 }),
+          readingState(SECOND_ENTRY.id, { isRead: true, readAtMs: 700, isArchived: true, archivedAtMs: 700 }),
+        ],
+        affectedCount: 2,
+        counts: readingCounts({ archive: 2 }),
+      });
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(await screen.findByRole('checkbox', { name: `选择 ${ENTRY.title}` }));
+    await user.click(screen.getByRole('checkbox', { name: `选择 ${SECOND_ENTRY.title}` }));
+    await user.click(screen.getByRole('button', { name: '批量操作' }));
+    await user.click(screen.getByRole('menuitem', { name: '批量归档' }));
+
+    expect(await screen.findByText('request batch-failure')).toBeInTheDocument();
+    expect(screen.getByText('已选择 2 篇')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: `阅读条目 ${ENTRY.title}` })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: `阅读条目 ${SECOND_ENTRY.title}` })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '批量操作' }));
+    await user.click(screen.getByRole('menuitem', { name: '批量归档' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: `阅读条目 ${ENTRY.title}` })).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByRole('button', { name: `阅读条目 ${SECOND_ENTRY.title}` })).not.toBeInTheDocument();
+    expect(screen.queryByText('已选择 2 篇')).not.toBeInTheDocument();
+    expect(readingActions.commandReadingBatch).toHaveBeenNthCalledWith(2, {
+      entryIds: [ENTRY.id, SECOND_ENTRY.id],
+      command: 'archive',
+    });
+  });
+
+  test('drops a selected id when a confirmed single command removes that row from the current scope', async () => {
+    const user = userEvent.setup();
+    readingActions.listReadingEntries.mockResolvedValue({ entries: [readingEntry(ENTRY)], nextCursor: null });
+    readingActions.commandReadingEntry.mockResolvedValue({
+      state: readingState(ENTRY.id, { isRead: true, readAtMs: 700, isArchived: true, archivedAtMs: 700 }),
+      counts: readingCounts({ archive: 1 }),
+    });
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(await screen.findByRole('checkbox', { name: `选择 ${ENTRY.title}` }));
+    expect(screen.getByText('已选择 1 篇')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: `条目 ${ENTRY.title} 操作` }));
+    await user.click(screen.getByRole('menuitem', { name: '归档' }));
+
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: `阅读条目 ${ENTRY.title}` })).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByText('已选择 1 篇')).not.toBeInTheDocument();
+  });
+
+  test('opens favorite, later, and archive from their real sidebar counts without exposing cross-page mark-read', async () => {
+    const user = userEvent.setup();
+    readingActions.getReadingCounts.mockResolvedValue(
+      readingCounts({ inbox: 5, unread: 4, favorite: 3, later: 2, archive: 1 }),
+    );
+    readingActions.listReadingEntries.mockResolvedValue({ entries: [], nextCursor: null });
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(await screen.findByRole('button', { name: '收藏 3' }));
+    await waitFor(() =>
+      expect(readingActions.listReadingEntries).toHaveBeenLastCalledWith({ scope: { kind: 'favorite' }, limit: 50 }),
+    );
+    expect(screen.queryByRole('button', { name: '全部标记已读' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '稍后读 2' }));
+    await waitFor(() =>
+      expect(readingActions.listReadingEntries).toHaveBeenLastCalledWith({ scope: { kind: 'later' }, limit: 50 }),
+    );
+
+    await user.click(screen.getByRole('button', { name: '归档 1' }));
+    await waitFor(() =>
+      expect(readingActions.listReadingEntries).toHaveBeenLastCalledWith({ scope: { kind: 'archive' }, limit: 50 }),
+    );
+    expect(screen.queryByRole('button', { name: '全部标记已读' })).not.toBeInTheDocument();
+  });
+
   test('discards an in-flight load-more page after switching reading scopes', async () => {
     const user = userEvent.setup();
     const loadMore = deferred<{ entries: ReadingEntry[]; nextCursor: string | null }>();
-    readingActions.getReadingCounts.mockResolvedValue({ inbox: 2, unread: 1 });
+    readingActions.getReadingCounts.mockResolvedValue(readingCounts({ inbox: 2, unread: 1 }));
     readingActions.listReadingEntries.mockImplementation((query: { scope: ReadingScope; cursor?: string }) => {
       if (query.cursor !== undefined) return loadMore.promise;
       if (query.scope.kind === 'unread') {
@@ -931,7 +1212,7 @@ describe('FeedWorkspace', () => {
     folderActions.createFolder.mockResolvedValue(CREATED);
     folderActions.listFolders.mockResolvedValue([CREATED]);
     feedActions.listFeeds.mockResolvedValue([FEED]);
-    readingActions.getReadingCounts.mockResolvedValue({ inbox: 1, unread: 1 });
+    readingActions.getReadingCounts.mockResolvedValue(readingCounts({ inbox: 1, unread: 1 }));
     readingActions.getReadingScopeUnreadCount.mockResolvedValue(1);
     render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
 
@@ -1042,7 +1323,10 @@ describe('FeedWorkspace', () => {
     const user = userEvent.setup();
     readingActions.getReadingScopeUnreadCount.mockResolvedValue(2);
     readingActions.previewReadingScopeCommand.mockResolvedValue(2);
-    readingActions.commandReadingScope.mockResolvedValue({ affectedCount: 2, counts: { inbox: 2, unread: 0 } });
+    readingActions.commandReadingScope.mockResolvedValue({
+      affectedCount: 2,
+      counts: readingCounts({ inbox: 2, unread: 0 }),
+    });
     render(
       <FeedWorkspace
         initialFeeds={[TECH_FEED, NEWS_FEED]}
@@ -1062,6 +1346,45 @@ describe('FeedWorkspace', () => {
     expect(readingActions.previewReadingScopeCommand).toHaveBeenCalledWith(request);
     expect(readingActions.commandReadingScope).toHaveBeenCalledWith(request);
     expect(toastActions.success).toHaveBeenCalledWith('已标记 2 篇为已读', expect.anything());
+  });
+
+  test('preserves inbox mark-all-read and reports the actual committed count', async () => {
+    const user = userEvent.setup();
+    readingActions.getReadingCounts.mockResolvedValue(readingCounts({ inbox: 4, unread: 2 }));
+    readingActions.previewReadingScopeCommand.mockResolvedValue(2);
+    readingActions.commandReadingScope.mockResolvedValue({
+      affectedCount: 1,
+      counts: readingCounts({ inbox: 4, unread: 1 }),
+    });
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(await screen.findByRole('button', { name: '全部标记已读' }));
+    const dialog = await screen.findByRole('dialog', { name: '确认全部标记已读' });
+    expect(within(dialog).getByText('将标记 2 篇未读文章')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: '确认标记 2 篇' }));
+
+    const request = { scope: { kind: 'inbox' }, command: 'mark-read' };
+    expect(readingActions.previewReadingScopeCommand).toHaveBeenCalledWith(request);
+    expect(readingActions.commandReadingScope).toHaveBeenCalledWith(request);
+    expect(toastActions.success).toHaveBeenCalledWith('已标记 1 篇为已读', expect.anything());
+  });
+
+  test('cancels mark-all-read after preview without committing a scope command', async () => {
+    const user = userEvent.setup();
+    readingActions.getReadingCounts.mockResolvedValue(readingCounts({ inbox: 2, unread: 1 }));
+    readingActions.previewReadingScopeCommand.mockResolvedValue(1);
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(await screen.findByRole('button', { name: '全部标记已读' }));
+    const dialog = await screen.findByRole('dialog', { name: '确认全部标记已读' });
+    await user.click(within(dialog).getByRole('button', { name: '取消' }));
+
+    expect(screen.queryByRole('dialog', { name: '确认全部标记已读' })).not.toBeInTheDocument();
+    expect(readingActions.previewReadingScopeCommand).toHaveBeenCalledWith({
+      scope: { kind: 'inbox' },
+      command: 'mark-read',
+    });
+    expect(readingActions.commandReadingScope).not.toHaveBeenCalled();
   });
 
   test('refreshes recursive folder unread counts after a confirmed single-entry command', async () => {

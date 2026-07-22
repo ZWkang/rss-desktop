@@ -86,7 +86,12 @@ describe('folder repository', () => {
       expect(repository.listFolders()).toEqual([]);
 
       repository.getOrCreateFolderPaths([['Created'], ['Created', 'Nested']]);
-      expect(repository.listFolders().map((folder) => folder.name)).toEqual(['Created', 'Nested']);
+      expect(
+        repository
+          .listFolders()
+          .map((folder) => folder.name)
+          .toSorted(),
+      ).toEqual(['Created', 'Nested']);
     } finally {
       database.close();
     }

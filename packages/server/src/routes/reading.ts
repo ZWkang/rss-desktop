@@ -1,9 +1,11 @@
 import {
+  readingBatchCommandRequestSchema,
   readingEntriesQuerySchema,
   readingEntryCommandSchema,
+  readingScopeCommandScopeSchema,
   readingScopeCommandRequestSchema,
-  readingScopeSchema,
   type ReadingCountsResponse,
+  type ReadingBatchCommandResponse,
   type ReadingEntriesResponse,
   type ReadingEntryCommandResponse,
   type ReadingScopeCommandPreviewResponse,
@@ -42,7 +44,7 @@ export function createReadingRoutes(service: ReadingService): Hono<AppBindings> 
   });
 
   routes.get('/scope-unread-count', (context) => {
-    const scope = readingScopeSchema.safeParse(
+    const scope = readingScopeCommandScopeSchema.safeParse(
       scopeFromQuery(context.req.query('scope'), context.req.query('feedId'), context.req.query('folderId')),
     );
     if (!scope.success) {
@@ -88,6 +90,24 @@ export function createReadingRoutes(service: ReadingService): Hono<AppBindings> 
       const response: ReadingScopeCommandResponse = {
         success: true,
         data: service.commandScope(request.data),
+      };
+      return context.json(response);
+    } catch (error) {
+      return handleServiceError(context, error);
+    }
+  });
+
+  routes.post('/entries/batch-commands', async (context) => {
+    const body = await readJsonBody(context);
+    if (!body.success) return invalidRequest(context, 'Request body must be valid JSON');
+    const request = readingBatchCommandRequestSchema.safeParse(body.data);
+    if (!request.success) {
+      return invalidRequest(context, request.error.issues[0]?.message ?? 'Invalid reading batch command');
+    }
+    try {
+      const response: ReadingBatchCommandResponse = {
+        success: true,
+        data: service.commandBatch(request.data),
       };
       return context.json(response);
     } catch (error) {

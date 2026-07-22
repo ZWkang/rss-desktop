@@ -1,4 +1,6 @@
 import {
+  readingBatchCommandActionResultSchema,
+  readingBatchCommandRequestSchema,
   readingCountsActionResultSchema,
   readingEntriesActionResultSchema,
   readingEntriesQuerySchema,
@@ -7,10 +9,10 @@ import {
   readingScopeCommandActionResultSchema,
   readingScopeCommandPreviewActionResultSchema,
   readingScopeCommandRequestSchema,
-  readingScopeSchema,
+  readingScopeCommandScopeSchema,
   readingScopeUnreadCountActionResultSchema,
   type ReadingEntriesQuery,
-  type ReadingScope,
+  type ReadingScopeCommandScope,
 } from '@agent-collab/contracts';
 import { os } from '@orpc/server';
 import { z } from 'zod';
@@ -37,8 +39,16 @@ export const commandEntry = os.input(readingCommandInputSchema).handler(async ({
   ),
 );
 
+export const commandBatch = os
+  .input(readingBatchCommandRequestSchema)
+  .handler(async ({ input }) =>
+    readingBatchCommandActionResultSchema.parse(
+      await requestJson('/api/reading/entries/batch-commands', jsonPost(input)),
+    ),
+  );
+
 export const getScopeUnreadCount = os
-  .input(readingScopeSchema)
+  .input(readingScopeCommandScopeSchema)
   .handler(async ({ input }) =>
     readingScopeUnreadCountActionResultSchema.parse(await requestJson(readingScopeUnreadCountPath(input))),
   );
@@ -67,8 +77,8 @@ export function readingEntriesPath(query: ReadingEntriesQuery): string {
   return `/api/reading/entries?${search.toString()}`;
 }
 
-export function readingScopeUnreadCountPath(scope: ReadingScope): string {
-  const parsed = readingScopeSchema.parse(scope);
+export function readingScopeUnreadCountPath(scope: ReadingScopeCommandScope): string {
+  const parsed = readingScopeCommandScopeSchema.parse(scope);
   const search = readingScopeSearchParams(parsed);
   return `/api/reading/scope-unread-count?${search.toString()}`;
 }
@@ -77,7 +87,7 @@ export function readingCommandPath(entryId: string): string {
   return `/api/reading/entries/${encodeURIComponent(entryId)}/commands`;
 }
 
-function readingScopeSearchParams(scope: ReadingScope): URLSearchParams {
+function readingScopeSearchParams(scope: ReadingScopeCommandScope): URLSearchParams {
   const search = new URLSearchParams({ scope: scope.kind });
   if (scope.kind === 'feed') search.set('feedId', scope.feedId);
   if (scope.kind === 'folder') search.set('folderId', scope.folderId);

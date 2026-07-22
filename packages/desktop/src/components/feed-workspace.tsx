@@ -12,11 +12,14 @@ import {
   type ReadingEntry,
   type ReadingEntryCommand,
   type ReadingScope,
+  type ReadingScopeCommandScope,
 } from '@agent-collab/contracts';
 import {
   BookOpenIcon,
+  ArchiveIcon,
   ChevronRightIcon,
   CircleCheckIcon,
+  Clock3Icon,
   DatabaseIcon,
   DownloadIcon,
   ExternalLinkIcon,
@@ -33,6 +36,7 @@ import {
   RefreshCwIcon,
   RssIcon,
   ServerIcon,
+  StarIcon,
   TriangleAlertIcon,
   Trash2Icon,
   UploadIcon,
@@ -68,6 +72,7 @@ import {
   renameFolder,
 } from '@/actions/folder';
 import {
+  commandReadingBatch,
   commandReadingEntry,
   commandReadingScope,
   getReadingCounts,
@@ -87,6 +92,7 @@ import { openExternalLink } from '@/actions/shell';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import {
   Dialog,
@@ -134,6 +140,9 @@ type MonitorError = {
 type WorkspaceSelection =
   | { kind: 'inbox' }
   | { kind: 'unread' }
+  | { kind: 'favorite' }
+  | { kind: 'later' }
+  | { kind: 'archive' }
   | { kind: 'feed'; feedId: string }
   | { kind: 'all-sources'; feedId: string | null }
   | { kind: 'needs-attention'; feedId: string | null }
@@ -170,7 +179,7 @@ type ScopeCommandDialogState = {
   candidateCount: number | null;
   isCommitting: boolean;
   notice: Notice | null;
-  scope: ReadingScope;
+  scope: ReadingScopeCommandScope;
 };
 
 type WorkspaceFactsReloadResult = {
@@ -207,6 +216,17 @@ const compactDateFormatter = new Intl.DateTimeFormat('zh-CN', {
   day: 'numeric',
 });
 
+const READING_BATCH_COMMANDS: Array<{ command: ReadingEntryCommand['command']; label: string }> = [
+  { command: 'mark-read', label: '批量标记已读' },
+  { command: 'mark-unread', label: '批量标记未读' },
+  { command: 'star', label: '批量收藏' },
+  { command: 'unstar', label: '批量取消收藏' },
+  { command: 'save-for-later', label: '批量稍后读' },
+  { command: 'remove-from-later', label: '批量移出稍后读' },
+  { command: 'archive', label: '批量归档' },
+  { command: 'unarchive', label: '批量取消归档' },
+];
+
 export default function FeedWorkspace({
   metadata,
   initialFeeds,
@@ -226,6 +246,9 @@ export default function FeedWorkspace({
   const [readingCountsError, setReadingCountsError] = useState<Notice | null>(null);
   const [readingCommandFailure, setReadingCommandFailure] = useState<ReadingCommandFailure | null>(null);
   const [pendingReadingEntryIds, setPendingReadingEntryIds] = useState<Set<string>>(() => new Set());
+  const [selectedEntryIds, setSelectedEntryIds] = useState<Set<string>>(() => new Set());
+  const [batchCommandNotice, setBatchCommandNotice] = useState<Notice | null>(null);
+  const [isBatchCommandPending, setIsBatchCommandPending] = useState(false);
   const [folderUnreadCounts, setFolderUnreadCounts] = useState<Map<string, number>>(() => new Map());
   const [folderDialog, setFolderDialog] = useState<FolderDialogState | null>(null);
   const [folderDialogName, setFolderDialogName] = useState('');
@@ -258,6 +281,7 @@ export default function FeedWorkspace({
   const inputRef = useRef<HTMLInputElement>(null);
   const readingContextVersion = useRef(0);
   const readingCountsRequestVersion = useRef(0);
+  const readingMutationRequestVersion = useRef(0);
   const folderUnreadCountsRequestVersion = useRef(0);
   const readingListVersion = useRef(0);
   const pendingReadingEntryIdsRef = useRef(new Set<string>());
@@ -277,6 +301,7 @@ export default function FeedWorkspace({
     managementFeeds[0] ??
     null;
   const isReadingMode = isReadingSelection(selection);
+  const scopeCommandScope = readingScopeCommandScopeFor(selection);
   const managementTitle = selection.kind === 'needs-attention' ? '需要处理' : '全部来源';
   const folderIdsKey = folders.map((folder) => folder.id).join('\u0000');
 
@@ -297,6 +322,29 @@ export default function FeedWorkspace({
     setFolderUnreadCounts(new Map(results.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []))));
     setFolderMonitorError(null);
     return true;
+  };
+
+  const refreshReadingCountsFromServer = async (): Promise<void> => {
+    const requestVersion = ++readingCountsRequestVersion.current;
+    try {
+      const counts = await getReadingCounts();
+      if (readingCountsRequestVersion.current !== requestVersion) return;
+      setReadingCounts(counts);
+      setReadingCountsError(null);
+    } catch (error) {
+      if (readingCountsRequestVersion.current !== requestVersion) return;
+      setReadingCountsError(toErrorNotice(error, '读取阅读计数失败'));
+    }
+  };
+
+  const applyReadingMutationCounts = (counts: ReadingCounts, mutationVersion: number): void => {
+    readingCountsRequestVersion.current += 1;
+    if (readingMutationRequestVersion.current === mutationVersion) {
+      setReadingCounts(counts);
+      setReadingCountsError(null);
+      return;
+    }
+    void refreshReadingCountsFromServer();
   };
 
   const setConfirmedFolders = (nextFolders: Folder[]): void => {
@@ -569,6 +617,8 @@ export default function FeedWorkspace({
     readingContextVersion.current += 1;
     setOpenedEntry(null);
     setReadingCommandFailure(null);
+    setBatchCommandNotice(null);
+    setSelectedEntryIds(new Set());
     setIsLoadingMore(false);
     if (isReadingSelection(nextSelection)) {
       setEntries([]);
@@ -578,37 +628,94 @@ export default function FeedWorkspace({
     setSelection(nextSelection);
   };
 
+  const toggleEntrySelection = (entryId: string): void => {
+    setSelectedEntryIds((current) => {
+      const next = new Set(current);
+      if (next.has(entryId)) next.delete(entryId);
+      else next.add(entryId);
+      return next;
+    });
+  };
+
+  const runReadingBatchCommand = async (command: ReadingEntryCommand['command']): Promise<void> => {
+    if (selectedEntryIds.size === 0 || isBatchCommandPending) return;
+    const entryIds = [...selectedEntryIds];
+    const contextVersion = readingContextVersion.current;
+    const mutationVersion = ++readingMutationRequestVersion.current;
+    setIsBatchCommandPending(true);
+    setBatchCommandNotice(null);
+    try {
+      const result = await commandReadingBatch({ entryIds, command });
+      applyReadingMutationCounts(result.counts, mutationVersion);
+      void refreshFolderUnreadCounts(foldersRef.current);
+      if (readingContextVersion.current !== contextVersion) {
+        setEntriesVersion((current) => current + 1);
+        return;
+      }
+      const statesByEntryId = new Map(result.items.map((state) => [state.entryId, state]));
+      setOpenedEntry((current) => {
+        if (current === null) return null;
+        const state = statesByEntryId.get(current.entry.id);
+        return state === undefined ? current : { ...current, state };
+      });
+      setEntries((current) =>
+        current
+          .map((item) => {
+            const state = statesByEntryId.get(item.entry.id);
+            return state === undefined ? item : { ...item, state };
+          })
+          .filter((item) => entryMatchesReadingSelection(item, selection)),
+      );
+      setSelectedEntryIds((current) => {
+        const next = new Set(current);
+        for (const entryId of statesByEntryId.keys()) next.delete(entryId);
+        return next;
+      });
+      toast.success(`已更新 ${result.affectedCount} 篇条目`, { description: '列表与计数已按服务端确认结果更新。' });
+    } catch (error) {
+      if (readingContextVersion.current !== contextVersion) return;
+      setBatchCommandNotice(toErrorNotice(error, '批量操作失败'));
+    } finally {
+      setIsBatchCommandPending(false);
+    }
+  };
+
   const runReadingCommand = async (target: ReadingEntry, command: ReadingEntryCommand['command']): Promise<void> => {
     if (pendingReadingEntryIdsRef.current.has(target.entry.id)) return;
     const contextVersion = readingContextVersion.current;
+    const mutationVersion = ++readingMutationRequestVersion.current;
     pendingReadingEntryIdsRef.current.add(target.entry.id);
     setPendingReadingEntryIds(new Set(pendingReadingEntryIdsRef.current));
     setReadingCommandFailure(null);
     try {
       const result = await commandReadingEntry(target.entry.id, { command });
-      readingCountsRequestVersion.current += 1;
-      setReadingCounts(result.counts);
-      setReadingCountsError(null);
+      applyReadingMutationCounts(result.counts, mutationVersion);
       void refreshFolderUnreadCounts(foldersRef.current);
       if (readingContextVersion.current !== contextVersion) {
         setEntriesVersion((current) => current + 1);
         return;
       }
       const updated = { ...target, state: result.state };
+      const remainsInCurrentScope = entryMatchesReadingSelection(updated, selection);
       setOpenedEntry((current) => (current?.entry.id === target.entry.id ? updated : current));
+      if (!remainsInCurrentScope) {
+        setSelectedEntryIds((current) => {
+          if (!current.has(target.entry.id)) return current;
+          const next = new Set(current);
+          next.delete(target.entry.id);
+          return next;
+        });
+      }
       setEntries((current) => {
-        if (selection.kind === 'unread' && result.state.isRead) {
+        if (!remainsInCurrentScope) {
           return current.filter((item) => item.entry.id !== target.entry.id);
         }
-        if (selection.kind === 'unread' && !result.state.isRead) {
-          return upsertReadingEntry(current, updated);
-        }
-        return current.map((item) => (item.entry.id === target.entry.id ? updated : item));
+        return upsertReadingEntry(current, updated, selection);
       });
     } catch (error) {
       if (readingContextVersion.current !== contextVersion) return;
       setReadingCommandFailure({
-        ...toErrorNotice(error, command === 'mark-read' ? '标记已读失败' : '标记未读失败'),
+        ...toErrorNotice(error, `${readingCommandLabel(command)}失败`),
         command,
         entryId: target.entry.id,
       });
@@ -803,7 +910,7 @@ export default function FeedWorkspace({
     }
   };
 
-  const openScopeCommandDialog = async (scope: ReadingScope): Promise<void> => {
+  const openScopeCommandDialog = async (scope: ReadingScopeCommandScope): Promise<void> => {
     setScopeCommandDialog({ candidateCount: null, isCommitting: false, notice: null, scope });
     try {
       const candidateCount = await previewReadingScopeCommand({ scope, command: 'mark-read' });
@@ -824,12 +931,11 @@ export default function FeedWorkspace({
       return;
     }
     const { scope } = scopeCommandDialog;
+    const mutationVersion = ++readingMutationRequestVersion.current;
     setScopeCommandDialog((current) => (current === null ? null : { ...current, isCommitting: true, notice: null }));
     try {
       const result = await commandReadingScope({ scope, command: 'mark-read' });
-      readingCountsRequestVersion.current += 1;
-      setReadingCounts(result.counts);
-      setReadingCountsError(null);
+      applyReadingMutationCounts(result.counts, mutationVersion);
       const folderCountsReloaded = await refreshFolderUnreadCounts(foldersRef.current);
       setEntriesVersion((current) => current + 1);
       setScopeCommandDialog(null);
@@ -920,6 +1026,9 @@ export default function FeedWorkspace({
               onFolderAction={openFolderDialog}
               onSelectInbox={() => selectWorkspace({ kind: 'inbox' })}
               onSelectUnread={() => selectWorkspace({ kind: 'unread' })}
+              onSelectFavorite={() => selectWorkspace({ kind: 'favorite' })}
+              onSelectLater={() => selectWorkspace({ kind: 'later' })}
+              onSelectArchive={() => selectWorkspace({ kind: 'archive' })}
               onSelectAllSources={() => selectWorkspace({ kind: 'all-sources', feedId: feeds[0]?.id ?? null })}
               onSelectFeed={(feedId) => selectWorkspace({ kind: 'feed', feedId })}
               onSelectFolder={(folderId) => selectWorkspace({ kind: 'folder', folderId })}
@@ -938,27 +1047,41 @@ export default function FeedWorkspace({
               <>
                 <EntryListPane
                   entries={entries}
+                  batchCommandNotice={batchCommandNotice}
+                  commandFailure={
+                    readingCommandFailure?.entryId === openedEntry?.entry.id ? null : readingCommandFailure
+                  }
                   error={entriesError}
                   feed={readingFeed}
                   folder={readingFolder}
-                  folderUnreadCount={readingFolder === null ? null : (folderUnreadCounts.get(readingFolder.id) ?? null)}
+                  folderUnreadCount={
+                    selection.kind === 'folder'
+                      ? (folderUnreadCounts.get(selection.folderId) ?? null)
+                      : selection.kind === 'inbox' || selection.kind === 'unread'
+                        ? (readingCounts?.unread ?? null)
+                        : null
+                  }
                   feedsById={feedsById}
                   isLoading={isLoadingEntries}
                   isLoadingMore={isLoadingMore}
+                  isBatchCommandPending={isBatchCommandPending}
                   isRefreshing={readingFeed !== null && refreshingFeedId === readingFeed.id}
                   nextCursor={nextCursor}
                   notice={notice}
                   readingCountsError={readingCountsError}
                   onLoadMore={() => void handleLoadMore()}
+                  onBatchCommand={(command) => void runReadingBatchCommand(command)}
+                  onCommandEntry={(entry, command) => void runReadingCommand(entry, command)}
                   onMarkAllRead={
-                    readingFolder === null
-                      ? null
-                      : () => void openScopeCommandDialog({ kind: 'folder', folderId: readingFolder.id })
+                    scopeCommandScope === null ? null : () => void openScopeCommandDialog(scopeCommandScope)
                   }
                   onRefresh={readingFeed === null ? null : () => void handleRefresh(readingFeed.id)}
                   onRetry={() => setEntriesVersion((current) => current + 1)}
                   onSelectEntry={handleOpenEntry}
+                  onToggleEntrySelection={toggleEntrySelection}
                   selectedEntryId={openedEntry?.entry.id ?? null}
+                  selectedEntryIds={selectedEntryIds}
+                  pendingEntryIds={pendingReadingEntryIds}
                   selection={selection}
                   showAddFeed={feeds.length === 0}
                 />
@@ -1107,25 +1230,41 @@ export default function FeedWorkspace({
 }
 
 function readingScopeFor(
-  selection: Extract<WorkspaceSelection, { kind: 'inbox' | 'unread' | 'feed' | 'folder' }>,
+  selection: Extract<
+    WorkspaceSelection,
+    { kind: 'inbox' | 'unread' | 'favorite' | 'later' | 'archive' | 'feed' | 'folder' }
+  >,
 ): ReadingScope {
   if (selection.kind === 'feed') return { kind: 'feed', feedId: selection.feedId };
   if (selection.kind === 'folder') return { kind: 'folder', folderId: selection.folderId };
   return { kind: selection.kind };
 }
 
+function readingScopeCommandScopeFor(selection: WorkspaceSelection): ReadingScopeCommandScope | null {
+  if (selection.kind === 'inbox' || selection.kind === 'unread') return { kind: selection.kind };
+  if (selection.kind === 'feed') return { kind: 'feed', feedId: selection.feedId };
+  if (selection.kind === 'folder') return { kind: 'folder', folderId: selection.folderId };
+  return null;
+}
+
 function isReadingSelection(
   selection: WorkspaceSelection,
-): selection is Extract<WorkspaceSelection, { kind: 'inbox' | 'unread' | 'feed' | 'folder' }> {
+): selection is Extract<
+  WorkspaceSelection,
+  { kind: 'inbox' | 'unread' | 'favorite' | 'later' | 'archive' | 'feed' | 'folder' }
+> {
   return (
     selection.kind === 'inbox' ||
     selection.kind === 'unread' ||
+    selection.kind === 'favorite' ||
+    selection.kind === 'later' ||
+    selection.kind === 'archive' ||
     selection.kind === 'feed' ||
     selection.kind === 'folder'
   );
 }
 
-function readingScopesEqual(left: ReadingScope, right: ReadingScope): boolean {
+function readingScopesEqual(left: ReadingScopeCommandScope, right: ReadingScopeCommandScope): boolean {
   if (left.kind !== right.kind) return false;
   if (left.kind === 'feed') return right.kind === 'feed' && left.feedId === right.feedId;
   if (left.kind === 'folder') return right.kind === 'folder' && left.folderId === right.folderId;
@@ -1137,6 +1276,9 @@ function workspaceSelectionsEqual(left: WorkspaceSelection, right: WorkspaceSele
   switch (left.kind) {
     case 'inbox':
     case 'unread':
+    case 'favorite':
+    case 'later':
+    case 'archive':
       return true;
     case 'feed':
       return right.kind === 'feed' && left.feedId === right.feedId;
@@ -1148,12 +1290,47 @@ function workspaceSelectionsEqual(left: WorkspaceSelection, right: WorkspaceSele
   }
 }
 
-function upsertReadingEntry(entries: ReadingEntry[], entry: ReadingEntry): ReadingEntry[] {
+function upsertReadingEntry(
+  entries: ReadingEntry[],
+  entry: ReadingEntry,
+  selection: WorkspaceSelection,
+): ReadingEntry[] {
   const next = entries.filter((item) => item.entry.id !== entry.entry.id);
   next.push(entry);
-  return next.toSorted(
-    (left, right) => right.entry.createdAtMs - left.entry.createdAtMs || right.entry.id.localeCompare(left.entry.id),
-  );
+  return next.toSorted((left, right) => {
+    const timeDifference = readingEntrySortAtMs(right, selection) - readingEntrySortAtMs(left, selection);
+    if (timeDifference !== 0) return timeDifference;
+    if (left.entry.id === right.entry.id) return 0;
+    return left.entry.id < right.entry.id ? 1 : -1;
+  });
+}
+
+function readingEntrySortAtMs(entry: ReadingEntry, selection: WorkspaceSelection): number {
+  if (selection.kind === 'favorite') {
+    if (entry.state.starredAtMs === null) throw new Error(`Favorite entry is missing starred time: ${entry.entry.id}`);
+    return entry.state.starredAtMs;
+  }
+  if (selection.kind === 'later') {
+    if (entry.state.savedForLaterAtMs === null) {
+      throw new Error(`Later entry is missing saved-for-later time: ${entry.entry.id}`);
+    }
+    return entry.state.savedForLaterAtMs;
+  }
+  if (selection.kind === 'archive') {
+    if (entry.state.archivedAtMs === null)
+      throw new Error(`Archived entry is missing archived time: ${entry.entry.id}`);
+    return entry.state.archivedAtMs;
+  }
+  return entry.entry.createdAtMs;
+}
+
+function entryMatchesReadingSelection(entry: ReadingEntry, selection: WorkspaceSelection): boolean {
+  if (!isReadingSelection(selection)) return true;
+  if (selection.kind === 'favorite') return entry.state.isStarred;
+  if (selection.kind === 'later') return entry.state.isSavedForLater && !entry.state.isArchived;
+  if (selection.kind === 'archive') return entry.state.isArchived;
+  if (entry.state.isArchived) return false;
+  return selection.kind !== 'unread' || !entry.state.isRead;
 }
 
 function AppTitlebar({
@@ -1169,6 +1346,9 @@ function AppTitlebar({
 }): ReactElement {
   let context = '收件箱';
   if (selection.kind === 'unread') context = '未读';
+  if (selection.kind === 'favorite') context = '收藏';
+  if (selection.kind === 'later') context = '稍后读';
+  if (selection.kind === 'archive') context = '归档';
   if (selection.kind === 'all-sources') context = '全部来源';
   if (selection.kind === 'needs-attention') context = '需要处理';
   if (selection.kind === 'feed') context = feedsById.get(selection.feedId)?.title ?? '来源';
@@ -1207,6 +1387,9 @@ type FeedSidebarProps = {
   onFolderAction: (state: FolderDialogState) => void;
   onSelectInbox: () => void;
   onSelectUnread: () => void;
+  onSelectFavorite: () => void;
+  onSelectLater: () => void;
+  onSelectArchive: () => void;
   onSelectAllSources: () => void;
   onSelectFeed: (feedId: string) => void;
   onSelectFolder: (folderId: string) => void;
@@ -1259,6 +1442,27 @@ function FeedSidebar(props: FeedSidebarProps): ReactElement {
           icon={MailIcon}
           label="未读"
           onClick={props.onSelectUnread}
+        />
+        <SidebarNavButton
+          active={props.selection.kind === 'favorite'}
+          count={props.readingCounts?.favorite ?? '—'}
+          icon={StarIcon}
+          label="收藏"
+          onClick={props.onSelectFavorite}
+        />
+        <SidebarNavButton
+          active={props.selection.kind === 'later'}
+          count={props.readingCounts?.later ?? '—'}
+          icon={Clock3Icon}
+          label="稍后读"
+          onClick={props.onSelectLater}
+        />
+        <SidebarNavButton
+          active={props.selection.kind === 'archive'}
+          count={props.readingCounts?.archive ?? '—'}
+          icon={ArchiveIcon}
+          label="归档"
+          onClick={props.onSelectArchive}
         />
         <SidebarNavButton
           active={props.selection.kind === 'all-sources'}
@@ -1565,6 +1769,8 @@ function SidebarNavButton({
 }
 
 type EntryListPaneProps = {
+  batchCommandNotice: Notice | null;
+  commandFailure: ReadingCommandFailure | null;
   entries: ReadingEntry[];
   error: Notice | null;
   feed: Feed | null;
@@ -1573,17 +1779,26 @@ type EntryListPaneProps = {
   feedsById: Map<string, Feed>;
   isLoading: boolean;
   isLoadingMore: boolean;
+  isBatchCommandPending: boolean;
   isRefreshing: boolean;
   nextCursor: string | null;
   notice: Notice | null;
   onLoadMore: () => void;
+  onBatchCommand: (command: ReadingEntryCommand['command']) => void;
+  onCommandEntry: (entry: ReadingEntry, command: ReadingEntryCommand['command']) => void;
   onMarkAllRead: (() => void) | null;
   onRefresh: (() => void) | null;
   onRetry: () => void;
   onSelectEntry: (entry: ReadingEntry) => void;
+  onToggleEntrySelection: (entryId: string) => void;
   readingCountsError: Notice | null;
   selectedEntryId: string | null;
-  selection: Extract<WorkspaceSelection, { kind: 'inbox' | 'unread' | 'feed' | 'folder' }>;
+  selectedEntryIds: Set<string>;
+  pendingEntryIds: Set<string>;
+  selection: Extract<
+    WorkspaceSelection,
+    { kind: 'inbox' | 'unread' | 'favorite' | 'later' | 'archive' | 'feed' | 'folder' }
+  >;
   showAddFeed: boolean;
 };
 
@@ -1593,9 +1808,15 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
       ? '收件箱'
       : props.selection.kind === 'unread'
         ? '未读'
-        : props.selection.kind === 'folder'
-          ? (props.folder?.name ?? '文件夹')
-          : (props.feed?.title ?? '来源条目');
+        : props.selection.kind === 'favorite'
+          ? '收藏'
+          : props.selection.kind === 'later'
+            ? '稍后读'
+            : props.selection.kind === 'archive'
+              ? '归档'
+              : props.selection.kind === 'folder'
+                ? (props.folder?.name ?? '文件夹')
+                : (props.feed?.title ?? '来源条目');
 
   return (
     <section className="flex min-h-0 min-w-0 flex-col border-r bg-background" data-testid="entries-pane">
@@ -1625,6 +1846,40 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
           )}
         </div>
       </header>
+
+      {props.selectedEntryIds.size === 0 ? null : (
+        <div className="flex items-center gap-3 border-b px-5 py-2">
+          <span className="min-w-0 flex-1 text-xs font-medium">已选择 {props.selectedEntryIds.size} 篇</span>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button disabled={props.isBatchCommandPending} size="sm" variant="outline">
+                {props.isBatchCommandPending ? <Spinner /> : <MoreHorizontalIcon />}
+                批量操作
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuGroup>
+                {READING_BATCH_COMMANDS.map(({ command, label }) => (
+                  <DropdownMenuItem key={command} onSelect={() => props.onBatchCommand(command)}>
+                    {label}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      )}
+
+      {props.batchCommandNotice === null ? null : (
+        <div className="border-b p-3">
+          <NoticeAlert notice={props.batchCommandNotice} />
+        </div>
+      )}
+      {props.commandFailure === null ? null : (
+        <div className="border-b p-3">
+          <NoticeAlert notice={props.commandFailure} />
+        </div>
+      )}
 
       {props.notice === null ? null : (
         <div className="border-b p-3">
@@ -1657,13 +1912,20 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
               const { entry, state } = item;
               const source = props.feedsById.get(entry.feedId);
               const isSelected = entry.id === props.selectedEntryId;
+              const isChecked = props.selectedEntryIds.has(entry.id);
               return (
-                <li className="entry-list-item border-b" key={entry.id}>
+                <li className="entry-list-item flex items-start border-b" key={entry.id}>
+                  <Checkbox
+                    aria-label={`选择 ${entry.title}`}
+                    checked={isChecked}
+                    className="ml-4 mt-4"
+                    onCheckedChange={() => props.onToggleEntrySelection(entry.id)}
+                  />
                   <button
                     aria-current={isSelected ? 'true' : undefined}
                     aria-label={`阅读条目 ${entry.title}`}
                     className={cn(
-                      'w-full px-5 py-4 text-left transition-colors',
+                      'min-w-0 flex-1 px-4 py-4 text-left transition-colors',
                       isSelected ? 'bg-accent' : 'hover:bg-secondary/70',
                     )}
                     onClick={() => props.onSelectEntry(item)}
@@ -1690,6 +1952,28 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
                       )}
                     </div>
                   </button>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        aria-label={`条目 ${entry.title} 操作`}
+                        className="mr-2 mt-3"
+                        disabled={props.pendingEntryIds.has(entry.id)}
+                        size="icon-sm"
+                        variant="ghost"
+                      >
+                        {props.pendingEntryIds.has(entry.id) ? <Spinner /> : <MoreHorizontalIcon />}
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuGroup>
+                        {readingEntryCommandsForState(state).map((command) => (
+                          <DropdownMenuItem key={command} onSelect={() => props.onCommandEntry(item, command)}>
+                            {readingCommandLabel(command)}
+                          </DropdownMenuItem>
+                        ))}
+                      </DropdownMenuGroup>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                 </li>
               );
             })}
@@ -1807,16 +2091,28 @@ function ArticlePane(props: ArticlePaneProps): ReactElement {
               <h1 className="min-w-0 flex-1 text-balance font-serif text-[42px] font-semibold leading-[1.1] tracking-[-0.02em]">
                 {article.title}
               </h1>
-              <Button
-                aria-label={props.entry.state.isRead ? '标记未读' : '标记已读'}
-                disabled={props.isCommandPending}
-                onClick={() => props.onCommand(props.entry?.state.isRead ? 'mark-unread' : 'mark-read')}
-                size="sm"
-                variant="outline"
-              >
-                {props.isCommandPending ? <Spinner data-icon="inline-start" /> : null}
-                {props.entry.state.isRead ? '标记未读' : '标记已读'}
-              </Button>
+              <div className="flex max-w-56 shrink-0 flex-wrap justify-end gap-1.5">
+                <ArticleCommandButton
+                  command={props.entry.state.isRead ? 'mark-unread' : 'mark-read'}
+                  isPending={props.isCommandPending}
+                  onCommand={props.onCommand}
+                />
+                <ArticleCommandButton
+                  command={props.entry.state.isStarred ? 'unstar' : 'star'}
+                  isPending={props.isCommandPending}
+                  onCommand={props.onCommand}
+                />
+                <ArticleCommandButton
+                  command={props.entry.state.isSavedForLater ? 'remove-from-later' : 'save-for-later'}
+                  isPending={props.isCommandPending}
+                  onCommand={props.onCommand}
+                />
+                <ArticleCommandButton
+                  command={props.entry.state.isArchived ? 'unarchive' : 'archive'}
+                  isPending={props.isCommandPending}
+                  onCommand={props.onCommand}
+                />
+              </div>
             </div>
             <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
               {article.author === null ? null : <span>{article.author}</span>}
@@ -1838,7 +2134,7 @@ function ArticlePane(props: ArticlePaneProps): ReactElement {
                   variant="outline"
                 >
                   <RefreshCwIcon data-icon="inline-start" />
-                  {props.commandFailure.command === 'mark-read' ? '重试标记已读' : '重试标记未读'}
+                  重试{readingCommandLabel(props.commandFailure.command)}
                 </Button>
               </div>
             )}
@@ -1860,6 +2156,54 @@ function ArticlePane(props: ArticlePaneProps): ReactElement {
       )}
     </section>
   );
+}
+
+function ArticleCommandButton({
+  command,
+  isPending,
+  onCommand,
+}: {
+  command: ReadingEntryCommand['command'];
+  isPending: boolean;
+  onCommand: (command: ReadingEntryCommand['command']) => void;
+}): ReactElement {
+  const label = readingCommandLabel(command);
+  return (
+    <Button aria-label={label} disabled={isPending} onClick={() => onCommand(command)} size="sm" variant="outline">
+      {isPending ? <Spinner data-icon="inline-start" /> : null}
+      {label}
+    </Button>
+  );
+}
+
+function readingCommandLabel(command: ReadingEntryCommand['command']): string {
+  switch (command) {
+    case 'mark-read':
+      return '标记已读';
+    case 'mark-unread':
+      return '标记未读';
+    case 'star':
+      return '收藏';
+    case 'unstar':
+      return '取消收藏';
+    case 'save-for-later':
+      return '稍后读';
+    case 'remove-from-later':
+      return '移出稍后读';
+    case 'archive':
+      return '归档';
+    case 'unarchive':
+      return '取消归档';
+  }
+}
+
+function readingEntryCommandsForState(state: ReadingEntry['state']): ReadingEntryCommand['command'][] {
+  return [
+    state.isRead ? 'mark-unread' : 'mark-read',
+    state.isStarred ? 'unstar' : 'star',
+    state.isSavedForLater ? 'remove-from-later' : 'save-for-later',
+    state.isArchived ? 'unarchive' : 'archive',
+  ];
 }
 
 function SourceListPane({
@@ -2330,7 +2674,13 @@ function ScopeCommandDialogContent({
     >
       <DialogHeader>
         <DialogTitle>确认全部标记已读</DialogTitle>
-        <DialogDescription>该操作使用当前文件夹及全部后代来源的同一递归范围。</DialogDescription>
+        <DialogDescription>
+          {state.scope.kind === 'folder'
+            ? '该操作使用当前文件夹及全部后代来源的同一递归范围。'
+            : state.scope.kind === 'feed'
+              ? '该操作只影响当前来源中的未读文章。'
+              : '该操作只影响当前阅读范围中的未读文章。'}
+        </DialogDescription>
       </DialogHeader>
       {state.candidateCount === null && state.notice === null ? (
         <div className="flex items-center gap-2 py-4 text-sm text-muted-foreground">

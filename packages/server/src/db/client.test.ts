@@ -10,9 +10,12 @@ import {
   FEED_FETCH_DIAGNOSTICS_MIGRATION_ID,
   FEED_SCHEMA_MIGRATION_ID,
   FEED_SCHEMA_SQL,
+  FOLDER_EDITING_MIGRATION_ID,
+  FOLDER_EDITING_SQL,
   INITIAL_SCHEMA_MIGRATION_ID,
   OPML_FOLDER_SCHEMA_MIGRATION_ID,
   OPML_FOLDER_SCHEMA_SQL,
+  READING_COLLECTIONS_MIGRATION_ID,
   SCHEMA_MIGRATIONS,
   SCHEMA_MIGRATIONS_TABLE_SQL,
 } from './schema';
@@ -142,6 +145,138 @@ describe('createDatabase', () => {
         .query<CountRow, []>("SELECT COUNT(*) AS count FROM entry_reading_states WHERE entry_id = 'legacy-entry'")
         .get();
       expect(stateAfterCascade?.count).toBe(0);
+      reopened.close();
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  test('adds 006 to a pre-collections database with 007 already applied and remains idempotent', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'agent-collab-server-collections-upgrade-test-'));
+    const databasePath = join(directory, 'control-plane.sqlite');
+
+    try {
+      const first = createDatabase({ path: databasePath });
+      first.connection.run(SCHEMA_MIGRATIONS_TABLE_SQL);
+      const recordMigration = first.connection.query('INSERT INTO schema_migrations (id, applied_at_ms) VALUES (?, ?)');
+      for (const [index, migration] of SCHEMA_MIGRATIONS.entries()) {
+        if (migration.id === READING_COLLECTIONS_MIGRATION_ID) break;
+        for (const statement of migration.statements) first.connection.run(statement);
+        recordMigration.run(migration.id, index + 1);
+      }
+      for (const statement of FOLDER_EDITING_SQL) first.connection.run(statement);
+      recordMigration.run(FOLDER_EDITING_MIGRATION_ID, 7);
+      expect(SCHEMA_MIGRATIONS.map((migration) => migration.id).slice(4, 7)).toEqual([
+        ENTRY_READING_STATE_MIGRATION_ID,
+        READING_COLLECTIONS_MIGRATION_ID,
+        FOLDER_EDITING_MIGRATION_ID,
+      ]);
+      first.connection
+        .query(
+          `INSERT INTO feeds (
+            id, url, site_url, title, description, format, folder_id,
+            last_checked_at_ms, last_successful_at_ms,
+            etag, last_modified, last_http_status, consecutive_failure_count,
+            last_error_code, last_error_message, last_error_at_ms, created_at_ms
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          'collection-feed',
+          'https://collections.example/feed.xml',
+          null,
+          'Collection Feed',
+          null,
+          'rss',
+          null,
+          10,
+          10,
+          null,
+          null,
+          200,
+          0,
+          null,
+          null,
+          null,
+          10,
+        );
+      first.connection
+        .query(
+          `INSERT INTO entries (
+            id, feed_id, source_key, url, title, author, summary,
+            content_html, content_text, published_at_ms, updated_at_ms, created_at_ms
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          'collection-entry',
+          'collection-feed',
+          'collection-source',
+          null,
+          'Collection entry',
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          12,
+        );
+      first.connection
+        .query('INSERT INTO entry_reading_states (entry_id, read_at_ms) VALUES (?, ?)')
+        .run('collection-entry', 15);
+      expect(
+        first.connection
+          .query<{ name: string }, []>("PRAGMA table_info('entry_reading_states')")
+          .all()
+          .map((column) => column.name),
+      ).toEqual(['entry_id', 'read_at_ms']);
+      first.close();
+
+      const reopened = createDatabase({ path: databasePath });
+      reopened.initialize();
+      reopened.initialize();
+      const columns = reopened.connection
+        .query<{ name: string }, []>("PRAGMA table_info('entry_reading_states')")
+        .all()
+        .map((column) => column.name);
+      const indexes = reopened.connection
+        .query<SqliteNameRow, []>(
+          "SELECT name FROM sqlite_schema WHERE type = 'index' AND tbl_name = 'entry_reading_states' ORDER BY name",
+        )
+        .all()
+        .map((index) => index.name);
+      const state = reopened.connection
+        .query<
+          {
+            read_at_ms: number | null;
+            starred_at_ms: number | null;
+            saved_for_later_at_ms: number | null;
+            archived_at_ms: number | null;
+          },
+          []
+        >(
+          `SELECT read_at_ms, starred_at_ms, saved_for_later_at_ms, archived_at_ms
+           FROM entry_reading_states WHERE entry_id = 'collection-entry'`,
+        )
+        .get();
+      const migrationCount = reopened.connection
+        .query<CountRow, [string]>('SELECT COUNT(*) AS count FROM schema_migrations WHERE id = ?')
+        .get(READING_COLLECTIONS_MIGRATION_ID);
+
+      expect(columns).toEqual(['entry_id', 'read_at_ms', 'starred_at_ms', 'saved_for_later_at_ms', 'archived_at_ms']);
+      expect(indexes).toEqual(
+        expect.arrayContaining([
+          'entry_reading_states_archived_order_idx',
+          'entry_reading_states_later_order_idx',
+          'entry_reading_states_starred_order_idx',
+        ]),
+      );
+      expect(state).toEqual({
+        read_at_ms: 15,
+        starred_at_ms: null,
+        saved_for_later_at_ms: null,
+        archived_at_ms: null,
+      });
+      expect(migrationCount?.count).toBe(1);
       reopened.close();
     } finally {
       rmSync(directory, { recursive: true, force: true });
