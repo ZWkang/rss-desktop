@@ -13,6 +13,7 @@ import { createLocalServiceManager, type LocalServiceManager } from './local-ser
 import { resolveLocalSidecarPaths } from './local-service/path';
 import { createMediaProtocolHandler, MEDIA_PROTOCOL_SCHEME } from './media/protocol';
 import { createOpmlFileCoordinator } from './opml/file-coordinator';
+import { createReadingDataFileCoordinator } from './reading-data/file-coordinator';
 import { getBasePath } from './utils/path';
 
 const requireFromMain = createRequire(path.join(getBasePath(), 'main.js'));
@@ -182,10 +183,25 @@ void app.whenReady().then(async () => {
           showSaveDialog: (window, options) => dialog.showSaveDialog(window, options),
         },
         fileSystem: {
+          open: (filePath, flags) => fileSystem.open(filePath, flags),
           readFile: (filePath) => fileSystem.readFile(filePath),
           rename: (oldPath, newPath) => fileSystem.rename(oldPath, newPath),
           unlink: (filePath) => fileSystem.unlink(filePath),
-          writeFile: (filePath, data, options) => fileSystem.writeFile(filePath, data, options),
+        },
+        localService: localServiceManager,
+      }),
+    );
+    ipcContext.setReadingDataFileCoordinator(
+      createReadingDataFileCoordinator({
+        dialog: {
+          showOpenDialog: (window, options) => dialog.showOpenDialog(window, options),
+          showSaveDialog: (window, options) => dialog.showSaveDialog(window, options),
+        },
+        fileSystem: {
+          open: (filePath, flags) => fileSystem.open(filePath, flags),
+          readFile: (filePath) => fileSystem.readFile(filePath),
+          rename: (oldPath, newPath) => fileSystem.rename(oldPath, newPath),
+          unlink: (filePath) => fileSystem.unlink(filePath),
         },
         localService: localServiceManager,
       }),

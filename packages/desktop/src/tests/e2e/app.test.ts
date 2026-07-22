@@ -64,6 +64,12 @@ test.describe.serial('packaged local application', () => {
     await expect(page.getByTestId('app-platform')).toHaveText('macOS');
     await expect(page.getByRole('textbox', { name: '网站或 Feed URL' })).toHaveCount(0);
     expect(existsSync(path.join(userDataDirectory, 'agent-collab.sqlite'))).toBe(true);
+    await page.getByRole('button', { name: '全部来源 0' }).click();
+    await expect(page.getByRole('button', { name: '导入 OPML' })).toBeVisible();
+    await expect(page.getByRole('button', { name: '导出 OPML' })).toBeVisible();
+    await expect(page.getByRole('button', { name: '恢复阅读数据' })).toBeVisible();
+    await expect(page.getByRole('button', { name: '导出阅读数据' })).toBeVisible();
+    await page.getByRole('button', { name: '收件箱 0' }).click();
     expect(pageErrors).toEqual([]);
   });
 

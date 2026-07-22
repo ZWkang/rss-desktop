@@ -17,14 +17,17 @@ import { createDatabase, type AgentCollabDatabase } from '../db/client';
 import { createFeedRepository, type FeedRepository } from '../db/feed-repository';
 import { createFolderRepository, type FolderRepository } from '../db/folder-repository';
 import { createReadingRepository } from '../db/reading-repository';
+import { createReadingDataRepository } from '../db/reading-data-repository';
 import { createSearchRepository } from '../db/search-repository';
 import { createFeedDiscoveryService } from '../feed/discovery-service';
 import { createFeedService, type FeedService } from '../feed/service';
+import { normalizeFeedUrl } from '../feed/fetcher';
 import type { Logger } from '../lib/logger';
 import type { MediaService } from '../media/service';
 import { OPML_MAX_DOCUMENT_BYTES, parseOpmlDocument } from '../opml/document';
 import { createOpmlService, type OpmlService } from '../opml/service';
 import { createReadingService } from '../reading/service';
+import { createReadingDataService, type ReadingDataService } from '../reading-data/service';
 import { createSearchService } from '../search/service';
 import type { App, ServerConfig } from '../types';
 
@@ -57,6 +60,13 @@ let folderRepository: FolderRepository;
 let opmlService: OpmlService;
 let createCallCount: number;
 
+function readingDataServiceFor(target: AgentCollabDatabase): ReadingDataService {
+  return createReadingDataService({
+    repository: createReadingDataRepository(target.connection, { normalizeFeedUrl }),
+    normalizeFeedUrl,
+  });
+}
+
 beforeEach(() => {
   createCallCount = 0;
   database = createDatabase({ path: ':memory:' });
@@ -79,6 +89,7 @@ beforeEach(() => {
     feedService,
     folderRepository,
     opmlService,
+    readingDataService: readingDataServiceFor(database),
     mediaService,
     readingService: createReadingService({ repository: createReadingRepository(database.connection) }),
     searchService: createSearchService({ repository: createSearchRepository(database.connection) }),
@@ -251,6 +262,7 @@ describe('OPML and folder routes', () => {
         feedService: realFeedService,
         folderRepository,
         opmlService: createOpmlService({ feedRepository, folderRepository, feedService: realFeedService }),
+        readingDataService: readingDataServiceFor(currentDatabase()),
         mediaService,
         readingService: createReadingService({ repository: createReadingRepository(currentDatabase().connection) }),
         searchService: createSearchService({ repository: createSearchRepository(currentDatabase().connection) }),
@@ -326,6 +338,7 @@ describe('OPML and folder routes', () => {
           folderRepository: firstFolderRepository,
           feedService: firstFeedService,
         }),
+        readingDataService: readingDataServiceFor(firstDatabase),
         mediaService,
         readingService: createReadingService({ repository: createReadingRepository(firstDatabase.connection) }),
         searchService: createSearchService({ repository: createSearchRepository(firstDatabase.connection) }),
@@ -365,6 +378,7 @@ describe('OPML and folder routes', () => {
           folderRepository: reopenedFolderRepository,
           feedService: reopenedFeedService,
         }),
+        readingDataService: readingDataServiceFor(reopenedDatabase),
         mediaService,
         readingService: createReadingService({ repository: createReadingRepository(reopenedDatabase.connection) }),
         searchService: createSearchService({ repository: createSearchRepository(reopenedDatabase.connection) }),
@@ -540,6 +554,7 @@ describe('OPML and folder routes', () => {
       feedService: createFeedService({ repository: feedRepository }),
       folderRepository,
       opmlService: unknownErrorService,
+      readingDataService: readingDataServiceFor(currentDatabase()),
       mediaService,
       readingService: createReadingService({ repository: createReadingRepository(currentDatabase().connection) }),
       searchService: createSearchService({ repository: createSearchRepository(currentDatabase().connection) }),

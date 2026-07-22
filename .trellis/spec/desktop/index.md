@@ -18,6 +18,7 @@
 - 主进程缺少窗口上下文或端口数量异常时直接抛错，让问题暴露。
 - IPC 返回的跨边界数据在 action 层再用 `@agent-collab/contracts` 解析，例如 `getAppMetadata`。
 - Feed handler 只通过 `ipcContext.localService` 请求 loopback HTTP；端口、token、数据库路径和 server 私有实现不能进入 Renderer。
+- OPML 与阅读数据各自拥有类型隔离的 main-process pending session。Renderer 只接收 `fileName`、`sessionId` 和已解析 preview/result，不接收路径或文件原文；阅读数据确认必须使用 main 保存的原文重新请求 server restore，失败保留 session，成功或取消才清理。
 
 参考：`src/preload.ts`、`src/ipc/manager.ts`、`src/ipc/context.ts`、`src/actions/app.ts`。
 
@@ -47,6 +48,8 @@
 - Position action 在 schema parse 后精确绑定请求 Entry、完整 scope 和 anchor；同 Entry/canonical scope 的保存串行执行真实 IPC。位置失败显示在正文滚动容器外或中栏可见区域，保留真实重试且不阻断阅读、状态命令或导航。
 - 切换范围使旧列表、加载更多和命令响应失效，刷新/重试的整页重载也必须丢弃此前的分页响应；完成中的命令若已在服务端提交，必须重新加载当前范围，不能让旧响应混入新列表。列表重载失败不得关闭已打开正文，计数失败也不得阻断列表。
 - Article 只渲染经过 `sanitizeEntryContent()` 的 HTML；外链统一调用 `openExternalLink`。首页默认以 `automatic` 通过本地媒体代理加载远程图片，不放图片模式、缓存用量或清空缓存控件；`automatic / on-demand / blocked` 的全局选择及缓存管理只属于后续独立设置页。任何状态都不能让 Renderer 直连源站。
+- “全部来源”的数据迁移区同时提供 OPML 导入/导出与阅读数据备份/恢复。阅读数据恢复先展示 matched/changed/unchanged/unmatched 及明细；取消零副作用，确认时锁定重复操作，失败保留预览和真实重试，成功只展示文件名和实际结果。
+- 原生导出共用同目录独占临时文件 helper：`open('wx') -> write -> sync -> close -> rename`。任一步失败只清理本次已创建 temp，绝不删除目标文件；close/cleanup 错误不能吞掉，完整路径必须脱敏。
 - macOS `hiddenInset` 使用原生红黄绿按钮：36px 标题栏下 `trafficLightPosition` 保持 `{ x: 14, y: 12 }`。标题内容先按 flex 几何居中，再针对 PingFang/Geist 字面偏高做 `translateY(1px)` 光学校正，使真实截图中的圆点与文字视觉中心重合。标题栏必须横跨整个窗口，首个产品内容的横向起点不小于 `76px`；来源栏从标题栏下方 `y=36px` 开始。不得绘制假的 traffic lights，也不得把品牌或按钮放进原生按钮安全区。
 
 参考实现：

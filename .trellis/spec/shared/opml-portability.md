@@ -11,7 +11,7 @@
 - HTTP：`POST /api/opml/preview`、`POST /api/opml/import`、`GET /api/opml/export`、`GET|POST /api/folders`、`PATCH|DELETE /api/folders/:folderId`、`PATCH /api/feeds/:feedId/folder`。
 - Desktop IPC：`opml.selectImportFile`、`opml.confirmImport({ sessionId })`、`opml.cancelImport({ sessionId })`、`opml.exportToFile`；Folder 编辑走 `folder.listFolders/createFolder/renameFolder/moveFolder/deleteFolder/moveFeedToFolder`。
 - SQLite：`folders(id, parent_id, name, path_key, created_at_ms)`；`path_key` 是完整文件夹路径的 JSON 编码并全局唯一；`feeds.folder_id` 可空并外键指向 `folders.id`。Feed 至多属于一个文件夹。
-- 文件边界：main process 使用原生 open/save dialog；导出先写目标同目录的独占临时文件，再以 rename 原子替换目标。
+- 文件边界：main process 使用原生 open/save dialog；导出统一使用目标同目录 `open('wx') -> write -> sync -> close -> rename`。失败只清理已确认由本次创建的临时文件，永不删除目标，并显式保留 close/cleanup 错误。
 
 ## 3. Contracts
 

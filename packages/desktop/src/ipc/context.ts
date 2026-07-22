@@ -3,11 +3,13 @@ import type { BrowserWindow } from 'electron';
 
 import type { LocalServiceManager } from '@/local-service/manager';
 import type { OpmlFileCoordinator } from '@/opml/file-coordinator';
+import type { ReadingDataFileCoordinator } from '@/reading-data/file-coordinator';
 
 class IPCContext {
   private mainWindow: BrowserWindow | undefined;
   private localServiceManager: LocalServiceManager | undefined;
   private opmlFileCoordinator: OpmlFileCoordinator | undefined;
+  private readingDataFileCoordinator: ReadingDataFileCoordinator | undefined;
 
   setMainWindow(window: BrowserWindow): void {
     this.mainWindow = window;
@@ -19,6 +21,10 @@ class IPCContext {
 
   setOpmlFileCoordinator(coordinator: OpmlFileCoordinator): void {
     this.opmlFileCoordinator = coordinator;
+  }
+
+  setReadingDataFileCoordinator(coordinator: ReadingDataFileCoordinator): void {
+    this.readingDataFileCoordinator = coordinator;
   }
 
   get localService(): LocalServiceManager {
@@ -33,6 +39,13 @@ class IPCContext {
       throw new Error('OPML file coordinator is not set in IPC context.');
     }
     return this.opmlFileCoordinator;
+  }
+
+  get readingData(): ReadingDataFileCoordinator {
+    if (this.readingDataFileCoordinator === undefined) {
+      throw new Error('Reading data file coordinator is not set in IPC context.');
+    }
+    return this.readingDataFileCoordinator;
   }
 
   get mainWindowContext() {

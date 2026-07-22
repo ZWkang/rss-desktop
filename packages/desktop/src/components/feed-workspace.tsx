@@ -8,6 +8,8 @@ import {
   type LocalServiceStatus,
   type OpmlImportResult,
   type OpmlImportSession,
+  type ReadingDataImportSession,
+  type ReadingDataPreview,
   type ReadingCounts,
   type ReadingEntry,
   type ReadingEntryCommand,
@@ -97,6 +99,13 @@ import {
   OpmlActionError,
   selectOpmlImportFile,
 } from '@/actions/opml';
+import {
+  cancelReadingDataImport,
+  confirmReadingDataImport,
+  exportReadingDataToFile,
+  ReadingDataActionError,
+  selectReadingDataImportFile,
+} from '@/actions/reading-data';
 import { openExternalLink } from '@/actions/shell';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -162,6 +171,11 @@ type OpmlDialogState =
   | { stage: 'preview'; session: OpmlImportSession }
   | { stage: 'importing'; session: OpmlImportSession }
   | { stage: 'result'; fileName: string; result: OpmlImportResult };
+
+type ReadingDataDialogState =
+  | { stage: 'preview'; session: ReadingDataImportSession }
+  | { stage: 'restoring'; session: ReadingDataImportSession }
+  | { stage: 'result'; fileName: string; result: ReadingDataPreview };
 
 type FeedDiscoveryDialogState =
   { stage: 'input' } | { stage: 'choosing'; candidates: FeedDiscoveryCandidate[]; selectedUrl: string };
@@ -299,6 +313,11 @@ export default function FeedWorkspace({
   const [opmlNotice, setOpmlNotice] = useState<Notice | null>(null);
   const [isSelectingOpml, setIsSelectingOpml] = useState(false);
   const [isExportingOpml, setIsExportingOpml] = useState(false);
+  const [readingDataDialog, setReadingDataDialog] = useState<ReadingDataDialogState | null>(null);
+  const [readingDataDialogNotice, setReadingDataDialogNotice] = useState<Notice | null>(null);
+  const [readingDataNotice, setReadingDataNotice] = useState<Notice | null>(null);
+  const [isSelectingReadingData, setIsSelectingReadingData] = useState(false);
+  const [isExportingReadingData, setIsExportingReadingData] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const readingContextVersion = useRef(0);
   const readingCountsRequestVersion = useRef(0);
@@ -1241,6 +1260,79 @@ export default function FeedWorkspace({
     setOpmlDialog(null);
   };
 
+  const handleSelectReadingDataFile = async (): Promise<void> => {
+    if (isSelectingReadingData) return;
+    setIsSelectingReadingData(true);
+    setReadingDataNotice(null);
+    setReadingDataDialogNotice(null);
+    try {
+      const result = await selectReadingDataImportFile();
+      if (result.status === 'selected') setReadingDataDialog({ stage: 'preview', session: result.session });
+    } catch (error) {
+      setReadingDataNotice(toErrorNotice(error, '选择阅读数据备份失败'));
+    } finally {
+      setIsSelectingReadingData(false);
+    }
+  };
+
+  const handleCancelReadingDataImport = async (): Promise<void> => {
+    if (readingDataDialog?.stage !== 'preview') return;
+    setReadingDataDialogNotice(null);
+    try {
+      await cancelReadingDataImport(readingDataDialog.session.sessionId);
+      setReadingDataDialog(null);
+    } catch (error) {
+      setReadingDataDialogNotice(toErrorNotice(error, '取消阅读数据恢复失败'));
+    }
+  };
+
+  const handleConfirmReadingDataImport = async (): Promise<void> => {
+    if (readingDataDialog?.stage !== 'preview') return;
+    const session = readingDataDialog.session;
+    setReadingDataDialogNotice(null);
+    setReadingDataDialog({ stage: 'restoring', session });
+    try {
+      const result = await confirmReadingDataImport(session.sessionId);
+      setReadingDataDialog({ stage: 'result', fileName: session.fileName, result });
+      const reloadResult = await reloadWorkspaceFacts();
+      const allReloaded = Object.values(reloadResult).every(Boolean);
+      const title = result.summary.unmatchedCount === 0 ? '阅读数据恢复完成' : '阅读数据恢复完成，存在无法匹配项';
+      const description = `改变 ${result.summary.changedCount}，不变 ${result.summary.unchangedCount}，无法匹配 ${result.summary.unmatchedCount}${
+        allReloaded ? '' : '；部分界面数据刷新失败'
+      }`;
+      if (result.summary.unmatchedCount === 0 && allReloaded) toast.success(title, { description });
+      else toast.info(title, { description });
+    } catch (error) {
+      setReadingDataDialog({ stage: 'preview', session });
+      setReadingDataDialogNotice(toErrorNotice(error, '恢复阅读数据失败'));
+    }
+  };
+
+  const handleExportReadingData = async (): Promise<void> => {
+    if (isExportingReadingData) return;
+    setIsExportingReadingData(true);
+    setReadingDataNotice(null);
+    try {
+      const result = await exportReadingDataToFile();
+      if (result.status === 'saved') {
+        toast.success(`已导出阅读数据 ${result.fileName}`, { description: '阅读状态与位置备份已完整保存。' });
+      }
+    } catch (error) {
+      setReadingDataNotice(toErrorNotice(error, '导出阅读数据失败'));
+    } finally {
+      setIsExportingReadingData(false);
+    }
+  };
+
+  const handleReadingDataDialogOpenChange = (open: boolean): void => {
+    if (open || readingDataDialog === null || readingDataDialog.stage === 'restoring') return;
+    if (readingDataDialog.stage === 'preview') {
+      void handleCancelReadingDataImport();
+      return;
+    }
+    setReadingDataDialog(null);
+  };
+
   return (
     <>
       <Dialog onOpenChange={handleDialogOpenChange} open={addDialogOpen}>
@@ -1351,16 +1443,20 @@ export default function FeedWorkspace({
                 <SourceListPane
                   feeds={managementFeeds}
                   isExportingOpml={isExportingOpml}
+                  isExportingReadingData={isExportingReadingData}
                   isSelectingOpml={isSelectingOpml}
+                  isSelectingReadingData={isSelectingReadingData}
                   mode={selection.kind}
-                  notice={opmlNotice}
+                  notice={readingDataNotice ?? opmlNotice}
                   onExportOpml={() => void handleExportOpml()}
+                  onExportReadingData={() => void handleExportReadingData()}
                   onSelectFeed={(feedId) => {
                     if (selection.kind === 'all-sources' || selection.kind === 'needs-attention') {
                       setSelection({ kind: selection.kind, feedId });
                     }
                   }}
                   onSelectOpml={() => void handleSelectOpmlFile()}
+                  onSelectReadingData={() => void handleSelectReadingDataFile()}
                   selectedFeedId={selectedManagementFeed?.id ?? null}
                   title={managementTitle}
                 />
@@ -1432,6 +1528,18 @@ export default function FeedWorkspace({
               void handleSelectOpmlFile();
             }}
             state={opmlDialog}
+          />
+        )}
+      </Dialog>
+
+      <Dialog onOpenChange={handleReadingDataDialogOpenChange} open={readingDataDialog !== null}>
+        {readingDataDialog === null ? null : (
+          <ReadingDataImportDialogContent
+            notice={readingDataDialogNotice}
+            onCancel={() => void handleCancelReadingDataImport()}
+            onConfirm={() => void handleConfirmReadingDataImport()}
+            onDone={() => setReadingDataDialog(null)}
+            state={readingDataDialog}
           />
         )}
       </Dialog>
@@ -2712,23 +2820,31 @@ function readingEntryCommandsForState(state: ReadingEntry['state']): ReadingEntr
 function SourceListPane({
   feeds,
   isExportingOpml,
+  isExportingReadingData,
   isSelectingOpml,
+  isSelectingReadingData,
   mode,
   notice,
   onExportOpml,
+  onExportReadingData,
   onSelectFeed,
   onSelectOpml,
+  onSelectReadingData,
   selectedFeedId,
   title,
 }: {
   feeds: Feed[];
   isExportingOpml: boolean;
+  isExportingReadingData: boolean;
   isSelectingOpml: boolean;
+  isSelectingReadingData: boolean;
   mode: 'all-sources' | 'needs-attention';
   notice: Notice | null;
   onExportOpml: () => void;
+  onExportReadingData: () => void;
   onSelectFeed: (feedId: string) => void;
   onSelectOpml: () => void;
+  onSelectReadingData: () => void;
   selectedFeedId: string | null;
   title: string;
 }): ReactElement {
@@ -2739,14 +2855,42 @@ function SourceListPane({
           <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Sources</div>
           <h1 className="truncate font-serif text-xl font-semibold tracking-[-0.02em]">{title}</h1>
         </div>
-        <div className="flex shrink-0 gap-1">
-          <Button disabled={isSelectingOpml || isExportingOpml} onClick={onSelectOpml} size="sm" variant="outline">
+        <div className="flex shrink-0 flex-wrap justify-end gap-1">
+          <Button
+            disabled={isSelectingOpml || isExportingOpml || isSelectingReadingData || isExportingReadingData}
+            onClick={onSelectOpml}
+            size="sm"
+            variant="outline"
+          >
             {isSelectingOpml ? <Spinner /> : <UploadIcon data-icon="inline-start" />}
             {isSelectingOpml ? '选择中' : '导入 OPML'}
           </Button>
-          <Button disabled={isSelectingOpml || isExportingOpml} onClick={onExportOpml} size="sm" variant="outline">
+          <Button
+            disabled={isSelectingOpml || isExportingOpml || isSelectingReadingData || isExportingReadingData}
+            onClick={onExportOpml}
+            size="sm"
+            variant="outline"
+          >
             {isExportingOpml ? <Spinner /> : <DownloadIcon data-icon="inline-start" />}
             {isExportingOpml ? '保存中' : '导出 OPML'}
+          </Button>
+          <Button
+            disabled={isSelectingOpml || isExportingOpml || isSelectingReadingData || isExportingReadingData}
+            onClick={onSelectReadingData}
+            size="sm"
+            variant="outline"
+          >
+            {isSelectingReadingData ? <Spinner /> : <DatabaseIcon data-icon="inline-start" />}
+            {isSelectingReadingData ? '选择中' : '恢复阅读数据'}
+          </Button>
+          <Button
+            disabled={isSelectingOpml || isExportingOpml || isSelectingReadingData || isExportingReadingData}
+            onClick={onExportReadingData}
+            size="sm"
+            variant="outline"
+          >
+            {isExportingReadingData ? <Spinner /> : <DownloadIcon data-icon="inline-start" />}
+            {isExportingReadingData ? '保存中' : '导出阅读数据'}
           </Button>
         </div>
       </header>
@@ -3206,6 +3350,158 @@ function ScopeCommandDialogContent({
   );
 }
 
+function ReadingDataImportDialogContent({
+  notice,
+  onCancel,
+  onConfirm,
+  onDone,
+  state,
+}: {
+  notice: Notice | null;
+  onCancel: () => void;
+  onConfirm: () => void;
+  onDone: () => void;
+  state: ReadingDataDialogState;
+}): ReactElement {
+  if (state.stage === 'restoring') {
+    return (
+      <DialogContent
+        className="sm:max-w-md"
+        onEscapeKeyDown={(event) => event.preventDefault()}
+        onPointerDownOutside={(event) => event.preventDefault()}
+        showCloseButton={false}
+      >
+        <DialogHeader>
+          <DialogTitle>正在恢复阅读数据</DialogTitle>
+          <DialogDescription>{state.session.fileName}</DialogDescription>
+        </DialogHeader>
+        <div className="flex items-center gap-3 py-6 text-sm">
+          <Spinner />
+          <span>正在当前数据库中重新匹配，并以单一事务恢复状态与位置。</span>
+        </div>
+      </DialogContent>
+    );
+  }
+
+  if (state.stage === 'result') {
+    return (
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>阅读数据恢复结果</DialogTitle>
+          <DialogDescription>{state.fileName}</DialogDescription>
+        </DialogHeader>
+        <ReadingDataSummaryBadges preview={state.result} />
+        <ReadingDataPreviewDetails preview={state.result} />
+        <DialogFooter>
+          <Button onClick={onDone} type="button">
+            完成
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    );
+  }
+
+  return (
+    <DialogContent className="sm:max-w-xl">
+      <DialogHeader>
+        <DialogTitle>恢复阅读数据预览</DialogTitle>
+        <DialogDescription>{state.session.fileName}</DialogDescription>
+      </DialogHeader>
+      <ReadingDataSummaryBadges preview={state.session.preview} />
+      <p className="text-xs leading-5 text-muted-foreground">
+        确认时会基于当前数据库重新匹配；只覆盖备份中成功匹配的状态与位置，不会订阅来源或访问网络。
+      </p>
+      <ReadingDataPreviewDetails preview={state.session.preview} />
+      {notice === null ? null : <NoticeAlert notice={notice} />}
+      <DialogFooter>
+        <Button onClick={onCancel} type="button" variant="outline">
+          取消恢复
+        </Button>
+        <Button onClick={onConfirm} type="button">
+          确认恢复
+        </Button>
+      </DialogFooter>
+    </DialogContent>
+  );
+}
+
+function ReadingDataSummaryBadges({ preview }: { preview: ReadingDataPreview }): ReactElement {
+  return (
+    <div className="flex flex-wrap gap-2">
+      <Badge variant="outline">匹配 {preview.summary.matchedCount}</Badge>
+      <Badge variant={preview.summary.changedCount > 0 ? 'secondary' : 'outline'}>
+        将改变 {preview.summary.changedCount}
+      </Badge>
+      <Badge variant="outline">不变 {preview.summary.unchangedCount}</Badge>
+      <Badge variant={preview.summary.unmatchedCount > 0 ? 'destructive' : 'outline'}>
+        无法匹配 {preview.summary.unmatchedCount}
+      </Badge>
+    </div>
+  );
+}
+
+function ReadingDataPreviewDetails({ preview }: { preview: ReadingDataPreview }): ReactElement {
+  const entryDetails = preview.entries.filter((item) => item.status !== 'unchanged');
+  const scopeDetails = preview.scopePositions.filter((item) => item.status !== 'unchanged');
+  if (entryDetails.length === 0 && scopeDetails.length === 0) {
+    return (
+      <Alert>
+        <CircleCheckIcon />
+        <AlertTitle>无需改变</AlertTitle>
+        <AlertDescription>匹配项与当前数据库事实一致。</AlertDescription>
+      </Alert>
+    );
+  }
+  return (
+    <div aria-label="阅读数据预检明细" className="flex max-h-64 flex-col gap-2 overflow-y-auto">
+      {entryDetails.map((item) => (
+        <div
+          className="rounded-md border px-3 py-2 text-xs"
+          key={`entry:${item.identity.feedUrl}:${item.identity.sourceKey}`}
+        >
+          <div className="flex items-center gap-2">
+            <Badge variant={item.status === 'unmatched' ? 'destructive' : 'secondary'}>
+              {item.status === 'unmatched' ? '无法匹配文章' : '将改变文章'}
+            </Badge>
+            <span className="font-mono">{item.identity.sourceKey}</span>
+          </div>
+          <p className="mt-1 truncate font-mono text-[10px] text-muted-foreground">{item.identity.feedUrl}</p>
+        </div>
+      ))}
+      {scopeDetails.map((item) => (
+        <div className="rounded-md border px-3 py-2 text-xs" key={`scope:${readingDataScopeLabel(item.scope)}`}>
+          <div className="flex items-center gap-2">
+            <Badge variant={item.status.startsWith('unmatched') ? 'destructive' : 'secondary'}>
+              {item.status === 'unmatched-scope'
+                ? '无法匹配范围'
+                : item.status === 'unmatched-anchor'
+                  ? '无法匹配锚点'
+                  : '将改变范围'}
+            </Badge>
+            <span>{readingDataScopeLabel(item.scope)}</span>
+          </div>
+          {item.anchorIdentity === null ? null : (
+            <p className="mt-1 font-mono text-[10px] text-muted-foreground">锚点 {item.anchorIdentity.sourceKey}</p>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function readingDataScopeLabel(scope: ReadingDataPreview['scopePositions'][number]['scope']): string {
+  if (scope.kind === 'feed') return `来源 ${scope.feedUrl}`;
+  if (scope.kind === 'folder') return `文件夹 ${formatFolderPath(scope.folderPath)}`;
+  const labels = {
+    inbox: '收件箱',
+    unread: '未读',
+    favorite: '收藏',
+    later: '稍后读',
+    archive: '归档',
+  } as const;
+  return labels[scope.kind];
+}
+
 function OpmlImportDialogContent({
   notice,
   onCancel,
@@ -3437,7 +3733,8 @@ function toErrorNotice(error: unknown, title: string): Notice {
     error instanceof FeedActionError ||
     error instanceof FolderActionError ||
     error instanceof OpmlActionError ||
-    error instanceof ReadingActionError
+    error instanceof ReadingActionError ||
+    error instanceof ReadingDataActionError
   ) {
     return {
       kind: 'error',

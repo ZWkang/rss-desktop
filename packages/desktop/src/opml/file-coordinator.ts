@@ -22,6 +22,7 @@ import type {
 } from 'electron';
 
 import type { LocalServiceManager } from '@/local-service/manager';
+import { safeFileErrorMessage, writeUtf8FileAtomically, type AtomicWriteFileSystem } from '@/files/atomic-write';
 
 export { OPML_MAX_DOCUMENT_BYTES };
 
@@ -30,12 +31,7 @@ type NativeDialog = {
   showSaveDialog: (window: BrowserWindow, options: SaveDialogOptions) => Promise<SaveDialogReturnValue>;
 };
 
-type FileSystem = {
-  readFile: (filePath: string) => Promise<Buffer>;
-  rename: (oldPath: string, newPath: string) => Promise<void>;
-  unlink: (filePath: string) => Promise<void>;
-  writeFile: (filePath: string, data: string, options: { encoding: 'utf8'; flag: 'wx' }) => Promise<void>;
-};
+type FileSystem = AtomicWriteFileSystem & { readFile: (filePath: string) => Promise<Buffer> };
 
 type PendingOpmlImport = {
   document: string;
@@ -161,7 +157,16 @@ export function createOpmlFileCoordinator(options: CreateOpmlFileCoordinatorOpti
         throw new OpmlFileCoordinatorError('OPML_FILE_WRITE_FAILED', '文件选择器没有返回 OPML 保存位置。');
       }
 
-      await writeDocumentAtomically(options.fileSystem, selection.filePath, exportResult.data.document, randomSuffix());
+      try {
+        await writeUtf8FileAtomically(
+          options.fileSystem,
+          selection.filePath,
+          exportResult.data.document,
+          randomSuffix(),
+        );
+      } catch (error) {
+        throw new OpmlFileCoordinatorError('OPML_FILE_WRITE_FAILED', `保存 OPML 文件失败：${errorMessage(error)}`);
+      }
       return { status: 'saved', fileName: path.basename(selection.filePath) };
     },
     listFolders: async (): Promise<FolderListActionResult> =>
@@ -194,34 +199,6 @@ async function readBoundedUtf8Document(fileSystem: FileSystem, filePath: string)
   }
 }
 
-async function writeDocumentAtomically(
-  fileSystem: FileSystem,
-  filePath: string,
-  document: string,
-  temporarySuffix: string,
-): Promise<void> {
-  const temporaryPath = path.join(path.dirname(filePath), `.${path.basename(filePath)}.${temporarySuffix}.tmp`);
-  try {
-    await fileSystem.writeFile(temporaryPath, document, { encoding: 'utf8', flag: 'wx' });
-    await fileSystem.rename(temporaryPath, filePath);
-  } catch (error) {
-    let cleanupFailure: unknown;
-    try {
-      await fileSystem.unlink(temporaryPath);
-    } catch (cleanupError) {
-      if (!isMissingFileError(cleanupError)) cleanupFailure = cleanupError;
-    }
-
-    const sensitivePaths = [temporaryPath, filePath];
-    const cleanupMessage =
-      cleanupFailure === undefined ? '' : `；清理临时文件失败：${safeFileErrorMessage(cleanupFailure, sensitivePaths)}`;
-    throw new OpmlFileCoordinatorError(
-      'OPML_FILE_WRITE_FAILED',
-      `保存 OPML 文件失败：${safeFileErrorMessage(error, sensitivePaths)}${cleanupMessage}`,
-    );
-  }
-}
-
 function documentRequest(document: string): RequestInit {
   return {
     method: 'POST',
@@ -243,18 +220,6 @@ function fromApiError(error: { code: string; message: string; requestId: string 
   return new OpmlFileCoordinatorError(error.code, error.message, error.requestId);
 }
 
-function isMissingFileError(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT';
-}
-
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-function safeFileErrorMessage(error: unknown, sensitivePaths: readonly string[]): string {
-  let message = errorMessage(error);
-  for (const sensitivePath of [...new Set(sensitivePaths)].sort((a, b) => b.length - a.length)) {
-    message = message.replaceAll(sensitivePath, path.basename(sensitivePath));
-  }
-  return message;
 }

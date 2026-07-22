@@ -69,16 +69,18 @@ function jsonResponse(body: unknown): Response {
 }
 
 function createDependencies() {
+  const fileHandle = { close: vi.fn(), sync: vi.fn(), writeFile: vi.fn() };
   return {
     dialog: {
       showOpenDialog: vi.fn(),
       showSaveDialog: vi.fn(),
     },
+    fileHandle,
     fileSystem: {
+      open: vi.fn().mockResolvedValue(fileHandle),
       readFile: vi.fn(),
       rename: vi.fn(),
       unlink: vi.fn(),
-      writeFile: vi.fn(),
     },
     localService: { request: vi.fn() },
     randomId: vi.fn(() => 'session-1'),
@@ -312,11 +314,12 @@ describe('OPML file coordinator', () => {
       filters: [{ name: 'OPML', extensions: ['opml'] }],
     });
     const temporaryPath = path.join('/tmp/export', '.subscriptions.opml.temporary-1.tmp');
-    expect(dependencies.fileSystem.writeFile).toHaveBeenCalledWith(
-      temporaryPath,
-      '<opml version="2.0"><body /></opml>\n',
-      { encoding: 'utf8', flag: 'wx' },
-    );
+    expect(dependencies.fileSystem.open).toHaveBeenCalledWith(temporaryPath, 'wx');
+    expect(dependencies.fileHandle.writeFile).toHaveBeenCalledWith('<opml version="2.0"><body /></opml>\n', {
+      encoding: 'utf8',
+    });
+    expect(dependencies.fileHandle.sync).toHaveBeenCalledOnce();
+    expect(dependencies.fileHandle.close).toHaveBeenCalledOnce();
     expect(dependencies.fileSystem.rename).toHaveBeenCalledWith(temporaryPath, targetPath);
     expect(dependencies.fileSystem.unlink).not.toHaveBeenCalled();
   });
@@ -340,7 +343,7 @@ describe('OPML file coordinator', () => {
       requestId: 'large-export-request',
     });
     expect(dependencies.dialog.showSaveDialog).not.toHaveBeenCalled();
-    expect(dependencies.fileSystem.writeFile).not.toHaveBeenCalled();
+    expect(dependencies.fileSystem.open).not.toHaveBeenCalled();
   });
 
   test('does not open a save dialog for an oversized malformed success payload', async () => {
@@ -358,7 +361,7 @@ describe('OPML file coordinator', () => {
 
     await expect(coordinator.exportToFile(window)).rejects.toThrow();
     expect(dependencies.dialog.showSaveDialog).not.toHaveBeenCalled();
-    expect(dependencies.fileSystem.writeFile).not.toHaveBeenCalled();
+    expect(dependencies.fileSystem.open).not.toHaveBeenCalled();
   });
 
   test('does not write on save cancellation and exposes write, rename, and cleanup failures', async () => {
@@ -369,20 +372,22 @@ describe('OPML file coordinator', () => {
     canceled.dialog.showSaveDialog.mockResolvedValue({ canceled: true });
     const canceledCoordinator = createOpmlFileCoordinator(canceled);
     await expect(canceledCoordinator.exportToFile(window)).resolves.toEqual({ status: 'canceled' });
-    expect(canceled.fileSystem.writeFile).not.toHaveBeenCalled();
+    expect(canceled.fileSystem.open).not.toHaveBeenCalled();
 
     const writeFailure = createDependencies();
     writeFailure.localService.request.mockResolvedValue(
       jsonResponse({ success: true, data: { document: '<opml><body /></opml>', suggestedFileName: 'feeds.opml' } }),
     );
     writeFailure.dialog.showSaveDialog.mockResolvedValue({ canceled: false, filePath: '/tmp/feeds.opml' });
-    writeFailure.fileSystem.writeFile.mockRejectedValue(new Error("ENOSPC: disk full, open '/tmp/feeds.opml'"));
+    writeFailure.fileHandle.writeFile.mockRejectedValue(new Error("ENOSPC: disk full, open '/tmp/feeds.opml'"));
     writeFailure.fileSystem.unlink.mockRejectedValue(Object.assign(new Error('missing'), { code: 'ENOENT' }));
     const writeError = await createOpmlFileCoordinator(writeFailure)
       .exportToFile(window)
       .catch((reason) => reason);
     expect(writeError).toMatchObject({ code: 'OPML_FILE_WRITE_FAILED', message: expect.stringContaining('disk full') });
     expect(String(writeError)).not.toContain('/tmp/');
+    expect(writeFailure.fileSystem.unlink).toHaveBeenCalledWith('/tmp/.feeds.opml.temporary-1.tmp');
+    expect(writeFailure.fileSystem.unlink).not.toHaveBeenCalledWith('/tmp/feeds.opml');
 
     const cleanupFailure = createDependencies();
     cleanupFailure.localService.request.mockResolvedValue(

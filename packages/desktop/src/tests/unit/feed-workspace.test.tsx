@@ -52,6 +52,12 @@ const opmlActions = vi.hoisted(() => ({
   listFolders: vi.fn(),
   selectOpmlImportFile: vi.fn(),
 }));
+const readingDataActions = vi.hoisted(() => ({
+  cancelReadingDataImport: vi.fn(),
+  confirmReadingDataImport: vi.fn(),
+  exportReadingDataToFile: vi.fn(),
+  selectReadingDataImportFile: vi.fn(),
+}));
 const toastActions = vi.hoisted(() => ({ info: vi.fn(), success: vi.fn() }));
 
 vi.mock('@/actions/feed', async (importOriginal) => {
@@ -71,12 +77,17 @@ vi.mock('@/actions/opml', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/actions/opml')>();
   return { ...original, ...opmlActions };
 });
+vi.mock('@/actions/reading-data', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/actions/reading-data')>();
+  return { ...original, ...readingDataActions };
+});
 vi.mock('sonner', () => ({ toast: toastActions }));
 
 import { FeedActionError } from '@/actions/feed';
 import { FolderActionError } from '@/actions/folder';
 import { OpmlActionError } from '@/actions/opml';
 import { ReadingActionError } from '@/actions/reading';
+import { ReadingDataActionError } from '@/actions/reading-data';
 import FeedWorkspace, { readingProgress } from '@/components/feed-workspace';
 
 const FEED: Feed = {
@@ -275,6 +286,7 @@ beforeEach(() => {
   opmlActions.listFolders.mockResolvedValue([]);
   folderActions.listFolders.mockResolvedValue([]);
   opmlActions.exportOpmlToFile.mockResolvedValue({ status: 'canceled' });
+  readingDataActions.exportReadingDataToFile.mockResolvedValue({ status: 'canceled' });
   shellActions.openExternalLink.mockResolvedValue(undefined);
 });
 
@@ -1692,6 +1704,112 @@ describe('FeedWorkspace', () => {
     opmlActions.exportOpmlToFile.mockRejectedValueOnce(new Error('disk full'));
     await user.click(screen.getByRole('button', { name: '导出 OPML' }));
     expect(await screen.findByText('disk full')).toBeInTheDocument();
+  });
+
+  test('previews four reading-data categories and unmatched details, then cancels the opaque session', async () => {
+    const user = userEvent.setup();
+    const preview = {
+      summary: { matchedCount: 2, changedCount: 1, unchangedCount: 1, unmatchedCount: 2 },
+      entries: [
+        {
+          identity: { feedUrl: 'https://example.com/feed.xml', sourceKey: 'changed' },
+          status: 'changed' as const,
+        },
+        {
+          identity: { feedUrl: 'https://example.com/feed.xml', sourceKey: 'same' },
+          status: 'unchanged' as const,
+        },
+        {
+          identity: { feedUrl: 'https://missing.example/feed', sourceKey: 'missing-entry' },
+          status: 'unmatched' as const,
+        },
+      ],
+      scopePositions: [
+        {
+          scope: { kind: 'folder' as const, folderPath: ['Missing'] },
+          anchorIdentity: null,
+          status: 'unmatched-scope' as const,
+        },
+      ],
+    };
+    readingDataActions.selectReadingDataImportFile.mockResolvedValue({
+      status: 'selected',
+      session: { sessionId: 'reading-preview', fileName: 'reading.json', preview },
+    });
+    readingDataActions.cancelReadingDataImport.mockResolvedValue({ status: 'canceled' });
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(screen.getByRole('button', { name: '全部来源 1' }));
+    await user.click(screen.getByRole('button', { name: '恢复阅读数据' }));
+    const dialog = await screen.findByRole('dialog', { name: '恢复阅读数据预览' });
+    expect(within(dialog).getByText('reading.json')).toBeInTheDocument();
+    expect(within(dialog).getByText('匹配 2')).toBeInTheDocument();
+    expect(within(dialog).getByText('将改变 1')).toBeInTheDocument();
+    expect(within(dialog).getByText('不变 1')).toBeInTheDocument();
+    expect(within(dialog).getByText('无法匹配 2')).toBeInTheDocument();
+    expect(within(dialog).getByText(/missing-entry/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Missing/)).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole('button', { name: '取消恢复' }));
+    expect(readingDataActions.cancelReadingDataImport).toHaveBeenCalledWith('reading-preview');
+  });
+
+  test('locks reading-data confirm, keeps failed sessions retryable, and reports only saved file names', async () => {
+    const user = userEvent.setup();
+    const preview = {
+      summary: { matchedCount: 1, changedCount: 1, unchangedCount: 0, unmatchedCount: 0 },
+      entries: [
+        {
+          identity: { feedUrl: 'https://example.com/feed.xml', sourceKey: 'changed' },
+          status: 'changed' as const,
+        },
+      ],
+      scopePositions: [],
+    };
+    readingDataActions.selectReadingDataImportFile.mockResolvedValue({
+      status: 'selected',
+      session: { sessionId: 'reading-retry', fileName: 'reading.json', preview },
+    });
+    let resolveRestore: ((value: typeof preview) => void) | undefined;
+    readingDataActions.confirmReadingDataImport
+      .mockRejectedValueOnce(new ReadingDataActionError('RESTORE_FAILED', 'transaction failed', 'request-restore'))
+      .mockImplementationOnce(
+        () =>
+          new Promise<typeof preview>((resolve) => {
+            resolveRestore = resolve;
+          }),
+      );
+    readingDataActions.exportReadingDataToFile
+      .mockResolvedValueOnce({ status: 'canceled' })
+      .mockResolvedValueOnce({ status: 'saved', fileName: 'reading-backup.json' });
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(screen.getByRole('button', { name: '全部来源 1' }));
+    await user.click(screen.getByRole('button', { name: '恢复阅读数据' }));
+    await user.click(await screen.findByRole('button', { name: '确认恢复' }));
+    expect(await screen.findByText('transaction failed')).toBeInTheDocument();
+    expect(screen.getByText(/request-restore/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '确认恢复' }));
+
+    expect(await screen.findByRole('dialog', { name: '正在恢复阅读数据' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('dialog', { name: '正在恢复阅读数据' })).toBeInTheDocument();
+
+    await act(async () => {
+      resolveRestore?.(preview);
+    });
+
+    expect(await screen.findByRole('dialog', { name: '阅读数据恢复结果' })).toBeInTheDocument();
+    expect(readingDataActions.confirmReadingDataImport).toHaveBeenCalledTimes(2);
+
+    await user.click(screen.getByRole('button', { name: '完成' }));
+    const successCallsBeforeCanceledExport = toastActions.success.mock.calls.length;
+    await user.click(screen.getByRole('button', { name: '导出阅读数据' }));
+    expect(toastActions.success).toHaveBeenCalledTimes(successCallsBeforeCanceledExport);
+    await user.click(screen.getByRole('button', { name: '导出阅读数据' }));
+    expect(toastActions.success).toHaveBeenCalledWith('已导出阅读数据 reading-backup.json', {
+      description: '阅读状态与位置备份已完整保存。',
+    });
   });
 
   test('allows confirming an OPML preview that contains only empty folder paths', async () => {

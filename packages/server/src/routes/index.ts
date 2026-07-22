@@ -9,6 +9,7 @@ import { createFeedFolderRoutes, createFolderRoutes } from './folders';
 import { createMediaRoutes } from './media';
 import { createOpmlRoutes } from './opml';
 import { createReadingRoutes } from './reading';
+import { createReadingDataRoutes } from './reading-data';
 import { createSearchRoutes } from './search';
 import type { FolderRepository } from '../db/folder-repository';
 import type { FeedDiscoveryService } from '../feed/discovery-service';
@@ -16,6 +17,7 @@ import type { FeedService } from '../feed/service';
 import { createFolderService } from '../folder/service';
 import type { MediaService } from '../media/service';
 import type { OpmlService } from '../opml/service';
+import type { ReadingDataService } from '../reading-data/service';
 import type { ReadingService } from '../reading/service';
 import type { SearchService } from '../search/service';
 import type { AppBindings, ServerConfig } from '../types';
@@ -27,6 +29,7 @@ export function createApiRoutes(
   folderRepository: FolderRepository,
   mediaService: MediaService,
   opmlService: OpmlService,
+  readingDataService: ReadingDataService,
   readingService: ReadingService,
   searchService: SearchService,
 ): Hono<AppBindings> {
@@ -51,6 +54,9 @@ export function createApiRoutes(
           '/api/opml/preview',
           '/api/opml/import',
           '/api/opml/export',
+          '/api/reading-data/preview',
+          '/api/reading-data/restore',
+          '/api/reading-data/export',
           '/api/reading/entries',
           '/api/reading/counts',
           '/api/reading/scope-unread-count',
@@ -76,6 +82,7 @@ export function createApiRoutes(
   routes.route('/folders', createFolderRoutes(folderService));
   routes.route('/media', createMediaRoutes(mediaService));
   routes.route('/opml', createOpmlRoutes(opmlService));
+  routes.route('/reading-data', createReadingDataRoutes(readingDataService));
   routes.route('/reading', createReadingRoutes(readingService));
   routes.route('/reading/search', createSearchRoutes(searchService));
 

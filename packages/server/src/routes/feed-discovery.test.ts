@@ -10,6 +10,7 @@ import type { Logger } from '../lib/logger';
 import type { MediaService } from '../media/service';
 import type { OpmlService } from '../opml/service';
 import type { ReadingService } from '../reading/service';
+import type { ReadingDataService } from '../reading-data/service';
 import type { SearchService } from '../search/service';
 import type { ServerConfig } from '../types';
 
@@ -126,6 +127,7 @@ function createDiscoveryApp(feedDiscoveryService: FeedDiscoveryService, localApi
     folderRepository: {} as FolderRepository,
     mediaService: {} as MediaService,
     opmlService: {} as OpmlService,
+    readingDataService: {} as ReadingDataService,
     readingService: {} as ReadingService,
     searchService: {} as SearchService,
   });

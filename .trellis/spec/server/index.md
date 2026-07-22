@@ -10,6 +10,7 @@
 - `src/folder/`：Folder CRUD、安全删除、子树移动和 Feed 归属变更的服务编排。
 - `src/reading/`：七类阅读范围、计数、单篇/显式批量状态命令、范围全部已读、正文/时间线位置和 anchor window 的服务编排。
 - `src/search/`：本地六字段规范化、parse5 文本提取、projection materialization/完整性校验与搜索服务编排。
+- `src/reading-data/`：version 1 阅读数据 export、零副作用 preview、稳定身份 resolve 与单事务 restore 的服务编排。
 - `src/http/`：统一响应构造。
 - `src/middleware/`：请求上下文、日志和错误映射。
 - `src/routes/`：Hono 路由组合。
@@ -28,7 +29,7 @@
 - 每个响应携带请求标识；成功响应遵循共享契约，错误使用 `createErrorResponse`。
 - 未知路由返回明确的 `NOT_FOUND` 和 404，不返回 HTML 或固定成功文本。
 - 新端点必须同时更新根服务索引中的 `endpoints`，并增加 Hono `app.request` 测试。
-- `/api/feeds`、`/api/entries`、`/api/reading` 与 `/api/media` 由 `LOCAL_API_TOKEN` bearer 凭据保护。Feed/阅读/媒体错误使用稳定代码；未知错误继续抛给全局错误处理，不能吞成无更新、空列表或空缓存。
+- `/api/feeds`、`/api/entries`、`/api/reading`、`/api/reading-data` 与 `/api/media` 由 `LOCAL_API_TOKEN` bearer 凭据保护。Feed/阅读/媒体错误使用稳定代码；未知错误继续抛给全局错误处理，不能吞成无更新、空列表或空缓存。
 
 参考：`packages/server/src/app.ts`、`src/middleware/request-context.ts`、`src/middleware/error-handler.ts`。
 
@@ -59,6 +60,7 @@
 - 每个 position/anchor HTTP success 都在生产路由边界解析共享 response schema；服务索引同步公开三个位置端点。
 - 新 Entry、默认 reading state 与 search projection 共用 FeedRepository transaction；Feed 标题变化时更新全部既有 projection，并校验更新行数等于该 Feed 的 Entry 数。projection insert/update/覆盖不一致必须整笔回滚，不能提交部分 Feed facts。
 - 搜索只对六个独立规范化列执行 `instr` 包含，包含 archived，并按 Entry createdAt/id 稳定分页。查询前严格验证全库 projection 与 reading state，坏 cursor 要先映射为 400；任何完整性错误返回 500，而不是 partial/empty success。搜索路径不得调用 fetch 或其他网络边界。
+- 阅读数据 export/preview/restore 不读取或写入搜索 projection，且不得调用网络。Entry 以生产 Feed URL normalization + sourceKey 匹配，Folder scope 以 path key 匹配；preview 只建立计划，restore 在一个真实 SQLite transaction 内重新建立计划并应用。文档中的 `false/null` 是权威清除值，文档外本地事实不变，无法匹配项显式报告但不创建 Feed/Folder/Entry。
 
 参考：`packages/server/src/db/client.ts`、`src/db/schema.ts`、`src/db/client.test.ts`。
 

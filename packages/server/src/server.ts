@@ -6,9 +6,10 @@ import { createDatabase } from './db/client';
 import { createFeedRepository } from './db/feed-repository';
 import { createFolderRepository } from './db/folder-repository';
 import { createReadingRepository } from './db/reading-repository';
+import { createReadingDataRepository } from './db/reading-data-repository';
 import { createSearchRepository } from './db/search-repository';
 import { createFeedDiscoveryService } from './feed/discovery-service';
-import type { FeedAddressPolicy } from './feed/fetcher';
+import { normalizeFeedUrl, type FeedAddressPolicy } from './feed/fetcher';
 import {
   createFeedRefreshScheduler,
   type FeedRefreshScheduler,
@@ -20,6 +21,7 @@ import { createMediaCache } from './media/cache';
 import { createMediaService } from './media/service';
 import { createOpmlService } from './opml/service';
 import { createReadingService } from './reading/service';
+import { createReadingDataService } from './reading-data/service';
 import { createSearchService } from './search/service';
 import type { Logger } from './lib/logger';
 import type { RunningServer, ServerConfig } from './types';
@@ -80,6 +82,10 @@ export async function startServer(
     folderRepository,
     mediaService: createMediaService({ cache: createMediaCache({ directory: config.mediaCachePath }) }),
     opmlService: createOpmlService({ feedRepository, folderRepository, feedService }),
+    readingDataService: createReadingDataService({
+      repository: createReadingDataRepository(database.connection, { normalizeFeedUrl }),
+      normalizeFeedUrl,
+    }),
     readingService,
     searchService: createSearchService({ repository: createSearchRepository(database.connection) }),
   });

@@ -72,6 +72,7 @@ bun run --filter @agent-collab/desktop test:e2e
 - [阅读状态、集合与批量闭环](./reading-state.md)：独立状态迁移、收藏/稍后读/归档语义、七类范围、显式批量、递归 Folder 范围、稳定分页、服务端计数与桌面并发状态机。
 - [正文与时间线位置恢复闭环](./reading-position.md)：相对正文进度、七类范围锚点、稳定窗口、请求身份绑定、滚动/观察竞态与真实重启恢复。
 - [本地基础搜索闭环](./local-search.md)：六字段确定性投影、严格一致性、原子 Feed 同步、稳定分页、零网络与搜索 UI 并发状态机。
+- [阅读数据备份与恢复闭环](./reading-data-portability.md)：严格 version 1 文档、稳定身份、零副作用预览、单事务权威恢复、原子文件保存与 Renderer 隔离。
 
 ## 场景：打包桌面应用中的 Feed 订阅闭环
 

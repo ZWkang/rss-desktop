@@ -6,13 +6,16 @@ import { createDatabase, type AgentCollabDatabase } from './db/client';
 import { createFeedRepository } from './db/feed-repository';
 import { createFolderRepository, type FolderRepository } from './db/folder-repository';
 import { createReadingRepository } from './db/reading-repository';
+import { createReadingDataRepository } from './db/reading-data-repository';
 import { createSearchRepository } from './db/search-repository';
 import { createFeedDiscoveryService } from './feed/discovery-service';
 import { createFeedService, type FeedService } from './feed/service';
+import { normalizeFeedUrl } from './feed/fetcher';
 import type { Logger } from './lib/logger';
 import type { MediaService } from './media/service';
 import { createOpmlService, type OpmlService } from './opml/service';
 import { createReadingService, type ReadingService } from './reading/service';
+import { createReadingDataService } from './reading-data/service';
 import { createSearchService } from './search/service';
 import type { ServerConfig } from './types';
 
@@ -69,6 +72,10 @@ function createTestApp(config: ServerConfig = testConfig) {
     folderRepository,
     mediaService,
     opmlService,
+    readingDataService: createReadingDataService({
+      repository: createReadingDataRepository(database.connection, { normalizeFeedUrl }),
+      normalizeFeedUrl,
+    }),
     readingService,
     searchService: createSearchService({ repository: createSearchRepository(database.connection) }),
   });
@@ -95,6 +102,9 @@ describe('createApp', () => {
       '/api/opml/preview',
       '/api/opml/import',
       '/api/opml/export',
+      '/api/reading-data/preview',
+      '/api/reading-data/restore',
+      '/api/reading-data/export',
       '/api/reading/entries',
       '/api/reading/counts',
       '/api/reading/scope-unread-count',
@@ -127,6 +137,9 @@ describe('createApp', () => {
       '/api/opml/preview',
       '/api/opml/import',
       '/api/opml/export',
+      '/api/reading-data/preview',
+      '/api/reading-data/restore',
+      '/api/reading-data/export',
       '/api/reading/entries',
       '/api/reading/counts',
       '/api/reading/scope-unread-count',

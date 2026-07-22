@@ -6,8 +6,8 @@
 
 ## Dependency
 
-- version 1 document/parser/serializer 可在实现槽释放后并行启动；数据库恢复和 Electron 文件流程必须等待最终阅读状态、正文位置、scope 位置与 folder path 契约稳定。
-- 不依赖基础搜索的派生表；复用最终阅读状态、正文位置、scope 位置、folder path 和现有 Electron 原生文件协调边界。
+- 阅读状态、集合、folder、正文/scope 位置与基础搜索任务均已归档，最终契约已经稳定。
+- 备份恢复复用最终阅读状态、正文位置、scope 位置、folder path 和现有 Electron 原生文件协调边界；不读取、导出或恢复基础搜索派生表。
 
 ## Requirements
 

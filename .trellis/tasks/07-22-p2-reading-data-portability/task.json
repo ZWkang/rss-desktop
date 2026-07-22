@@ -3,7 +3,7 @@
   "name": "p2-reading-data-portability",
   "title": "P2 阅读数据备份与恢复",
   "description": "实现版本化阅读数据导出、预检、稳定身份匹配、事务恢复和无法匹配报告。",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": "desktop",
