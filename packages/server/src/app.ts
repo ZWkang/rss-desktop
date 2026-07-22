@@ -14,6 +14,7 @@ import type { FeedDiscoveryService } from './feed/discovery-service';
 import type { FeedService } from './feed/service';
 import type { MediaService } from './media/service';
 import type { OpmlService } from './opml/service';
+import type { ReadingService } from './reading/service';
 import type { App, AppBindings, ServerConfig } from './types';
 
 export type CreateAppOptions = {
@@ -23,6 +24,7 @@ export type CreateAppOptions = {
   folderRepository: FolderRepository;
   mediaService: MediaService;
   opmlService: OpmlService;
+  readingService: ReadingService;
   logger?: Logger;
 };
 
@@ -48,10 +50,18 @@ export function createApp(options: CreateAppOptions): App {
           '/api/feeds',
           '/api/entries',
           '/api/folders',
+          '/api/folders/:folderId',
+          '/api/feeds/:feedId/folder',
           '/api/media',
           '/api/opml/preview',
           '/api/opml/import',
           '/api/opml/export',
+          '/api/reading/entries',
+          '/api/reading/counts',
+          '/api/reading/scope-unread-count',
+          '/api/reading/scope-commands/preview',
+          '/api/reading/scope-commands',
+          '/api/reading/entries/:entryId/commands',
         ],
         requestId: context.get('requestId'),
       },
@@ -67,6 +77,7 @@ export function createApp(options: CreateAppOptions): App {
       options.folderRepository,
       options.mediaService,
       options.opmlService,
+      options.readingService,
     ),
   );
   app.notFound((context) =>

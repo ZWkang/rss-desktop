@@ -138,6 +138,9 @@ INSERT INTO entries (
 `;
 
 const INSERT_NEW_ENTRY_SQL = INSERT_ENTRY_SQL.replace('INSERT INTO entries', 'INSERT OR IGNORE INTO entries');
+const INSERT_ENTRY_READING_STATE_SQL = `
+INSERT INTO entry_reading_states (entry_id, read_at_ms) VALUES (?, NULL)
+`;
 
 export function createFeedRepository(connection: Database): FeedRepository {
   const createFeedTransaction = connection.transaction(
@@ -330,6 +333,9 @@ function insertEntry(connection: Database, entry: Entry, ignoreDuplicate: boolea
   const result = connection
     .query<unknown, ReturnType<typeof entryBindings>>(ignoreDuplicate ? INSERT_NEW_ENTRY_SQL : INSERT_ENTRY_SQL)
     .run(entryBindings(entry));
+  if (result.changes === 1) {
+    connection.query<unknown, string>(INSERT_ENTRY_READING_STATE_SQL).run(entry.id);
+  }
   return result.changes;
 }
 

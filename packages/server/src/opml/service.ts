@@ -13,7 +13,7 @@ import type { FeedRepository } from '../db/feed-repository';
 import type { FolderRepository } from '../db/folder-repository';
 import { FeedFetchError, normalizeFeedUrl } from '../feed/fetcher';
 import { FeedServiceError, type FeedService } from '../feed/service';
-import { parseOpmlDocument, referencedFolderPaths, serializeOpmlDocument, type OpmlExportFeed } from './document';
+import { parseOpmlDocument, serializeOpmlDocument, type OpmlExportFeed } from './document';
 
 export const OPML_EXPORT_FILE_NAME = 'agent-collab-subscriptions.opml';
 
@@ -88,21 +88,24 @@ export function createOpmlService(options: CreateOpmlServiceOptions): OpmlServic
 
       return opmlPreviewSchema.parse({
         summary: {
-          folderCount: referencedFolderPaths(parsed.subscriptions).length,
+          folderCount: parsed.folderPaths.length,
           subscriptionCount: items.length,
           candidateCount: countStatus(items, 'candidate'),
           duplicateCount: countStatus(items, 'duplicate'),
           invalidCount: countStatus(items, 'invalid'),
         },
+        folderPaths: parsed.folderPaths,
         items,
       });
     },
 
     import: async (document) => {
       const parsed = parseOpmlDocument(document);
-      if (parsed.subscriptions.length === 0) {
-        throw new OpmlServiceError('OPML_NO_SUBSCRIPTIONS', 'OPML document has no subscriptions to import');
+      if (parsed.subscriptions.length === 0 && parsed.folderPaths.length === 0) {
+        throw new OpmlServiceError('OPML_NO_SUBSCRIPTIONS', 'OPML document has no subscriptions or folders to import');
       }
+
+      folderRepository.getOrCreateFolderPaths(parsed.folderPaths);
 
       const items: OpmlImportItem[] = [];
       // The first normalized URL occurrence owns the only network attempt and
@@ -185,6 +188,7 @@ export function createOpmlService(options: CreateOpmlServiceOptions): OpmlServic
           duplicateCount: countImportStatus(items, 'duplicate'),
           failedCount: countImportStatus(items, 'failed'),
         },
+        folderPaths: parsed.folderPaths,
         items,
       });
     },
@@ -192,6 +196,7 @@ export function createOpmlService(options: CreateOpmlServiceOptions): OpmlServic
     export: () => {
       const folders = folderRepository.listFolders();
       const foldersById = new Map(folders.map((folder) => [folder.id, folder]));
+      const folderPaths = folders.map((folder) => folderPathFor(foldersById, folder.id));
       const exportFeeds: OpmlExportFeed[] = feedRepository.listFeeds().map((feed) => ({
         id: feed.id,
         title: feed.title,
@@ -202,7 +207,7 @@ export function createOpmlService(options: CreateOpmlServiceOptions): OpmlServic
       }));
 
       return {
-        document: serializeOpmlDocument({ feeds: exportFeeds }),
+        document: serializeOpmlDocument({ feeds: exportFeeds, folderPaths }),
         suggestedFileName: OPML_EXPORT_FILE_NAME,
       };
     },

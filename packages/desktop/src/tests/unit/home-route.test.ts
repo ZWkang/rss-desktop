@@ -12,7 +12,7 @@ vi.mock('@/actions/feed', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/actions/feed')>();
   return { ...original, getLocalServiceStatus: actions.getLocalServiceStatus, listFeeds: actions.listFeeds };
 });
-vi.mock('@/actions/opml', () => ({ listFolders: actions.listFolders }));
+vi.mock('@/actions/folder', () => ({ listFolders: actions.listFolders }));
 
 import { loadHomePageData } from '@/routes/index';
 

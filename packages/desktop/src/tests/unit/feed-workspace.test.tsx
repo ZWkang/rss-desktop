@@ -1,5 +1,12 @@
-import { DEFAULT_FEED_REFRESH_INTERVAL_MS, type Entry, type Feed, type Folder } from '@agent-collab/contracts';
-import { act, render, screen, within } from '@testing-library/react';
+import {
+  DEFAULT_FEED_REFRESH_INTERVAL_MS,
+  type Entry,
+  type Feed,
+  type Folder,
+  type ReadingEntry,
+  type ReadingScope,
+} from '@agent-collab/contracts';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
@@ -13,6 +20,22 @@ const feedActions = vi.hoisted(() => ({
   refreshFeed: vi.fn(),
 }));
 const shellActions = vi.hoisted(() => ({ openExternalLink: vi.fn() }));
+const readingActions = vi.hoisted(() => ({
+  commandReadingEntry: vi.fn(),
+  commandReadingScope: vi.fn(),
+  getReadingCounts: vi.fn(),
+  getReadingScopeUnreadCount: vi.fn(),
+  listReadingEntries: vi.fn(),
+  previewReadingScopeCommand: vi.fn(),
+}));
+const folderActions = vi.hoisted(() => ({
+  createFolder: vi.fn(),
+  deleteFolder: vi.fn(),
+  listFolders: vi.fn(),
+  moveFeedToFolder: vi.fn(),
+  moveFolder: vi.fn(),
+  renameFolder: vi.fn(),
+}));
 const opmlActions = vi.hoisted(() => ({
   cancelOpmlImport: vi.fn(),
   confirmOpmlImport: vi.fn(),
@@ -27,6 +50,14 @@ vi.mock('@/actions/feed', async (importOriginal) => {
   return { ...original, ...feedActions };
 });
 vi.mock('@/actions/shell', () => shellActions);
+vi.mock('@/actions/reading', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/actions/reading')>();
+  return { ...original, ...readingActions };
+});
+vi.mock('@/actions/folder', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/actions/folder')>();
+  return { ...original, ...folderActions };
+});
 vi.mock('@/actions/opml', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/actions/opml')>();
   return { ...original, ...opmlActions };
@@ -34,7 +65,9 @@ vi.mock('@/actions/opml', async (importOriginal) => {
 vi.mock('sonner', () => ({ toast: toastActions }));
 
 import { FeedActionError } from '@/actions/feed';
+import { FolderActionError } from '@/actions/folder';
 import { OpmlActionError } from '@/actions/opml';
+import { ReadingActionError } from '@/actions/reading';
 import FeedWorkspace from '@/components/feed-workspace';
 
 const FEED: Feed = {
@@ -84,6 +117,7 @@ const OPML_PREVIEW = {
     duplicateCount: 1,
     invalidCount: 1,
   },
+  folderPaths: [['Tech'], ['Tech', 'News']],
   items: [
     {
       index: 0,
@@ -142,10 +176,33 @@ const SECOND_ENTRY: Entry = {
   publishedAtMs: 1_752_559_999_000,
 };
 
+function readingEntry(entry: Entry, isRead = false, readAtMs: number | null = isRead ? 1 : null): ReadingEntry {
+  return { entry, state: { entryId: entry.id, isRead, readAtMs } };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((onResolve, onReject) => {
+    resolve = onResolve;
+    reject = onReject;
+  });
+  return { promise, reject, resolve };
+}
+
 const metadata = { productName: 'Agent Collab', version: '0.1.0', platform: 'darwin' } as const;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  readingActions.commandReadingEntry.mockReset();
+  readingActions.getReadingCounts.mockReset();
+  readingActions.listReadingEntries.mockReset();
+  folderActions.createFolder.mockReset();
+  folderActions.deleteFolder.mockReset();
+  folderActions.listFolders.mockReset();
+  folderActions.moveFeedToFolder.mockReset();
+  folderActions.moveFolder.mockReset();
+  folderActions.renameFolder.mockReset();
   localStorage.clear();
   feedActions.getLocalServiceStatus.mockResolvedValue({ status: 'ready' });
   feedActions.discoverFeed.mockResolvedValue({
@@ -154,7 +211,21 @@ beforeEach(() => {
   feedActions.listFeeds.mockResolvedValue([]);
   feedActions.listAllEntries.mockResolvedValue({ entries: [], nextCursor: null });
   feedActions.listEntries.mockResolvedValue({ entries: [], nextCursor: null });
+  readingActions.getReadingCounts.mockResolvedValue({ inbox: 0, unread: 0 });
+  readingActions.getReadingScopeUnreadCount.mockResolvedValue(0);
+  readingActions.listReadingEntries.mockResolvedValue({ entries: [], nextCursor: null });
+  readingActions.previewReadingScopeCommand.mockResolvedValue(0);
+  readingActions.commandReadingScope.mockResolvedValue({ affectedCount: 0, counts: { inbox: 0, unread: 0 } });
+  readingActions.commandReadingEntry.mockImplementation(async (entryId: string, request: { command: string }) => ({
+    state: {
+      entryId,
+      isRead: request.command === 'mark-read',
+      readAtMs: request.command === 'mark-read' ? 1 : null,
+    },
+    counts: { inbox: 1, unread: request.command === 'mark-read' ? 0 : 1 },
+  }));
   opmlActions.listFolders.mockResolvedValue([]);
+  folderActions.listFolders.mockResolvedValue([]);
   opmlActions.exportOpmlToFile.mockResolvedValue({ status: 'canceled' });
   shellActions.openExternalLink.mockResolvedValue(undefined);
 });
@@ -171,20 +242,25 @@ describe('FeedWorkspace', () => {
     expect(screen.getByTestId('article-pane')).toBeInTheDocument();
     expect(await screen.findByRole('heading', { name: '还没有可阅读的条目' })).toBeInTheDocument();
     expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
-    expect(screen.queryByText('未读')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '未读 0' })).toBeInTheDocument();
 
     await user.click(screen.getByTestId('empty-add-feed'));
     expect(screen.getByRole('dialog', { name: '添加订阅' })).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: '网站或 Feed URL' })).toHaveFocus();
   });
 
-  test('loads all entries through one action and displays the selected real article', async () => {
-    feedActions.listAllEntries.mockResolvedValue({ entries: [ENTRY], nextCursor: null });
+  test('loads the inbox without auto-selecting and opens an entry only after an explicit click', async () => {
+    const user = userEvent.setup();
+    readingActions.getReadingCounts.mockResolvedValue({ inbox: 1, unread: 1 });
+    readingActions.listReadingEntries.mockResolvedValue({ entries: [readingEntry(ENTRY)], nextCursor: null });
     render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
 
     const selectedEntry = await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` });
-    expect(selectedEntry).toHaveAttribute('aria-current', 'true');
-    expect(selectedEntry).toHaveClass('bg-accent');
+    expect(selectedEntry).not.toHaveAttribute('aria-current');
+    expect(screen.getByRole('heading', { name: '选择一篇文章开始阅读' })).toBeInTheDocument();
+    expect(readingActions.commandReadingEntry).not.toHaveBeenCalled();
+
+    await user.click(selectedEntry);
     expect(screen.getByRole('heading', { level: 1, name: ENTRY.title })).toBeInTheDocument();
     expect(screen.getByTestId('article-pane')).toHaveTextContent('Article body with an external link.');
     expect(screen.getByRole('img', { name: 'Article photo' })).toHaveAttribute(
@@ -193,30 +269,224 @@ describe('FeedWorkspace', () => {
     );
     expect(screen.queryByText('远程图片')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '清空图片缓存' })).not.toBeInTheDocument();
-    expect(feedActions.listAllEntries).toHaveBeenCalledWith({ limit: 50 });
-    expect(feedActions.listEntries).not.toHaveBeenCalled();
+    expect(readingActions.listReadingEntries).toHaveBeenCalledWith({ scope: { kind: 'inbox' }, limit: 50 });
+    expect(readingActions.commandReadingEntry).toHaveBeenCalledWith(ENTRY.id, { command: 'mark-read' });
+  });
+
+  test('removes a confirmed read item from unread while keeping the article open and supports marking it unread again', async () => {
+    const user = userEvent.setup();
+    readingActions.getReadingCounts.mockResolvedValue({ inbox: 1, unread: 1 });
+    readingActions.listReadingEntries
+      .mockResolvedValueOnce({ entries: [], nextCursor: null })
+      .mockResolvedValueOnce({ entries: [readingEntry(ENTRY)], nextCursor: null });
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(await screen.findByRole('button', { name: '未读 1' }));
+    await user.click(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` }));
+
+    expect(await screen.findByRole('heading', { level: 1, name: ENTRY.title })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: `阅读条目 ${ENTRY.title}` })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '未读 0' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '标记未读' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '标记未读' }));
+    expect(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '未读 1' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '标记已读' })).toBeInTheDocument();
+  });
+
+  test('keeps the article and unread fact on mark-read failure, then retries the exact command', async () => {
+    const user = userEvent.setup();
+    readingActions.getReadingCounts.mockResolvedValue({ inbox: 1, unread: 1 });
+    readingActions.listReadingEntries.mockResolvedValue({ entries: [readingEntry(ENTRY)], nextCursor: null });
+    readingActions.commandReadingEntry
+      .mockRejectedValueOnce(new ReadingActionError('READING_WRITE_FAILED', 'database busy', 'request-reading'))
+      .mockResolvedValueOnce({
+        state: { entryId: ENTRY.id, isRead: true, readAtMs: 10 },
+        counts: { inbox: 1, unread: 0 },
+      });
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` }));
+    expect(screen.getByRole('heading', { level: 1, name: ENTRY.title })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: `阅读条目 ${ENTRY.title}` })).toHaveTextContent('未读');
+    expect(await screen.findByText('READING_WRITE_FAILED')).toBeInTheDocument();
+    expect(screen.getByText('request request-reading')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '重试标记已读' }));
+    expect(readingActions.commandReadingEntry).toHaveBeenLastCalledWith(ENTRY.id, { command: 'mark-read' });
+    expect(await screen.findByRole('button', { name: '标记未读' })).toBeInTheDocument();
+    expect(screen.queryByText('READING_WRITE_FAILED')).not.toBeInTheDocument();
+  });
+
+  test('keeps readable entries and the last confirmed count when an independent count refresh fails', async () => {
+    const user = userEvent.setup();
+    readingActions.listReadingEntries.mockResolvedValue({ entries: [readingEntry(ENTRY)], nextCursor: null });
+    readingActions.getReadingCounts
+      .mockResolvedValueOnce({ inbox: 1, unread: 1 })
+      .mockRejectedValueOnce(new ReadingActionError('COUNTS_FAILED', 'count query failed', 'request-counts'));
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    expect(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '收件箱 1' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: `阅读来源 ${FEED.title}` }));
+    expect(screen.getByText('COUNTS_FAILED')).toBeInTheDocument();
+    expect(screen.getByText('request request-counts')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '收件箱 1' })).toBeInTheDocument();
+  });
+
+  test('clears a stale count error when a reading command returns confirmed counts', async () => {
+    const user = userEvent.setup();
+    readingActions.listReadingEntries.mockResolvedValue({ entries: [readingEntry(ENTRY)], nextCursor: null });
+    readingActions.getReadingCounts.mockRejectedValue(
+      new ReadingActionError('COUNTS_FAILED', 'count query failed', 'request-counts'),
+    );
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    expect(await screen.findByText('COUNTS_FAILED')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: `阅读条目 ${ENTRY.title}` }));
+
+    expect(await screen.findByRole('button', { name: '收件箱 1' })).toBeInTheDocument();
+    expect(screen.queryByText('COUNTS_FAILED')).not.toBeInTheDocument();
+  });
+
+  test('treats selecting the active reading scope as a no-op and preserves the open article', async () => {
+    const user = userEvent.setup();
+    readingActions.getReadingCounts.mockResolvedValue({ inbox: 1, unread: 1 });
+    readingActions.listReadingEntries.mockResolvedValue({ entries: [readingEntry(ENTRY)], nextCursor: null });
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` }));
+    expect(await screen.findByRole('heading', { level: 1, name: ENTRY.title })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '收件箱 1' }));
+
+    expect(screen.getByRole('button', { name: `阅读条目 ${ENTRY.title}` })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: ENTRY.title })).toBeInTheDocument();
+    expect(readingActions.listReadingEntries).toHaveBeenCalledTimes(1);
+  });
+
+  test('clears the opened article when switching reading scopes without auto-selecting the next range', async () => {
+    const user = userEvent.setup();
+    readingActions.getReadingCounts.mockResolvedValue({ inbox: 1, unread: 1 });
+    readingActions.listReadingEntries.mockResolvedValue({ entries: [readingEntry(ENTRY)], nextCursor: null });
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` }));
+    expect(screen.getByRole('heading', { level: 1, name: ENTRY.title })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '未读 0' }));
+
+    expect(await screen.findByRole('heading', { name: '选择一篇文章开始阅读' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: `阅读条目 ${ENTRY.title}` })).not.toHaveAttribute('aria-current');
+  });
+
+  test('keeps the second article pending when the first quick-open command finishes', async () => {
+    const user = userEvent.setup();
+    const first = deferred<{
+      state: ReadingEntry['state'];
+      counts: { inbox: number; unread: number };
+    }>();
+    const second = deferred<{
+      state: ReadingEntry['state'];
+      counts: { inbox: number; unread: number };
+    }>();
+    readingActions.listReadingEntries.mockResolvedValue({
+      entries: [readingEntry(ENTRY), readingEntry(SECOND_ENTRY)],
+      nextCursor: null,
+    });
+    readingActions.commandReadingEntry.mockImplementation((entryId: string) =>
+      entryId === ENTRY.id ? first.promise : second.promise,
+    );
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` }));
+    await user.click(screen.getByRole('button', { name: `阅读条目 ${SECOND_ENTRY.title}` }));
+    expect(screen.getByRole('heading', { level: 1, name: SECOND_ENTRY.title })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '标记已读' })).toBeDisabled();
+
+    await act(async () => {
+      first.resolve({
+        state: { entryId: ENTRY.id, isRead: true, readAtMs: 10 },
+        counts: { inbox: 2, unread: 1 },
+      });
+      await first.promise;
+    });
+    expect(screen.getByRole('button', { name: '标记已读' })).toBeDisabled();
+
+    await act(async () => {
+      second.resolve({
+        state: { entryId: SECOND_ENTRY.id, isRead: true, readAtMs: 11 },
+        counts: { inbox: 2, unread: 0 },
+      });
+      await second.promise;
+    });
+    expect(screen.getByRole('button', { name: '标记未读' })).toBeEnabled();
+  });
+
+  test('reloads the new scope after an in-flight reading command commits', async () => {
+    const user = userEvent.setup();
+    const command = deferred<{
+      state: ReadingEntry['state'];
+      counts: { inbox: number; unread: number };
+    }>();
+    let unreadLoads = 0;
+    readingActions.getReadingCounts
+      .mockResolvedValueOnce({ inbox: 1, unread: 1 })
+      .mockResolvedValueOnce({ inbox: 1, unread: 1 })
+      .mockResolvedValue({ inbox: 1, unread: 0 });
+    readingActions.listReadingEntries.mockImplementation((query: { scope: ReadingScope }) => {
+      if (query.scope.kind !== 'unread') {
+        return Promise.resolve({ entries: [readingEntry(ENTRY)], nextCursor: null });
+      }
+      unreadLoads += 1;
+      return Promise.resolve({ entries: unreadLoads === 1 ? [readingEntry(ENTRY)] : [], nextCursor: null });
+    });
+    readingActions.commandReadingEntry.mockReturnValue(command.promise);
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` }));
+    await user.click(await screen.findByRole('button', { name: '未读 1' }));
+    expect(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` })).toBeInTheDocument();
+
+    await act(async () => {
+      command.resolve({
+        state: { entryId: ENTRY.id, isRead: true, readAtMs: 10 },
+        counts: { inbox: 1, unread: 0 },
+      });
+      await command.promise;
+    });
+
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: `阅读条目 ${ENTRY.title}` })).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole('button', { name: '未读 0' })).toBeInTheDocument();
+    expect(unreadLoads).toBe(2);
   });
 
   test('switches a sidebar source to per-feed entries and opens article links externally', async () => {
     const user = userEvent.setup();
-    feedActions.listEntries.mockResolvedValue({ entries: [ENTRY], nextCursor: null });
+    readingActions.listReadingEntries.mockResolvedValue({ entries: [readingEntry(ENTRY)], nextCursor: null });
     render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
 
     const sourceButton = screen.getByRole('button', { name: `阅读来源 ${FEED.title}` });
     await user.click(sourceButton);
     expect(sourceButton).toHaveClass('bg-accent', 'font-medium');
     expect(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` })).toBeInTheDocument();
-    expect(feedActions.listEntries).toHaveBeenCalledWith(FEED.id, { limit: 50 });
+    expect(readingActions.listReadingEntries).toHaveBeenCalledWith({
+      scope: { kind: 'feed', feedId: FEED.id },
+      limit: 50,
+    });
 
+    await user.click(screen.getByRole('button', { name: `阅读条目 ${ENTRY.title}` }));
     await user.click(screen.getByRole('link', { name: 'an external link' }));
     expect(shellActions.openExternalLink).toHaveBeenCalledWith('https://example.com/original');
   });
 
   test('paginates global entries without replacing the current page', async () => {
     const user = userEvent.setup();
-    feedActions.listAllEntries
-      .mockResolvedValueOnce({ entries: [ENTRY], nextCursor: 'cursor-next' })
-      .mockResolvedValueOnce({ entries: [SECOND_ENTRY], nextCursor: null });
+    readingActions.listReadingEntries
+      .mockResolvedValueOnce({ entries: [readingEntry(ENTRY)], nextCursor: 'cursor-next' })
+      .mockResolvedValueOnce({ entries: [readingEntry(SECOND_ENTRY)], nextCursor: null });
     render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
 
     await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` });
@@ -224,14 +494,84 @@ describe('FeedWorkspace', () => {
 
     expect(await screen.findByRole('button', { name: `阅读条目 ${SECOND_ENTRY.title}` })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: `阅读条目 ${ENTRY.title}` })).toBeInTheDocument();
-    expect(feedActions.listAllEntries).toHaveBeenLastCalledWith({ cursor: 'cursor-next', limit: 50 });
+    expect(readingActions.listReadingEntries).toHaveBeenLastCalledWith({
+      scope: { kind: 'inbox' },
+      cursor: 'cursor-next',
+      limit: 50,
+    });
+  });
+
+  test('discards an in-flight load-more page after switching reading scopes', async () => {
+    const user = userEvent.setup();
+    const loadMore = deferred<{ entries: ReadingEntry[]; nextCursor: string | null }>();
+    readingActions.getReadingCounts.mockResolvedValue({ inbox: 2, unread: 1 });
+    readingActions.listReadingEntries.mockImplementation((query: { scope: ReadingScope; cursor?: string }) => {
+      if (query.cursor !== undefined) return loadMore.promise;
+      if (query.scope.kind === 'unread') {
+        return Promise.resolve({ entries: [readingEntry(SECOND_ENTRY)], nextCursor: null });
+      }
+      return Promise.resolve({ entries: [readingEntry(ENTRY)], nextCursor: 'inbox-next' });
+    });
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` });
+    await user.click(screen.getByRole('button', { name: '加载更多' }));
+    await user.click(screen.getByRole('button', { name: '未读 1' }));
+    expect(await screen.findByRole('button', { name: `阅读条目 ${SECOND_ENTRY.title}` })).toBeInTheDocument();
+
+    await act(async () => {
+      loadMore.resolve({ entries: [readingEntry(ENTRY)], nextCursor: null });
+      await loadMore.promise;
+    });
+
+    expect(screen.queryByRole('button', { name: `阅读条目 ${ENTRY.title}` })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: `阅读条目 ${SECOND_ENTRY.title}` })).toBeInTheDocument();
+  });
+
+  test('discards an in-flight load-more page when refresh reloads the current scope', async () => {
+    const user = userEvent.setup();
+    const loadMore = deferred<{ entries: ReadingEntry[]; nextCursor: string | null }>();
+    let feedLoads = 0;
+    readingActions.listReadingEntries.mockImplementation((query: { scope: ReadingScope; cursor?: string }) => {
+      if (query.cursor !== undefined) return loadMore.promise;
+      if (query.scope.kind !== 'feed') return Promise.resolve({ entries: [], nextCursor: null });
+      feedLoads += 1;
+      return Promise.resolve({
+        entries: [readingEntry(feedLoads === 1 ? ENTRY : SECOND_ENTRY)],
+        nextCursor: feedLoads === 1 ? 'feed-next' : 'refreshed-next',
+      });
+    });
+    feedActions.refreshFeed.mockResolvedValue({
+      feed: FEED,
+      status: 'updated',
+      checkedAtMs: FEED.lastCheckedAtMs,
+      insertedEntryCount: 1,
+    });
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(screen.getByRole('button', { name: `阅读来源 ${FEED.title}` }));
+    await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` });
+    await user.click(screen.getByRole('button', { name: '加载更多' }));
+    await user.click(screen.getByRole('button', { name: '刷新来源' }));
+    expect(await screen.findByRole('button', { name: `阅读条目 ${SECOND_ENTRY.title}` })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '加载更多' })).toBeEnabled();
+
+    await act(async () => {
+      loadMore.resolve({ entries: [readingEntry(ENTRY)], nextCursor: null });
+      await loadMore.promise;
+    });
+
+    expect(screen.queryByRole('button', { name: `阅读条目 ${ENTRY.title}` })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: `阅读条目 ${SECOND_ENTRY.title}` })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '加载更多' })).toBeEnabled();
+    expect(feedLoads).toBe(2);
   });
 
   test('exposes entry request context and retries the real action', async () => {
     const user = userEvent.setup();
-    feedActions.listAllEntries
-      .mockRejectedValueOnce(new FeedActionError('ENTRIES_FAILED', 'database is busy', 'request-entries'))
-      .mockResolvedValueOnce({ entries: [ENTRY], nextCursor: null });
+    readingActions.listReadingEntries
+      .mockRejectedValueOnce(new ReadingActionError('ENTRIES_FAILED', 'database is busy', 'request-entries'))
+      .mockResolvedValueOnce({ entries: [readingEntry(ENTRY)], nextCursor: null });
     render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
 
     expect(await screen.findByText('ENTRIES_FAILED')).toBeInTheDocument();
@@ -239,7 +579,7 @@ describe('FeedWorkspace', () => {
     await user.click(screen.getByRole('button', { name: '重试读取' }));
 
     expect(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` })).toBeInTheDocument();
-    expect(feedActions.listAllEntries).toHaveBeenCalledTimes(2);
+    expect(readingActions.listReadingEntries).toHaveBeenCalledTimes(2);
   });
 
   test('keeps all sources and needs-attention as source-management modes', async () => {
@@ -277,7 +617,7 @@ describe('FeedWorkspace', () => {
     expect(detailPane).not.toHaveTextContent('最近 HTTP0');
   });
 
-  test('creates a subscription in the dialog and immediately loads its first real entry', async () => {
+  test('creates a subscription and loads its entries without automatically opening the first article', async () => {
     const user = userEvent.setup();
     feedActions.createFeed.mockResolvedValue({
       feed: FEED,
@@ -285,14 +625,17 @@ describe('FeedWorkspace', () => {
       checkedAtMs: FEED.lastCheckedAtMs,
       insertedEntryCount: 1,
     });
-    feedActions.listEntries.mockResolvedValue({ entries: [ENTRY], nextCursor: null });
+    readingActions.listReadingEntries
+      .mockResolvedValueOnce({ entries: [], nextCursor: null })
+      .mockResolvedValueOnce({ entries: [readingEntry(ENTRY)], nextCursor: null });
     render(<FeedWorkspace initialFeeds={[]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
 
     await user.click(await screen.findByTestId('empty-add-feed'));
     await user.type(screen.getByRole('textbox', { name: '网站或 Feed URL' }), FEED.url);
     await user.click(screen.getByRole('button', { name: '查找订阅' }));
 
-    expect(await screen.findByRole('heading', { level: 1, name: ENTRY.title })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '选择一篇文章开始阅读' })).toBeInTheDocument();
     expect(screen.queryByRole('dialog', { name: '添加订阅' })).not.toBeInTheDocument();
     expect(toastActions.success).toHaveBeenCalledWith('已订阅 Example Feed', {
       description: '新增 1 篇条目',
@@ -394,7 +737,7 @@ describe('FeedWorkspace', () => {
 
   test('refreshes the active feed and reloads its entries', async () => {
     const user = userEvent.setup();
-    feedActions.listEntries.mockResolvedValue({ entries: [ENTRY], nextCursor: null });
+    readingActions.listReadingEntries.mockResolvedValue({ entries: [readingEntry(ENTRY)], nextCursor: null });
     feedActions.refreshFeed.mockResolvedValue({
       feed: FEED,
       status: 'unchanged',
@@ -403,6 +746,7 @@ describe('FeedWorkspace', () => {
     });
     render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
     await user.click(screen.getByRole('button', { name: `阅读来源 ${FEED.title}` }));
+    await user.click(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` }));
     await screen.findByRole('heading', { level: 1, name: ENTRY.title });
 
     await user.click(screen.getByRole('button', { name: '刷新来源' }));
@@ -413,7 +757,31 @@ describe('FeedWorkspace', () => {
       }).format(FEED.lastCheckedAtMs)}`,
     });
     expect(screen.queryByText('完成检查但没有新条目')).not.toBeInTheDocument();
-    expect(feedActions.listEntries).toHaveBeenCalledTimes(2);
+    expect(readingActions.listReadingEntries).toHaveBeenCalledTimes(3);
+    expect(screen.getByRole('heading', { level: 1, name: ENTRY.title })).toBeInTheDocument();
+  });
+
+  test('keeps the opened article when the list reload after refresh fails', async () => {
+    const user = userEvent.setup();
+    readingActions.listReadingEntries
+      .mockResolvedValueOnce({ entries: [readingEntry(ENTRY)], nextCursor: null })
+      .mockResolvedValueOnce({ entries: [readingEntry(ENTRY)], nextCursor: null })
+      .mockRejectedValueOnce(new ReadingActionError('ENTRIES_RELOAD_FAILED', 'database busy', 'request-reload'));
+    feedActions.refreshFeed.mockResolvedValue({
+      feed: FEED,
+      status: 'unchanged',
+      checkedAtMs: FEED.lastCheckedAtMs,
+      insertedEntryCount: 0,
+    });
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(screen.getByRole('button', { name: `阅读来源 ${FEED.title}` }));
+    await user.click(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` }));
+    await user.click(screen.getByRole('button', { name: '刷新来源' }));
+
+    expect(await screen.findByText('ENTRIES_RELOAD_FAILED')).toBeInTheDocument();
+    expect(screen.getByText('request request-reload')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: ENTRY.title })).toBeInTheDocument();
   });
 
   test.each([
@@ -491,8 +859,15 @@ describe('FeedWorkspace', () => {
     }
   });
 
-  test('renders read-only nested folders and filters the middle pane to directly owned sources', async () => {
+  test('keeps folder disclosure independent from recursive reading selection', async () => {
     const user = userEvent.setup();
+    readingActions.getReadingScopeUnreadCount.mockImplementation(async (scope: ReadingScope) =>
+      scope.kind === 'folder' && scope.folderId === ROOT_FOLDER.id ? 2 : 1,
+    );
+    readingActions.listReadingEntries.mockImplementation(async ({ scope }: { scope: ReadingScope }) => ({
+      entries: scope.kind === 'folder' ? [readingEntry(ENTRY)] : [],
+      nextCursor: null,
+    }));
     render(
       <FeedWorkspace
         initialFeeds={[ROOT_FEED, TECH_FEED, NEWS_FEED]}
@@ -502,19 +877,254 @@ describe('FeedWorkspace', () => {
       />,
     );
 
-    expect(screen.getByRole('button', { name: '查看文件夹 Tech 1' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '查看文件夹 News 1' })).toBeInTheDocument();
+    const disclosure = screen.getByRole('button', { name: '收起文件夹 Tech' });
+    expect(await screen.findByRole('button', { name: '阅读文件夹 Tech 2' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '阅读文件夹 News 1' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: `阅读来源 ${ROOT_FEED.title}` })).toBeInTheDocument();
-    expect(
-      screen.queryByRole('button', { name: /新建文件夹|重命名文件夹|移动来源|删除文件夹/ }),
-    ).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: '查看文件夹 Tech 1' }));
-    const sourcesPane = screen.getByTestId('sources-pane');
-    expect(within(sourcesPane).getByRole('button', { name: `管理来源 ${TECH_FEED.title}` })).toBeInTheDocument();
-    expect(within(sourcesPane).queryByRole('button', { name: `管理来源 ${NEWS_FEED.title}` })).not.toBeInTheDocument();
-    expect(within(sourcesPane).queryByRole('button', { name: `管理来源 ${ROOT_FEED.title}` })).not.toBeInTheDocument();
-    expect(within(sourcesPane).getByRole('heading', { name: 'Tech' })).toBeInTheDocument();
+    await user.click(disclosure);
+    expect(screen.queryByRole('button', { name: '阅读文件夹 News 1' })).not.toBeInTheDocument();
+    expect(readingActions.listReadingEntries).not.toHaveBeenCalledWith({
+      scope: { kind: 'folder', folderId: ROOT_FOLDER.id },
+      limit: 50,
+    });
+
+    await user.click(screen.getByRole('button', { name: '阅读文件夹 Tech 2' }));
+    expect(await screen.findByRole('heading', { name: 'Tech' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` })).toBeInTheDocument();
+    expect(readingActions.listReadingEntries).toHaveBeenCalledWith({
+      scope: { kind: 'folder', folderId: ROOT_FOLDER.id },
+      limit: 50,
+    });
+    expect(disclosure).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  test('keeps a failed folder delete dialog open with server blocking counts and the confirmed tree unchanged', async () => {
+    const user = userEvent.setup();
+    folderActions.deleteFolder.mockRejectedValue(
+      new FolderActionError('FOLDER_NOT_EMPTY', 'Folder is not empty', 'folder-delete', 1, 1),
+    );
+    render(
+      <FeedWorkspace
+        initialFeeds={[TECH_FEED]}
+        initialFolders={[ROOT_FOLDER, CHILD_FOLDER]}
+        initialStatus={{ status: 'ready' }}
+        metadata={metadata}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: '文件夹 Tech 操作' }));
+    await user.click(await screen.findByRole('menuitem', { name: '删除文件夹' }));
+    const dialog = screen.getByRole('dialog', { name: '删除文件夹 Tech' });
+    await user.click(within(dialog).getByRole('button', { name: '删除文件夹' }));
+
+    expect(await within(dialog).findByText('FOLDER_NOT_EMPTY')).toBeInTheDocument();
+    expect(within(dialog).getByText('直接来源 1 个，直接子文件夹 1 个')).toBeInTheDocument();
+    expect(within(dialog).getByText('request folder-delete')).toBeInTheDocument();
+    expect(screen.getByTestId('app-sidebar')).toHaveTextContent('Tech');
+    expect(folderActions.listFolders).not.toHaveBeenCalled();
+  });
+
+  test('creates a root folder and reloads folders, feeds, counts, and recursive folder counts from server facts', async () => {
+    const user = userEvent.setup();
+    const CREATED = { ...ROOT_FOLDER, id: 'folder-created', name: 'Created' };
+    folderActions.createFolder.mockResolvedValue(CREATED);
+    folderActions.listFolders.mockResolvedValue([CREATED]);
+    feedActions.listFeeds.mockResolvedValue([FEED]);
+    readingActions.getReadingCounts.mockResolvedValue({ inbox: 1, unread: 1 });
+    readingActions.getReadingScopeUnreadCount.mockResolvedValue(1);
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(screen.getByRole('button', { name: '新建根文件夹' }));
+    const dialog = screen.getByRole('dialog', { name: '新建文件夹' });
+    await user.type(within(dialog).getByRole('textbox', { name: '文件夹名称' }), 'Created');
+    await user.click(within(dialog).getByRole('button', { name: '创建文件夹' }));
+
+    expect(folderActions.createFolder).toHaveBeenCalledWith({ parentId: null, name: 'Created' });
+    expect(await screen.findByRole('button', { name: '阅读文件夹 Created 1' })).toBeInTheDocument();
+    expect(folderActions.listFolders).toHaveBeenCalled();
+    expect(feedActions.listFeeds).toHaveBeenCalled();
+    expect(readingActions.getReadingCounts).toHaveBeenCalled();
+  });
+
+  test('keeps confirmed folder facts when a successful mutation is followed by a partial reload failure', async () => {
+    const user = userEvent.setup();
+    const CREATED = { ...ROOT_FOLDER, id: 'folder-created', name: 'Created' };
+    folderActions.createFolder.mockResolvedValue(CREATED);
+    folderActions.listFolders.mockRejectedValue(new Error('folder reload failed'));
+    feedActions.listFeeds.mockResolvedValue([TECH_FEED]);
+    render(
+      <FeedWorkspace
+        initialFeeds={[TECH_FEED]}
+        initialFolders={[ROOT_FOLDER]}
+        initialStatus={{ status: 'ready' }}
+        metadata={metadata}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: '新建根文件夹' }));
+    const dialog = screen.getByRole('dialog', { name: '新建文件夹' });
+    await user.type(within(dialog).getByRole('textbox', { name: '文件夹名称' }), 'Created');
+    await user.click(within(dialog).getByRole('button', { name: '创建文件夹' }));
+
+    expect(await screen.findByText('folder reload failed')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: '新建文件夹' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('app-sidebar')).toHaveTextContent(ROOT_FOLDER.name);
+    expect(screen.getByTestId('app-sidebar')).not.toHaveTextContent(CREATED.name);
+    expect(toastActions.info).toHaveBeenCalledWith('文件夹已创建，部分数据刷新失败', {
+      description: '操作已由本地服务确认；界面保留最后确认的数据，并显示刷新错误。',
+    });
+    expect(toastActions.success).not.toHaveBeenCalledWith('文件夹已创建', expect.anything());
+  });
+
+  test('renames and moves folders through menu dialogs, then reloads server facts', async () => {
+    const user = userEvent.setup();
+    folderActions.renameFolder.mockResolvedValue({ ...CHILD_FOLDER, name: 'Renamed' });
+    folderActions.moveFolder.mockResolvedValue({ ...CHILD_FOLDER, parentId: null, name: 'Renamed' });
+    folderActions.listFolders
+      .mockResolvedValueOnce([ROOT_FOLDER, { ...CHILD_FOLDER, name: 'Renamed' }])
+      .mockResolvedValueOnce([ROOT_FOLDER, { ...CHILD_FOLDER, parentId: null, name: 'Renamed' }]);
+    feedActions.listFeeds.mockResolvedValue([NEWS_FEED]);
+    render(
+      <FeedWorkspace
+        initialFeeds={[NEWS_FEED]}
+        initialFolders={[ROOT_FOLDER, CHILD_FOLDER]}
+        initialStatus={{ status: 'ready' }}
+        metadata={metadata}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: '文件夹 News 操作' }));
+    await user.click(await screen.findByRole('menuitem', { name: '重命名文件夹' }));
+    const renameDialog = screen.getByRole('dialog', { name: '重命名文件夹 News' });
+    const nameInput = within(renameDialog).getByRole('textbox', { name: '文件夹名称' });
+    await user.clear(nameInput);
+    await user.type(nameInput, 'Renamed');
+    await user.click(within(renameDialog).getByRole('button', { name: '保存名称' }));
+    expect(folderActions.renameFolder).toHaveBeenCalledWith({ folderId: CHILD_FOLDER.id, name: 'Renamed' });
+
+    await user.click(await screen.findByRole('button', { name: '文件夹 Renamed 操作' }));
+    await user.click(await screen.findByRole('menuitem', { name: '移动文件夹' }));
+    const moveDialog = screen.getByRole('dialog', { name: '移动文件夹 Renamed' });
+    await user.click(within(moveDialog).getByRole('combobox', { name: '目标文件夹' }));
+    await user.click(await screen.findByRole('option', { name: '根级' }));
+    await user.click(within(moveDialog).getByRole('button', { name: '移动文件夹' }));
+    expect(folderActions.moveFolder).toHaveBeenCalledWith({ folderId: CHILD_FOLDER.id, parentId: null });
+    expect(folderActions.listFolders).toHaveBeenCalledTimes(2);
+  });
+
+  test('moves one source back to root and keeps source management selected after fact reload', async () => {
+    const user = userEvent.setup();
+    folderActions.moveFeedToFolder.mockResolvedValue({ feedId: TECH_FEED.id, folderId: null });
+    folderActions.listFolders.mockResolvedValue([ROOT_FOLDER]);
+    feedActions.listFeeds.mockResolvedValue([{ ...TECH_FEED, folderId: null }]);
+    render(
+      <FeedWorkspace
+        initialFeeds={[TECH_FEED]}
+        initialFolders={[ROOT_FOLDER]}
+        initialStatus={{ status: 'ready' }}
+        metadata={metadata}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: '全部来源 1' }));
+    await user.click(screen.getByRole('button', { name: '移动来源' }));
+    const dialog = screen.getByRole('dialog', { name: `移动来源 ${TECH_FEED.title}` });
+    await user.click(within(dialog).getByRole('combobox', { name: '目标文件夹' }));
+    await user.click(await screen.findByRole('option', { name: '根级' }));
+    await user.click(within(dialog).getByRole('button', { name: '移动来源' }));
+
+    expect(folderActions.moveFeedToFolder).toHaveBeenCalledWith({ feedId: TECH_FEED.id, folderId: null });
+    expect(screen.getByTestId('sources-pane')).toHaveTextContent(TECH_FEED.title);
+  });
+
+  test('previews and commits mark-all-read for the exact recursive folder scope', async () => {
+    const user = userEvent.setup();
+    readingActions.getReadingScopeUnreadCount.mockResolvedValue(2);
+    readingActions.previewReadingScopeCommand.mockResolvedValue(2);
+    readingActions.commandReadingScope.mockResolvedValue({ affectedCount: 2, counts: { inbox: 2, unread: 0 } });
+    render(
+      <FeedWorkspace
+        initialFeeds={[TECH_FEED, NEWS_FEED]}
+        initialFolders={[ROOT_FOLDER, CHILD_FOLDER]}
+        initialStatus={{ status: 'ready' }}
+        metadata={metadata}
+      />,
+    );
+
+    await user.click(await screen.findByRole('button', { name: '阅读文件夹 Tech 2' }));
+    await user.click(await screen.findByRole('button', { name: '全部标记已读' }));
+    const dialog = await screen.findByRole('dialog', { name: '确认全部标记已读' });
+    expect(within(dialog).getByText('将标记 2 篇未读文章')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: '确认标记 2 篇' }));
+
+    const request = { scope: { kind: 'folder', folderId: ROOT_FOLDER.id }, command: 'mark-read' };
+    expect(readingActions.previewReadingScopeCommand).toHaveBeenCalledWith(request);
+    expect(readingActions.commandReadingScope).toHaveBeenCalledWith(request);
+    expect(toastActions.success).toHaveBeenCalledWith('已标记 2 篇为已读', expect.anything());
+  });
+
+  test('refreshes recursive folder unread counts after a confirmed single-entry command', async () => {
+    const user = userEvent.setup();
+    const folderEntry = { ...ENTRY, feedId: TECH_FEED.id };
+    let countCalls = 0;
+    readingActions.getReadingScopeUnreadCount.mockImplementation(async () => {
+      countCalls += 1;
+      return countCalls === 1 ? 2 : 1;
+    });
+    readingActions.listReadingEntries.mockImplementation(async ({ scope }: { scope: ReadingScope }) => ({
+      entries: scope.kind === 'folder' ? [readingEntry(folderEntry)] : [],
+      nextCursor: null,
+    }));
+    render(
+      <FeedWorkspace
+        initialFeeds={[TECH_FEED]}
+        initialFolders={[ROOT_FOLDER]}
+        initialStatus={{ status: 'ready' }}
+        metadata={metadata}
+      />,
+    );
+
+    await user.click(await screen.findByRole('button', { name: '阅读文件夹 Tech 2' }));
+    await user.click(await screen.findByRole('button', { name: `阅读条目 ${folderEntry.title}` }));
+
+    expect(await screen.findByRole('button', { name: '阅读文件夹 Tech 1' })).toBeInTheDocument();
+    expect(readingActions.commandReadingEntry).toHaveBeenCalledWith(folderEntry.id, { command: 'mark-read' });
+    expect(readingActions.getReadingScopeUnreadCount).toHaveBeenCalledTimes(2);
+  });
+
+  test('ignores an older folder-count response after a command starts a newer refresh', async () => {
+    const user = userEvent.setup();
+    const folderEntry = { ...ENTRY, feedId: TECH_FEED.id };
+    const staleCount = deferred<number>();
+    let countCalls = 0;
+    readingActions.getReadingScopeUnreadCount.mockImplementation(() => {
+      countCalls += 1;
+      return countCalls === 1 ? staleCount.promise : Promise.resolve(1);
+    });
+    readingActions.listReadingEntries.mockImplementation(async ({ scope }: { scope: ReadingScope }) => ({
+      entries: scope.kind === 'folder' ? [readingEntry(folderEntry)] : [],
+      nextCursor: null,
+    }));
+    render(
+      <FeedWorkspace
+        initialFeeds={[TECH_FEED]}
+        initialFolders={[ROOT_FOLDER]}
+        initialStatus={{ status: 'ready' }}
+        metadata={metadata}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: '阅读文件夹 Tech —' }));
+    await user.click(await screen.findByRole('button', { name: `阅读条目 ${folderEntry.title}` }));
+    expect(await screen.findByRole('button', { name: '阅读文件夹 Tech 1' })).toBeInTheDocument();
+
+    await act(async () => {
+      staleCount.resolve(9);
+      await staleCount.promise;
+    });
+    expect(screen.getByRole('button', { name: '阅读文件夹 Tech 1' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '阅读文件夹 Tech 9' })).not.toBeInTheDocument();
   });
 
   test('previews local OPML counts and item issues, then cancels the exact pending session', async () => {
@@ -536,6 +1146,7 @@ describe('FeedWorkspace', () => {
     expect(within(dialog).getByText('预计新增 1')).toBeInTheDocument();
     expect(within(dialog).getByText('已存在 1')).toBeInTheDocument();
     expect(within(dialog).getByText('无效 1')).toBeInTheDocument();
+    expect(within(within(dialog).getByLabelText('文件夹层级')).getByText('Tech / News')).toBeInTheDocument();
     expect(within(dialog).getByText('INVALID_FEED_URL')).toBeInTheDocument();
     expect(opmlActions.confirmOpmlImport).not.toHaveBeenCalled();
 
@@ -558,6 +1169,39 @@ describe('FeedWorkspace', () => {
     expect(await screen.findByText('disk full')).toBeInTheDocument();
   });
 
+  test('allows confirming an OPML preview that contains only empty folder paths', async () => {
+    const user = userEvent.setup();
+    const folderOnlyPreview = {
+      summary: { folderCount: 2, subscriptionCount: 0, candidateCount: 0, duplicateCount: 0, invalidCount: 0 },
+      folderPaths: [['Empty'], ['Empty', 'Nested']],
+      items: [],
+    };
+    opmlActions.selectOpmlImportFile.mockResolvedValue({
+      status: 'selected',
+      session: { sessionId: 'folder-only', fileName: 'folders.opml', preview: folderOnlyPreview },
+    });
+    opmlActions.confirmOpmlImport.mockResolvedValue({
+      summary: { createdCount: 0, duplicateCount: 0, failedCount: 0 },
+      folderPaths: folderOnlyPreview.folderPaths,
+      items: [],
+    });
+    folderActions.listFolders.mockResolvedValue([
+      { id: 'empty', parentId: null, name: 'Empty', createdAtMs: 1 },
+      { id: 'nested', parentId: 'empty', name: 'Nested', createdAtMs: 2 },
+    ]);
+    render(<FeedWorkspace initialFeeds={[]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(screen.getByRole('button', { name: '全部来源 0' }));
+    await user.click(screen.getByRole('button', { name: '导入 OPML' }));
+    const dialog = await screen.findByRole('dialog', { name: '导入 OPML 预览' });
+    expect(within(dialog).getByText('文档中没有订阅项目。')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: '确认导入' })).toBeEnabled();
+    await user.click(within(dialog).getByRole('button', { name: '确认导入' }));
+
+    expect(opmlActions.confirmOpmlImport).toHaveBeenCalledWith('folder-only');
+    expect(await screen.findByRole('dialog', { name: 'OPML 导入结果' })).toBeInTheDocument();
+  });
+
   test('locks the import dialog while confirming, shows the real mixed result, and reloads feeds and folders', async () => {
     const user = userEvent.setup();
     let resolveImport!: (value: unknown) => void;
@@ -572,7 +1216,7 @@ describe('FeedWorkspace', () => {
         }),
     );
     feedActions.listFeeds.mockResolvedValue([TECH_FEED]);
-    opmlActions.listFolders.mockResolvedValue([ROOT_FOLDER]);
+    folderActions.listFolders.mockResolvedValue([ROOT_FOLDER]);
     render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
 
     await user.click(screen.getByRole('button', { name: '全部来源 1' }));
@@ -585,6 +1229,7 @@ describe('FeedWorkspace', () => {
 
     resolveImport({
       summary: { createdCount: 1, duplicateCount: 1, failedCount: 1 },
+      folderPaths: [['Tech'], ['Tech', 'News']],
       items: [
         {
           index: 0,
@@ -619,9 +1264,9 @@ describe('FeedWorkspace', () => {
     expect(within(resultDialog).getByText('失败 1')).toBeInTheDocument();
     expect(within(resultDialog).getByText('INVALID_FEED_URL')).toBeInTheDocument();
     expect(feedActions.listFeeds).toHaveBeenCalled();
-    expect(opmlActions.listFolders).toHaveBeenCalled();
+    expect(folderActions.listFolders).toHaveBeenCalled();
     await user.click(within(resultDialog).getByRole('button', { name: '完成' }));
-    expect(screen.getByRole('button', { name: '查看文件夹 Tech 1' })).toBeInTheDocument();
+    expect(screen.getByTestId('app-sidebar')).toHaveTextContent('Tech');
   });
 
   test('keeps OPML selection and confirmation failures visible with request context', async () => {

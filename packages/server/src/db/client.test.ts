@@ -6,12 +6,14 @@ import { describe, expect, test } from 'bun:test';
 
 import { createDatabase } from './client';
 import {
+  ENTRY_READING_STATE_MIGRATION_ID,
   FEED_FETCH_DIAGNOSTICS_MIGRATION_ID,
   FEED_SCHEMA_MIGRATION_ID,
   FEED_SCHEMA_SQL,
   INITIAL_SCHEMA_MIGRATION_ID,
   OPML_FOLDER_SCHEMA_MIGRATION_ID,
   OPML_FOLDER_SCHEMA_SQL,
+  SCHEMA_MIGRATIONS,
   SCHEMA_MIGRATIONS_TABLE_SQL,
 } from './schema';
 
@@ -34,10 +36,115 @@ describe('createDatabase', () => {
         .query<CountRow, []>('SELECT COUNT(*) AS count FROM schema_migrations')
         .get();
 
-      expect(tables.map((table) => table.name)).toEqual(['entries', 'feeds', 'folders', 'schema_migrations']);
-      expect(migrationCount?.count).toBe(4);
+      expect(tables.map((table) => table.name)).toEqual([
+        'entries',
+        'entry_reading_states',
+        'feeds',
+        'folders',
+        'schema_migrations',
+      ]);
+      expect(migrationCount?.count).toBe(SCHEMA_MIGRATIONS.length);
     } finally {
       database.close();
+    }
+  });
+
+  test('upgrades a real 004 file database with legacy entries marked read and remains idempotent', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'agent-collab-server-reading-upgrade-test-'));
+    const databasePath = join(directory, 'control-plane.sqlite');
+
+    try {
+      const first = createDatabase({ path: databasePath });
+      first.connection.run(SCHEMA_MIGRATIONS_TABLE_SQL);
+      for (const statement of FEED_SCHEMA_SQL) first.connection.run(statement);
+      for (const statement of OPML_FOLDER_SCHEMA_SQL) first.connection.run(statement);
+      first.connection.run('ALTER TABLE feeds ADD COLUMN etag TEXT');
+      first.connection.run('ALTER TABLE feeds ADD COLUMN last_modified TEXT');
+      first.connection.run(
+        'ALTER TABLE feeds ADD COLUMN last_http_status INTEGER CHECK (last_http_status BETWEEN 100 AND 599)',
+      );
+      first.connection.run(
+        'ALTER TABLE feeds ADD COLUMN consecutive_failure_count INTEGER NOT NULL DEFAULT 0 CHECK (consecutive_failure_count >= 0)',
+      );
+      const recordMigration = first.connection.query('INSERT INTO schema_migrations (id, applied_at_ms) VALUES (?, ?)');
+      recordMigration.run(INITIAL_SCHEMA_MIGRATION_ID, 1);
+      recordMigration.run(FEED_SCHEMA_MIGRATION_ID, 2);
+      recordMigration.run(OPML_FOLDER_SCHEMA_MIGRATION_ID, 3);
+      recordMigration.run(FEED_FETCH_DIAGNOSTICS_MIGRATION_ID, 4);
+      first.connection
+        .query(
+          `INSERT INTO feeds (
+            id, url, site_url, title, description, format, folder_id,
+            last_checked_at_ms, last_successful_at_ms,
+            etag, last_modified, last_http_status, consecutive_failure_count,
+            last_error_code, last_error_message, last_error_at_ms, created_at_ms
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          'legacy-feed',
+          'https://legacy.example/feed.xml',
+          null,
+          'Legacy Feed',
+          null,
+          'rss',
+          null,
+          10,
+          10,
+          null,
+          null,
+          200,
+          0,
+          null,
+          null,
+          null,
+          10,
+        );
+      first.connection
+        .query(
+          `INSERT INTO entries (
+            id, feed_id, source_key, url, title, author, summary,
+            content_html, content_text, published_at_ms, updated_at_ms, created_at_ms
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          'legacy-entry',
+          'legacy-feed',
+          'legacy-source',
+          null,
+          'Legacy entry',
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          12,
+        );
+      first.close();
+
+      const reopened = createDatabase({ path: databasePath });
+      reopened.initialize();
+      reopened.initialize();
+      const state = reopened.connection
+        .query<{ entry_id: string; read_at_ms: number | null }, []>(
+          "SELECT entry_id, read_at_ms FROM entry_reading_states WHERE entry_id = 'legacy-entry'",
+        )
+        .get();
+      const migrationCount = reopened.connection
+        .query<CountRow, [string]>('SELECT COUNT(*) AS count FROM schema_migrations WHERE id = ?')
+        .get(ENTRY_READING_STATE_MIGRATION_ID);
+
+      expect(state).toEqual({ entry_id: 'legacy-entry', read_at_ms: 12 });
+      expect(migrationCount?.count).toBe(1);
+
+      reopened.connection.query("DELETE FROM entries WHERE id = 'legacy-entry'").run();
+      const stateAfterCascade = reopened.connection
+        .query<CountRow, []>("SELECT COUNT(*) AS count FROM entry_reading_states WHERE entry_id = 'legacy-entry'")
+        .get();
+      expect(stateAfterCascade?.count).toBe(0);
+      reopened.close();
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
     }
   });
 

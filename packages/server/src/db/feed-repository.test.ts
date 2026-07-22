@@ -74,6 +74,8 @@ const SECOND_FEED_ENTRY: Entry = {
   title: 'Third',
 };
 
+type ReadingStateRow = { entry_id: string; read_at_ms: number | null };
+
 describe('feed repository', () => {
   test('persists subscriptions transactionally and returns stable data after reopening the file', () => {
     const directory = mkdtempSync(join(tmpdir(), 'agent-collab-feed-repository-'));
@@ -267,6 +269,110 @@ describe('feed repository', () => {
         etag: '"fixture-v3"',
         lastModified: null,
       });
+    } finally {
+      database.close();
+    }
+  });
+
+  test('creates unread state only for newly inserted entries and preserves duplicate state on refresh', () => {
+    const database = createDatabase({ path: ':memory:' });
+    database.initialize();
+    const repository = createFeedRepository(database.connection);
+
+    try {
+      repository.createFeed(FEED, [ENTRIES[0]], {
+        validators: { etag: null, lastModified: null },
+      });
+      expect(
+        database.connection
+          .query<ReadingStateRow, []>('SELECT entry_id, read_at_ms FROM entry_reading_states ORDER BY entry_id')
+          .all(),
+      ).toEqual([{ entry_id: ENTRIES[0].id, read_at_ms: null }]);
+
+      database.connection
+        .query('UPDATE entry_reading_states SET read_at_ms = ? WHERE entry_id = ?')
+        .run(2_500, ENTRIES[0].id);
+      repository.recordSuccessfulFetch({ ...FEED, lastCheckedAtMs: 3_000, lastSuccessfulAtMs: 3_000 }, ENTRIES, {
+        etag: null,
+        lastModified: null,
+      });
+
+      expect(
+        database.connection
+          .query<ReadingStateRow, []>('SELECT entry_id, read_at_ms FROM entry_reading_states ORDER BY entry_id')
+          .all(),
+      ).toEqual([
+        { entry_id: ENTRIES[1].id, read_at_ms: null },
+        { entry_id: ENTRIES[0].id, read_at_ms: 2_500 },
+      ]);
+    } finally {
+      database.close();
+    }
+  });
+
+  test('rolls back feed and entry writes when the unread state insert fails', () => {
+    const database = createDatabase({ path: ':memory:' });
+    database.initialize();
+    database.connection.run(`
+      CREATE TRIGGER reject_reading_state
+      BEFORE INSERT ON entry_reading_states
+      BEGIN
+        SELECT RAISE(ABORT, 'reading state insert rejected');
+      END
+    `);
+    const repository = createFeedRepository(database.connection);
+
+    try {
+      expect(() =>
+        repository.createFeed(FEED, [ENTRIES[0]], {
+          validators: { etag: null, lastModified: null },
+        }),
+      ).toThrow('reading state insert rejected');
+      expect(repository.getFeed(FEED.id)).toBeNull();
+      expect(
+        database.connection.query<{ count: number }, []>('SELECT COUNT(*) AS count FROM entries').get()?.count,
+      ).toBe(0);
+    } finally {
+      database.close();
+    }
+  });
+
+  test('rolls back refreshed feed metadata and new entries when unread state creation fails', () => {
+    const database = createDatabase({ path: ':memory:' });
+    database.initialize();
+    const repository = createFeedRepository(database.connection);
+
+    try {
+      repository.createFeed(FEED, [ENTRIES[0]], {
+        validators: { etag: '"fixture-v1"', lastModified: null },
+      });
+      database.connection.run(`
+        CREATE TRIGGER reject_refreshed_reading_state
+        BEFORE INSERT ON entry_reading_states
+        WHEN NEW.entry_id = '${ENTRIES[1].id}'
+        BEGIN
+          SELECT RAISE(ABORT, 'refreshed reading state insert rejected');
+        END
+      `);
+
+      expect(() =>
+        repository.recordSuccessfulFetch(
+          { ...FEED, title: 'Should roll back', lastCheckedAtMs: 3_000, lastSuccessfulAtMs: 3_000 },
+          ENTRIES,
+          { etag: '"fixture-v2"', lastModified: null },
+        ),
+      ).toThrow('refreshed reading state insert rejected');
+
+      expect(repository.getFeedFetchState(FEED.id)).toEqual({
+        feed: { ...FEED, entryCount: 1 },
+        validators: { etag: '"fixture-v1"', lastModified: null },
+      });
+      expect(repository.listEntries(FEED.id, { limit: 10 }).entries).toEqual([ENTRIES[0]]);
+      expect(
+        database.connection
+          .query<ReadingStateRow, []>('SELECT entry_id, read_at_ms FROM entry_reading_states ORDER BY entry_id')
+          .all(),
+      ).toEqual([{ entry_id: ENTRIES[0].id, read_at_ms: null }]);
     } finally {
       database.close();
     }

@@ -15,11 +15,13 @@ import { createApp } from '../app';
 import { createDatabase, type AgentCollabDatabase } from '../db/client';
 import { createFeedRepository } from '../db/feed-repository';
 import { createFolderRepository } from '../db/folder-repository';
+import { createReadingRepository } from '../db/reading-repository';
 import { createFeedDiscoveryService } from '../feed/discovery-service';
 import { createFeedService } from '../feed/service';
 import type { Logger } from '../lib/logger';
 import type { MediaService } from '../media/service';
 import { createOpmlService } from '../opml/service';
+import { createReadingService } from '../reading/service';
 import type { App, ServerConfig } from '../types';
 
 const noop = (): void => {};
@@ -91,6 +93,7 @@ beforeEach(() => {
     folderRepository,
     mediaService,
     opmlService: createOpmlService({ feedRepository, folderRepository, feedService }),
+    readingService: createReadingService({ repository: createReadingRepository(database.connection) }),
   });
 });
 

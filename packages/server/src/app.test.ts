@@ -5,11 +5,13 @@ import { createApp } from './app';
 import { createDatabase, type AgentCollabDatabase } from './db/client';
 import { createFeedRepository } from './db/feed-repository';
 import { createFolderRepository, type FolderRepository } from './db/folder-repository';
+import { createReadingRepository } from './db/reading-repository';
 import { createFeedDiscoveryService } from './feed/discovery-service';
 import { createFeedService, type FeedService } from './feed/service';
 import type { Logger } from './lib/logger';
 import type { MediaService } from './media/service';
 import { createOpmlService, type OpmlService } from './opml/service';
+import { createReadingService, type ReadingService } from './reading/service';
 import type { ServerConfig } from './types';
 
 const testConfig: ServerConfig = {
@@ -35,6 +37,7 @@ let database: AgentCollabDatabase;
 let feedService: FeedService;
 let folderRepository: FolderRepository;
 let opmlService: OpmlService;
+let readingService: ReadingService;
 const mediaService: MediaService = {
   get: async () => {
     throw new Error('Media is not requested by app index tests');
@@ -50,6 +53,7 @@ beforeAll(() => {
   folderRepository = createFolderRepository(database.connection);
   feedService = createFeedService({ repository: feedRepository });
   opmlService = createOpmlService({ feedRepository, folderRepository, feedService });
+  readingService = createReadingService({ repository: createReadingRepository(database.connection) });
 });
 
 afterAll(() => database.close());
@@ -63,6 +67,7 @@ function createTestApp(config: ServerConfig = testConfig) {
     folderRepository,
     mediaService,
     opmlService,
+    readingService,
   });
 }
 
@@ -81,10 +86,18 @@ describe('createApp', () => {
       '/api/feeds',
       '/api/entries',
       '/api/folders',
+      '/api/folders/:folderId',
+      '/api/feeds/:feedId/folder',
       '/api/media',
       '/api/opml/preview',
       '/api/opml/import',
       '/api/opml/export',
+      '/api/reading/entries',
+      '/api/reading/counts',
+      '/api/reading/scope-unread-count',
+      '/api/reading/scope-commands/preview',
+      '/api/reading/scope-commands',
+      '/api/reading/entries/:entryId/commands',
     ]);
     expect(parsed.data.requestId).toBe('root-request');
   });
@@ -100,10 +113,18 @@ describe('createApp', () => {
       '/api/feeds',
       '/api/entries',
       '/api/folders',
+      '/api/folders/:folderId',
+      '/api/feeds/:feedId/folder',
       '/api/media',
       '/api/opml/preview',
       '/api/opml/import',
       '/api/opml/export',
+      '/api/reading/entries',
+      '/api/reading/counts',
+      '/api/reading/scope-unread-count',
+      '/api/reading/scope-commands/preview',
+      '/api/reading/scope-commands',
+      '/api/reading/entries/:entryId/commands',
     ]);
   });
 

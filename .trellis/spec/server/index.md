@@ -7,6 +7,8 @@
 - `src/feed/`：URL policy、真实 HTTP 获取、格式解析、标准化和服务编排。
 - `src/net/`：Feed 与媒体共用的 HTTP(S) URL、公网地址和逐跳重定向基础策略。
 - `src/media/`：受控远程图片抓取、请求合并和磁盘 LRU 缓存。
+- `src/folder/`：Folder CRUD、安全删除、子树移动和 Feed 归属变更的服务编排。
+- `src/reading/`：阅读范围、计数、单篇状态命令和范围全部已读的服务编排。
 - `src/http/`：统一响应构造。
 - `src/middleware/`：请求上下文、日志和错误映射。
 - `src/routes/`：Hono 路由组合。
@@ -25,7 +27,7 @@
 - 每个响应携带请求标识；成功响应遵循共享契约，错误使用 `createErrorResponse`。
 - 未知路由返回明确的 `NOT_FOUND` 和 404，不返回 HTML 或固定成功文本。
 - 新端点必须同时更新根服务索引中的 `endpoints`，并增加 Hono `app.request` 测试。
-- `/api/feeds`、`/api/entries` 与 `/api/media` 由 `LOCAL_API_TOKEN` bearer 凭据保护。Feed/媒体错误使用稳定代码；未知错误继续抛给全局错误处理，不能吞成无更新或空缓存。
+- `/api/feeds`、`/api/entries`、`/api/reading` 与 `/api/media` 由 `LOCAL_API_TOKEN` bearer 凭据保护。Feed/阅读/媒体错误使用稳定代码；未知错误继续抛给全局错误处理，不能吞成无更新、空列表或空缓存。
 
 参考：`packages/server/src/app.ts`、`src/middleware/request-context.ts`、`src/middleware/error-handler.ts`。
 
@@ -41,7 +43,11 @@
 
 - 连接创建后立即启用 `PRAGMA foreign_keys = ON`。
 - schema 变更以稳定迁移 ID 记录到 `schema_migrations`，一组语句在事务中执行。
-- 当前存在 `feeds` 与 `entries`：`feeds.url` 唯一，`entries(feed_id, source_key)` 唯一，首次 Feed/Entry 写入必须处于同一事务。不得提前创建没有契约和用例支撑的阅读状态、搜索或 AI 表。
+- 当前存在 `folders`、`feeds`、`entries` 与 `entry_reading_states`：`folders.path_key` 是完整名称路径的 JSON 编码并全局唯一，`feeds.url` 唯一，`entries(feed_id, source_key)` 唯一，阅读状态以 `entry_id` 一对一引用 Entry。首次 Feed/Entry 写入与默认未读状态必须处于同一事务；命中既有 Entry 的刷新不得改写状态。
+- `005_entry_reading_state` 将升级前已有 Entry 以自身 `created_at_ms` 回填为已读；缺失状态行是数据库完整性错误，查询不得用 `COALESCE` 或默认未读掩盖。不得提前创建没有契约和用例支撑的搜索或 AI 表。
+- `007_folder_editing` 补齐 Folder 层级约束。rename/move 必须在一个 transaction 内先给受影响子树写入临时唯一 key，再按 parent -> child 写入最终 `path_key`；同级重名、缺父级和移动成环显式失败，不能留下半搬迁子树。
+- OPML 确认导入先用一个 transaction 批量 get-or-create 全部显式 `folderPaths`，再逐项处理 Feed。任一路径创建失败时整批 Folder 回滚；后续 Feed 失败不删除已经确认的空文件夹层级。
+- Folder 阅读范围使用同一个 recursive CTE predicate 覆盖目标 Folder 与全部后代，并复用于 page、scope unread count、mark-read preview 与 commit。不得为四条路径分别实现层级遍历。
 
 参考：`packages/server/src/db/client.ts`、`src/db/schema.ts`、`src/db/client.test.ts`。
 

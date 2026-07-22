@@ -65,10 +65,11 @@ bun run --filter @agent-collab/desktop test:e2e
 
 ## 跨层专题
 
-- [OPML 订阅迁移闭环](./opml-portability.md)：Folder/Feed 契约、严格 XML、导入去重、Electron 原生文件边界与测试验收边界。
+- [OPML 订阅迁移闭环](./opml-portability.md)：Folder/Feed 编辑契约、空文件夹往返、严格 XML、导入去重、Electron 原生文件边界与测试验收边界。
 - [条件抓取与诊断闭环](./conditional-fetch-diagnostics.md)：HTTP 验证器、304 三态结果、SQLite 抓取状态机、single-flight 与桌面反馈边界。
 - [后台 Feed 刷新调度闭环](./background-refresh-scheduler.md)：持久化到期计算、受控并行、防热循环、sidecar 生命周期与关闭验收边界。
 - [网页 Feed 自动发现闭环](./feed-discovery.md)：直接 Feed 识别、HTML alternate 候选、安全校验、用户选择与真实订阅边界。
+- [阅读状态与未读闭环](./reading-state.md)：独立状态迁移、新 Entry 事务、递归 Folder 范围、稳定分页、服务端计数、命令确认与桌面并发状态机。
 
 ## 场景：打包桌面应用中的 Feed 订阅闭环
 
@@ -79,15 +80,15 @@ bun run --filter @agent-collab/desktop test:e2e
 
 ### 2. Signatures
 
-- HTTP：`POST /api/feeds`、`GET /api/feeds`、`GET /api/feeds/:feedId`、`GET /api/feeds/:feedId/entries?limit=&cursor=`、`GET /api/entries?limit=&cursor=`、`POST /api/feeds/:feedId/refresh`。
-- Desktop IPC：`feed.getLocalServiceStatus`、`feed.createFeed`、`feed.listFeeds`、`feed.getFeed`、`feed.listEntries`、`feed.listAllEntries`、`feed.refreshFeed`。
-- SQLite：`feeds.url` 唯一，`entries(feed_id, source_key)` 唯一，`entries.feed_id` 外键指向 `feeds.id`。
+- HTTP：`POST /api/feeds`、`GET /api/feeds`、`GET /api/feeds/:feedId`、`GET /api/feeds/:feedId/entries?limit=&cursor=`、`GET /api/entries?limit=&cursor=`、`POST /api/feeds/:feedId/refresh`、`GET /api/reading/entries`、`GET /api/reading/counts`、`GET /api/reading/scope-unread-count`、`POST /api/reading/entries/:entryId/commands`、`POST /api/reading/scope-commands/preview`、`POST /api/reading/scope-commands`。
+- Desktop IPC：`feed.getLocalServiceStatus`、`feed.createFeed`、`feed.listFeeds`、`feed.getFeed`、`feed.listEntries`、`feed.listAllEntries`、`feed.refreshFeed`、`reading.listEntries`、`reading.getCounts`、`reading.getScopeUnreadCount`、`reading.commandEntry`、`reading.previewScopeCommand`、`reading.commandScope`。
+- SQLite：`feeds.url` 唯一，`entries(feed_id, source_key)` 唯一，`entries.feed_id` 外键指向 `feeds.id`；`entry_reading_states.entry_id` 与 Entry 一对一并级联删除。
 - Sidecar：`agent-collab-bun agent-collab-server.js`，以结构化 `sidecar-ready` 或 `sidecar-failure` stdout 事件报告生命周期。
 
 ### 3. Contracts
 
 - 创建请求：`{ url: string }`，只接受无内嵌凭据的公开 `http:` / `https:` URL。
-- Feed/Entry、刷新结论、分页、稳定错误和生命周期状态只由 `@agent-collab/contracts` 的 Zod schema 定义；HTTP 生产者、IPC handler 和 Renderer action 都要解析对应 schema。
+- Feed/Entry、阅读状态/范围/计数/命令、刷新结论、分页、稳定错误和生命周期状态只由 `@agent-collab/contracts` 的 Zod schema 定义；HTTP 生产者、IPC handler 和 Renderer action 都要解析对应 schema。
 - 生产 sidecar 必需环境变量：`NODE_ENV=production`、`SERVER_HOST=127.0.0.1`、`SERVER_PORT=0`、`DATABASE_PATH`、`MEDIA_CACHE_PATH`、`LOCAL_API_TOKEN`。
 - `DATABASE_PATH` 由 Electron `userData` 派生；端口和 token 只存在于主进程，Renderer 不可见。
 - 打包资源必须同时包含可执行的 `agent-collab-bun` 与可读的 `agent-collab-server.js`。macOS 打包必须保留 Bun runtime 的有效签名，不能改用 ad-hoc compiled 二进制或用户 `PATH` 中的 Bun。
@@ -100,6 +101,9 @@ bun run --filter @agent-collab/desktop test:e2e
 | 初始目标或重定向目标受限 | `403 FEED_URL_BLOCKED` / `FEED_REDIRECT_BLOCKED` |
 | 已存在的规范化 Feed URL | `409 FEED_ALREADY_EXISTS`，包含 `existingFeedId` |
 | Feed 不存在 | `404 FEED_NOT_FOUND` |
+| 阅读范围、命令或游标非法 | `400 INVALID_REQUEST` |
+| 阅读命令目标 Entry 不存在 | `404 ENTRY_NOT_FOUND` |
+| Entry 缺少阅读状态行 | `500 INTERNAL_SERVER_ERROR`，保留 request id，不返回空页 |
 | 上游网络/HTTP 失败 | `502 FEED_FETCH_FAILED` / `FEED_HTTP_ERROR` |
 | 格式不支持或已识别但解析失败 | `422 FEED_FORMAT_UNSUPPORTED` / `FEED_PARSE_FAILED` |
 | sidecar 资源、迁移、监听或启动失败 | 生命周期 `failed`，保留具体 `stage`、message 与 exit code |
@@ -117,7 +121,7 @@ bun run --filter @agent-collab/desktop test:e2e
 
 - Contracts：合法 Feed/Entry/生命周期/错误通过；非法 URL、枚举、时间戳和响应被拒绝。
 - Server：真实 HTTP fixture 覆盖重定向、超时、HTTP 状态、体积限制和地址策略；真实临时 SQLite 覆盖迁移幂等、事务回滚、唯一约束与重开查询。
-- Desktop unit：action 再解析 IPC 数据；manager 覆盖缺失资源、启动超时、迁移失败和 ready 后异常退出；组件覆盖 Enter 提交、重复、无更新、上游失败和生命周期失败。
+- Desktop unit：action 再解析 IPC 数据；manager 覆盖缺失资源、启动超时、迁移失败和 ready 后异常退出；组件覆盖 Enter 提交、重复、无更新、上游失败、生命周期失败、无自动选中、命令失败重试及范围切换并发。
 - Package E2E：先 `package`，再从真实 `.app` / `app.asar` 启动，断言 resources 权限、无 Bun/Node PATH、真实公网 Feed、重复/刷新、完整关闭重开和无 renderer error。
 - 收尾：`bun run check`、`git diff --check`，并确认没有残留 Electron 或 sidecar 进程。
 

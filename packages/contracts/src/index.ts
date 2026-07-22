@@ -260,6 +260,142 @@ export const feedActionResultSchema = z.union([feedResponseSchema, apiErrorRespo
 export const feedEntriesActionResultSchema = z.union([feedEntriesResponseSchema, apiErrorResponseSchema]);
 export const entriesActionResultSchema = z.union([entriesResponseSchema, apiErrorResponseSchema]);
 
+export const entryReadingStateSchema = z
+  .object({
+    entryId: z.string().min(1),
+    isRead: z.boolean(),
+    readAtMs: unixTimestampMsSchema.nullable(),
+  })
+  .strict()
+  .superRefine((state, context) => {
+    if (state.isRead !== (state.readAtMs !== null)) {
+      context.addIssue({
+        code: 'custom',
+        message: 'isRead must be true exactly when readAtMs is present',
+        path: ['isRead'],
+      });
+    }
+  });
+
+export const readingEntrySchema = z
+  .object({
+    entry: entrySchema,
+    state: entryReadingStateSchema,
+  })
+  .strict()
+  .refine((value) => value.entry.id === value.state.entryId, {
+    message: 'Reading entry state must belong to the enclosed entry',
+    path: ['state', 'entryId'],
+  });
+
+export const readingScopeSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('inbox') }).strict(),
+  z.object({ kind: z.literal('unread') }).strict(),
+  z.object({ kind: z.literal('feed'), feedId: z.string().min(1) }).strict(),
+  z.object({ kind: z.literal('folder'), folderId: z.string().min(1) }).strict(),
+]);
+
+export const readingEntriesQuerySchema = z
+  .object({
+    scope: readingScopeSchema,
+    limit: z.coerce.number().int().min(1).max(100).default(50),
+    cursor: z.string().min(1).optional(),
+  })
+  .strict();
+
+export const readingEntriesResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: z
+      .object({
+        entries: z.array(readingEntrySchema),
+        nextCursor: z.string().min(1).nullable(),
+      })
+      .strict(),
+  })
+  .strict();
+
+export const readingCountsSchema = z
+  .object({
+    inbox: z.number().int().nonnegative(),
+    unread: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export const readingCountsResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: readingCountsSchema,
+  })
+  .strict();
+
+export const readingEntryCommandSchema = z.object({ command: z.enum(['mark-read', 'mark-unread']) }).strict();
+export const readingEntryCommandRequestSchema = readingEntryCommandSchema;
+
+export const readingEntryCommandResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: z
+      .object({
+        state: entryReadingStateSchema,
+        counts: readingCountsSchema,
+      })
+      .strict(),
+  })
+  .strict();
+
+export const readingScopeUnreadCountResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: z.object({ unreadCount: z.number().int().nonnegative() }).strict(),
+  })
+  .strict();
+
+export const readingScopeCommandRequestSchema = z
+  .object({
+    scope: readingScopeSchema,
+    command: z.literal('mark-read'),
+  })
+  .strict();
+
+export const readingScopeCommandPreviewResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: z.object({ candidateCount: z.number().int().nonnegative() }).strict(),
+  })
+  .strict();
+
+export const readingScopeCommandResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: z
+      .object({
+        affectedCount: z.number().int().nonnegative(),
+        counts: readingCountsSchema,
+      })
+      .strict(),
+  })
+  .strict();
+
+export const readingEntriesActionResultSchema = z.union([readingEntriesResponseSchema, apiErrorResponseSchema]);
+export const readingCountsActionResultSchema = z.union([readingCountsResponseSchema, apiErrorResponseSchema]);
+export const readingEntryCommandActionResultSchema = z.union([
+  readingEntryCommandResponseSchema,
+  apiErrorResponseSchema,
+]);
+export const readingScopeUnreadCountActionResultSchema = z.union([
+  readingScopeUnreadCountResponseSchema,
+  apiErrorResponseSchema,
+]);
+export const readingScopeCommandPreviewActionResultSchema = z.union([
+  readingScopeCommandPreviewResponseSchema,
+  apiErrorResponseSchema,
+]);
+export const readingScopeCommandActionResultSchema = z.union([
+  readingScopeCommandResponseSchema,
+  apiErrorResponseSchema,
+]);
+
 const folderNameSchema = z
   .string()
   .min(1)
@@ -332,6 +468,87 @@ export const folderListResponseSchema = z.object({
 
 export const folderListActionResultSchema = z.union([folderListResponseSchema, apiErrorResponseSchema]);
 
+export const createFolderRequestSchema = z
+  .object({
+    parentId: z.string().min(1).nullable(),
+    name: folderNameSchema,
+  })
+  .strict();
+
+export const renameFolderRequestSchema = z
+  .object({
+    folderId: z.string().min(1),
+    name: folderNameSchema,
+  })
+  .strict();
+
+export const moveFolderRequestSchema = z
+  .object({
+    folderId: z.string().min(1),
+    parentId: z.string().min(1).nullable(),
+  })
+  .strict();
+
+export const deleteFolderRequestSchema = z.object({ folderId: z.string().min(1) }).strict();
+
+export const moveFeedToFolderRequestSchema = z
+  .object({
+    feedId: z.string().min(1),
+    folderId: z.string().min(1).nullable(),
+  })
+  .strict();
+
+export const folderMutationResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: z.object({ folder: folderSchema }).strict(),
+  })
+  .strict();
+
+export const deleteFolderResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: z.object({ folderId: z.string().min(1) }).strict(),
+  })
+  .strict();
+
+export const feedFolderAssignmentSchema = z
+  .object({
+    feedId: z.string().min(1),
+    folderId: z.string().min(1).nullable(),
+  })
+  .strict();
+
+export const moveFeedToFolderResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: z.object({ assignment: feedFolderAssignmentSchema }).strict(),
+  })
+  .strict();
+
+export const folderNotEmptyErrorResponseSchema = z
+  .object({
+    success: z.literal(false),
+    error: z
+      .object({
+        code: z.literal('FOLDER_NOT_EMPTY'),
+        message: z.string().min(1),
+        requestId: z.string().min(1),
+        directFeedCount: z.number().int().nonnegative(),
+        directChildFolderCount: z.number().int().nonnegative(),
+      })
+      .strict(),
+  })
+  .strict();
+
+export const folderMutationActionResultSchema = z.union([folderMutationResponseSchema, apiErrorResponseSchema]);
+export const deleteFolderActionResultSchema = z.union([
+  deleteFolderResponseSchema,
+  folderNotEmptyErrorResponseSchema,
+  apiErrorResponseSchema,
+]);
+export const moveFeedToFolderActionResultSchema = z.union([moveFeedToFolderResponseSchema, apiErrorResponseSchema]);
+
 export const OPML_MAX_DOCUMENT_BYTES = 5 * 1024 * 1024;
 
 const utf8Encoder = new TextEncoder();
@@ -355,6 +572,21 @@ export const opmlItemErrorSchema = z.object({
 });
 
 export const opmlFolderPathSchema = z.array(folderNameSchema);
+
+const opmlExplicitFolderPathsSchema = z.array(opmlFolderPathSchema.min(1)).superRefine((paths, context) => {
+  const seen = new Set<string>();
+  for (let index = 0; index < paths.length; index += 1) {
+    const key = JSON.stringify(paths[index]);
+    if (seen.has(key)) {
+      context.addIssue({
+        code: 'custom',
+        message: 'folderPaths must not contain duplicate paths',
+        path: [index],
+      });
+    }
+    seen.add(key);
+  }
+});
 
 export const opmlPreviewItemStatusSchema = z.enum(['candidate', 'duplicate', 'invalid']);
 
@@ -398,7 +630,12 @@ export const opmlPreviewSummarySchema = z.object({
 export const opmlPreviewSchema = z
   .object({
     summary: opmlPreviewSummarySchema,
+    folderPaths: opmlExplicitFolderPathsSchema,
     items: z.array(opmlPreviewItemSchema),
+  })
+  .refine((value) => value.summary.folderCount === value.folderPaths.length, {
+    message: 'folderCount must match the number of explicit folder paths',
+    path: ['summary', 'folderCount'],
   })
   .refine((value) => value.summary.subscriptionCount === value.items.length, {
     message: 'subscriptionCount must match the number of preview items',
@@ -461,6 +698,7 @@ export const opmlImportSummarySchema = z.object({
 export const opmlImportResultSchema = z
   .object({
     summary: opmlImportSummarySchema,
+    folderPaths: opmlExplicitFolderPathsSchema,
     items: z.array(opmlImportItemSchema),
   })
   .refine((value) => value.summary.createdCount === value.items.filter((item) => item.status === 'created').length, {
@@ -537,6 +775,7 @@ export type CreateFeedRequest = z.infer<typeof createFeedRequestSchema>;
 export type CreateFeedActionResult = z.infer<typeof createFeedActionResultSchema>;
 export type CreateFeedResponse = z.infer<typeof createFeedResponseSchema>;
 export type Entry = z.infer<typeof entrySchema>;
+export type EntryReadingState = z.infer<typeof entryReadingStateSchema>;
 export type EntriesActionResult = z.infer<typeof entriesActionResultSchema>;
 export type EntriesQuery = z.infer<typeof entriesQuerySchema>;
 export type EntriesResponse = z.infer<typeof entriesResponseSchema>;
@@ -564,6 +803,19 @@ export type LocalServiceStatus = z.infer<typeof localServiceStatusSchema>;
 export type Folder = z.infer<typeof folderSchema>;
 export type FolderListResponse = z.infer<typeof folderListResponseSchema>;
 export type FolderListActionResult = z.infer<typeof folderListActionResultSchema>;
+export type CreateFolderRequest = z.infer<typeof createFolderRequestSchema>;
+export type RenameFolderRequest = z.infer<typeof renameFolderRequestSchema>;
+export type MoveFolderRequest = z.infer<typeof moveFolderRequestSchema>;
+export type DeleteFolderRequest = z.infer<typeof deleteFolderRequestSchema>;
+export type MoveFeedToFolderRequest = z.infer<typeof moveFeedToFolderRequestSchema>;
+export type FolderMutationResponse = z.infer<typeof folderMutationResponseSchema>;
+export type FolderMutationActionResult = z.infer<typeof folderMutationActionResultSchema>;
+export type DeleteFolderResponse = z.infer<typeof deleteFolderResponseSchema>;
+export type FolderNotEmptyErrorResponse = z.infer<typeof folderNotEmptyErrorResponseSchema>;
+export type DeleteFolderActionResult = z.infer<typeof deleteFolderActionResultSchema>;
+export type FeedFolderAssignment = z.infer<typeof feedFolderAssignmentSchema>;
+export type MoveFeedToFolderResponse = z.infer<typeof moveFeedToFolderResponseSchema>;
+export type MoveFeedToFolderActionResult = z.infer<typeof moveFeedToFolderActionResultSchema>;
 export type OpmlDocumentRequest = z.infer<typeof opmlDocumentRequestSchema>;
 export type OpmlItemError = z.infer<typeof opmlItemErrorSchema>;
 export type OpmlPreviewItem = z.infer<typeof opmlPreviewItemSchema>;
@@ -595,3 +847,22 @@ export type SidecarReadyEvent = z.infer<typeof sidecarReadyEventSchema>;
 export type SidecarStartupStage = z.infer<typeof sidecarStartupStageSchema>;
 export type RefreshFeedResponse = z.infer<typeof refreshFeedResponseSchema>;
 export type RefreshFeedActionResult = z.infer<typeof refreshFeedActionResultSchema>;
+export type ReadingEntry = z.infer<typeof readingEntrySchema>;
+export type ReadingScope = z.infer<typeof readingScopeSchema>;
+export type ReadingEntriesQuery = z.infer<typeof readingEntriesQuerySchema>;
+export type ReadingEntriesResponse = z.infer<typeof readingEntriesResponseSchema>;
+export type ReadingEntriesActionResult = z.infer<typeof readingEntriesActionResultSchema>;
+export type ReadingCounts = z.infer<typeof readingCountsSchema>;
+export type ReadingCountsResponse = z.infer<typeof readingCountsResponseSchema>;
+export type ReadingCountsActionResult = z.infer<typeof readingCountsActionResultSchema>;
+export type ReadingEntryCommand = z.infer<typeof readingEntryCommandSchema>;
+export type ReadingEntryCommandRequest = z.infer<typeof readingEntryCommandRequestSchema>;
+export type ReadingEntryCommandResponse = z.infer<typeof readingEntryCommandResponseSchema>;
+export type ReadingEntryCommandActionResult = z.infer<typeof readingEntryCommandActionResultSchema>;
+export type ReadingScopeUnreadCountResponse = z.infer<typeof readingScopeUnreadCountResponseSchema>;
+export type ReadingScopeUnreadCountActionResult = z.infer<typeof readingScopeUnreadCountActionResultSchema>;
+export type ReadingScopeCommandRequest = z.infer<typeof readingScopeCommandRequestSchema>;
+export type ReadingScopeCommandPreviewResponse = z.infer<typeof readingScopeCommandPreviewResponseSchema>;
+export type ReadingScopeCommandPreviewActionResult = z.infer<typeof readingScopeCommandPreviewActionResultSchema>;
+export type ReadingScopeCommandResponse = z.infer<typeof readingScopeCommandResponseSchema>;
+export type ReadingScopeCommandActionResult = z.infer<typeof readingScopeCommandActionResultSchema>;

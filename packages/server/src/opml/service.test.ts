@@ -133,6 +133,25 @@ function persistStubFeed(
 }
 
 describe('opml service preview', () => {
+  test('reports every empty folder path without network or database writes', () => {
+    const preview = opmlService.preview(`<opml version="2.0"><body>
+      <outline text="Empty" />
+      <outline text="Parent"><outline text="Child" /></outline>
+    </body></opml>`);
+
+    expect(preview.folderPaths).toEqual([['Empty'], ['Parent'], ['Parent', 'Child']]);
+    expect(preview.summary).toEqual({
+      folderCount: 3,
+      subscriptionCount: 0,
+      candidateCount: 0,
+      duplicateCount: 0,
+      invalidCount: 0,
+    });
+    expect(requestCount).toBe(0);
+    expect(feedRepository.listFeeds()).toEqual([]);
+    expect(folderRepository.listFolders()).toEqual([]);
+  });
+
   test('marks later same-document normalized URL occurrences as duplicates without an existing feed id', () => {
     const preview = opmlService.preview(`<opml version="2.0"><body>
       <outline text="First" xmlUrl="${baseUrl}/feed-a#first" />
@@ -223,6 +242,102 @@ describe('opml service preview', () => {
 });
 
 describe('opml service import', () => {
+  test('creates a confirmed folder-only hierarchy without invoking FeedService', async () => {
+    const result = await opmlService.import(`<opml version="2.0"><body>
+      <outline text="Empty" />
+      <outline text="Parent"><outline text="Child" /></outline>
+    </body></opml>`);
+
+    expect(result).toEqual({
+      summary: { createdCount: 0, duplicateCount: 0, failedCount: 0 },
+      folderPaths: [['Empty'], ['Parent'], ['Parent', 'Child']],
+      items: [],
+    });
+    expect(
+      folderRepository
+        .listFolders()
+        .map((folder) => folder.name)
+        .sort(),
+    ).toEqual(['Child', 'Empty', 'Parent']);
+    expect(feedRepository.listFeeds()).toEqual([]);
+  });
+
+  test('keeps every confirmed folder when its Feed creation fails', async () => {
+    const failingService = serviceWithCreateFeed(async () => {
+      throw new FeedServiceError('FEED_FETCH_FAILED', 'temporary upstream failure');
+    });
+
+    const result = await failingService.import(`<opml version="2.0"><body>
+      <outline text="Empty" />
+      <outline text="Failed"><outline text="A" xmlUrl="https://failure.example/feed" /></outline>
+    </body></opml>`);
+
+    expect(result.folderPaths).toEqual([['Empty'], ['Failed']]);
+    expect(result.summary).toEqual({ createdCount: 0, duplicateCount: 0, failedCount: 1 });
+    expect(
+      folderRepository
+        .listFolders()
+        .map((folder) => folder.name)
+        .sort(),
+    ).toEqual(['Empty', 'Failed']);
+  });
+
+  test('persists entries from a newly imported subscription as unread', async () => {
+    const importingService = serviceWithCreateFeed(async (request, options) => {
+      const now = Date.now();
+      const feedId = 'imported-feed';
+      const feed = feedRepository.createFeed(
+        {
+          id: feedId,
+          url: request.url,
+          siteUrl: null,
+          title: 'Imported feed',
+          description: null,
+          format: 'rss',
+          folderId: null,
+          lastCheckedAtMs: now,
+          lastSuccessfulAtMs: now,
+          lastHttpStatus: 200,
+          consecutiveFailureCount: 0,
+          lastError: null,
+          entryCount: 0,
+          createdAtMs: now,
+        },
+        [
+          {
+            id: 'imported-entry',
+            feedId,
+            sourceKey: 'imported-entry',
+            url: 'https://example.com/imported-entry',
+            title: 'Imported entry',
+            author: null,
+            summary: null,
+            contentHtml: null,
+            contentText: null,
+            publishedAtMs: now,
+            updatedAtMs: null,
+            createdAtMs: now,
+          },
+        ],
+        { folderPath: options?.folderPath, validators: { etag: null, lastModified: null } },
+      );
+      return { feed, status: 'updated', checkedAtMs: now, insertedEntryCount: 1 };
+    });
+
+    const result = await importingService.import(`<opml version="2.0"><body>
+      <outline text="Imported" xmlUrl="https://import.example/feed" />
+    </body></opml>`);
+
+    expect(result.summary).toEqual({ createdCount: 1, duplicateCount: 0, failedCount: 0 });
+    expect(
+      database.connection
+        .query<{ entry_id: string; read_at_ms: number | null }, []>(
+          "SELECT entry_id, read_at_ms FROM entry_reading_states WHERE entry_id = 'imported-entry'",
+        )
+        .get(),
+    ).toEqual({ entry_id: 'imported-entry', read_at_ms: null });
+  });
+
   test('imports mixed results sequentially and persists created feeds and folders', async () => {
     startFixtureServer();
     const result = await opmlService.import(mixedDocument());
@@ -252,7 +367,7 @@ describe('opml service import', () => {
     expect(folderRepository.listFolders()).toEqual([]);
   });
 
-  test('re-importing an existing URL does not move the feed or create folders from the duplicate item', async () => {
+  test('re-importing an existing URL keeps the feed placement while persisting confirmed folders', async () => {
     let createCallCount = 0;
     const importingService = serviceWithCreateFeed(async (request, options) => {
       createCallCount += 1;
@@ -271,11 +386,16 @@ describe('opml service import', () => {
     expect(second.summary).toEqual({ createdCount: 0, duplicateCount: 1, failedCount: 0 });
     expect(second.items[0]?.feedId).toBe(feedId ?? '');
     expect(feedRepository.getFeed(feedId ?? '')?.folderId).toBe(originalFolderId ?? null);
-    expect(folderRepository.listFolders().map((folder) => folder.name)).toEqual(['Original']);
+    expect(
+      folderRepository
+        .listFolders()
+        .map((folder) => folder.name)
+        .sort(),
+    ).toEqual(['Imported Elsewhere', 'Original']);
     expect(createCallCount).toBe(1);
   });
 
-  test('maps a canonical redirect duplicate to the existing feed without creating its imported folder', async () => {
+  test('maps a canonical redirect duplicate to the existing feed after persisting its confirmed folder', async () => {
     let createCallCount = 0;
     const duplicateService = serviceWithCreateFeed(async () => {
       createCallCount += 1;
@@ -293,7 +413,7 @@ describe('opml service import', () => {
       { status: 'duplicate', feedId: 'canonical-feed' },
     ]);
     expect(createCallCount).toBe(1);
-    expect(folderRepository.listFolders()).toEqual([]);
+    expect(folderRepository.listFolders().map((folder) => folder.name)).toEqual(['Imported']);
   });
 
   test('keeps the first same-URL folder position after failure and retries only on a new import request', async () => {
@@ -317,7 +437,12 @@ describe('opml service import', () => {
       { status: 'failed', feedId: null, error: { code: 'FEED_FETCH_FAILED' } },
       { status: 'duplicate', feedId: null, error: null },
     ]);
-    expect(folderRepository.listFolders()).toEqual([]);
+    expect(
+      folderRepository
+        .listFolders()
+        .map((folder) => folder.name)
+        .sort(),
+    ).toEqual(['First', 'Second']);
 
     const recovered = await retryingService.import(`<opml version="2.0"><body>
       <outline text="First"><outline text="A" xmlUrl="https://retry.example/feed#first" /></outline>
@@ -329,7 +454,12 @@ describe('opml service import', () => {
       { status: 'created', feedId: 'retried-feed', error: null },
       { status: 'duplicate', feedId: 'retried-feed', error: null },
     ]);
-    expect(folderRepository.listFolders().map((folder) => folder.name)).toEqual(['First']);
+    expect(
+      folderRepository
+        .listFolders()
+        .map((folder) => folder.name)
+        .sort(),
+    ).toEqual(['First', 'Second']);
   });
 
   test('awaits each create before starting the next item', async () => {
@@ -384,6 +514,17 @@ describe('opml service import', () => {
 });
 
 describe('opml service export', () => {
+  test('exports every stored empty folder and round-trips the complete hierarchy', () => {
+    folderRepository.getOrCreateFolderPath(['Z Empty']);
+    folderRepository.getOrCreateFolderPath(['Parent', 'Child']);
+    folderRepository.getOrCreateFolderPath(['A & B']);
+
+    const first = opmlService.export().document;
+    const second = opmlService.export().document;
+    expect(first).toBe(second);
+    expect(parseOpmlDocument(first).folderPaths).toEqual([['A & B'], ['Parent'], ['Parent', 'Child'], ['Z Empty']]);
+  });
+
   test('produces a deterministic document that round-trips to an equivalent tree', () => {
     persistStubFeed(`${baseUrl}/feed-a`, ['Tech', 'News'], 'feed-a');
     persistStubFeed(`${baseUrl}/feed-b`, undefined, 'feed-b');

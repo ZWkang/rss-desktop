@@ -28,6 +28,7 @@ const PREVIEW = {
     duplicateCount: 0,
     invalidCount: 0,
   },
+  folderPaths: [['Tech']],
   items: [
     {
       index: 0,
@@ -63,6 +64,7 @@ describe('OPML renderer actions', () => {
       success: true,
       data: {
         summary: { createdCount: 1, duplicateCount: 0, failedCount: 0 },
+        folderPaths: [['Tech']],
         items: [
           {
             index: 0,
@@ -105,7 +107,7 @@ describe('OPML renderer actions', () => {
 
     opmlClient.confirmImport.mockResolvedValueOnce({
       success: true,
-      data: { summary: { createdCount: 10, duplicateCount: 0, failedCount: 0 }, items: [] },
+      data: { summary: { createdCount: 10, duplicateCount: 0, failedCount: 0 }, folderPaths: [], items: [] },
     });
     await expect(confirmOpmlImport('session-1')).rejects.toThrow();
   });

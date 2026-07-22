@@ -574,6 +574,7 @@ describe('folder and OPML contracts', () => {
         duplicateCount: 1,
         invalidCount: 0,
       },
+      folderPaths: [['Tech']],
       items: [
         {
           index: 0,
@@ -607,14 +608,36 @@ describe('folder and OPML contracts', () => {
   test('parses an empty preview as zero items', () => {
     const parsed = opmlPreviewSchema.parse({
       summary: { folderCount: 0, subscriptionCount: 0, candidateCount: 0, duplicateCount: 0, invalidCount: 0 },
+      folderPaths: [],
       items: [],
     });
     expect(parsed.items).toHaveLength(0);
   });
 
+  test('requires unique explicit folder paths and keeps their count consistent across preview and import', () => {
+    const preview = {
+      summary: { folderCount: 2, subscriptionCount: 0, candidateCount: 0, duplicateCount: 0, invalidCount: 0 },
+      folderPaths: [['Empty'], ['Parent', 'Child']],
+      items: [],
+    };
+    expect(opmlPreviewSchema.parse(preview).folderPaths).toEqual(preview.folderPaths);
+    expect(() => opmlPreviewSchema.parse({ ...preview, folderPaths: undefined })).toThrow();
+    expect(() => opmlPreviewSchema.parse({ ...preview, folderPaths: [['Empty'], ['Empty']] })).toThrow();
+    expect(() => opmlPreviewSchema.parse({ ...preview, summary: { ...preview.summary, folderCount: 1 } })).toThrow();
+
+    const imported = {
+      summary: { createdCount: 0, duplicateCount: 0, failedCount: 0 },
+      folderPaths: preview.folderPaths,
+      items: [],
+    };
+    expect(opmlImportResultSchema.parse(imported).folderPaths).toEqual(preview.folderPaths);
+    expect(() => opmlImportResultSchema.parse({ ...imported, folderPaths: undefined })).toThrow();
+  });
+
   test('parses an import result and enforces summary consistency', () => {
     const result = {
       summary: { createdCount: 1, duplicateCount: 0, failedCount: 1 },
+      folderPaths: [['Bad']],
       items: [
         {
           index: 0,
@@ -660,6 +683,7 @@ describe('folder and OPML contracts', () => {
         fileName: 'import.opml',
         preview: {
           summary: { folderCount: 0, subscriptionCount: 0, candidateCount: 0, duplicateCount: 0, invalidCount: 0 },
+          folderPaths: [],
           items: [],
         },
       },

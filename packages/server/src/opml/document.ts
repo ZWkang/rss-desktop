@@ -27,6 +27,7 @@ export type OpmlSubscription = {
 
 export type OpmlDocument = {
   subscriptions: OpmlSubscription[];
+  folderPaths: string[][];
 };
 
 export type OpmlExportFeed = {
@@ -99,8 +100,9 @@ export function parseOpmlDocument(source: string): OpmlDocument {
   }
 
   const subscriptions: OpmlSubscription[] = [];
-  collectOutlines(getOutlines(body), [], subscriptions);
-  return { subscriptions };
+  const folderPaths: string[][] = [];
+  collectOutlines(getOutlines(body), [], subscriptions, folderPaths, new Set());
+  return { subscriptions, folderPaths };
 }
 
 export function referencedFolderPaths(subscriptions: readonly OpmlSubscription[]): string[][] {
@@ -123,8 +125,11 @@ export function encodeFolderPath(path: readonly string[]): string {
   return JSON.stringify(path);
 }
 
-export function serializeOpmlDocument(input: { feeds: readonly OpmlExportFeed[] }): string {
-  const root = buildFolderTree(input.feeds);
+export function serializeOpmlDocument(input: {
+  feeds: readonly OpmlExportFeed[];
+  folderPaths: readonly (readonly string[])[];
+}): string {
+  const root = buildFolderTree(input.feeds, input.folderPaths);
   const lines = [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<opml version="2.0">',
@@ -167,21 +172,29 @@ function createFolderNode(name: string): FolderNode {
   return { name, children: new Map(), feeds: [] };
 }
 
-function buildFolderTree(feeds: readonly OpmlExportFeed[]): FolderNode {
+function buildFolderTree(feeds: readonly OpmlExportFeed[], folderPaths: readonly (readonly string[])[]): FolderNode {
   const root = createFolderNode('');
+  for (const folderPath of folderPaths) {
+    ensureFolderPath(root, folderPath);
+  }
   for (const feed of feeds) {
-    let node = root;
-    for (const segment of feed.folderPath) {
-      let child = node.children.get(segment);
-      if (child === undefined) {
-        child = createFolderNode(segment);
-        node.children.set(segment, child);
-      }
-      node = child;
-    }
+    const node = ensureFolderPath(root, feed.folderPath);
     node.feeds.push(feed);
   }
   return root;
+}
+
+function ensureFolderPath(root: FolderNode, folderPath: readonly string[]): FolderNode {
+  let node = root;
+  for (const segment of folderPath) {
+    let child = node.children.get(segment);
+    if (child === undefined) {
+      child = createFolderNode(segment);
+      node.children.set(segment, child);
+    }
+    node = child;
+  }
+  return node;
 }
 
 function renderNode(node: FolderNode, indentDepth: number): string[] {
@@ -220,7 +233,13 @@ function renderNode(node: FolderNode, indentDepth: number): string[] {
   return lines;
 }
 
-function collectOutlines(outlines: unknown[], parentPath: string[], subscriptions: OpmlSubscription[]): void {
+function collectOutlines(
+  outlines: unknown[],
+  parentPath: string[],
+  subscriptions: OpmlSubscription[],
+  folderPaths: string[][],
+  seenFolderPaths: Set<string>,
+): void {
   for (const outline of outlines) {
     if (typeof outline !== 'object' || outline === null) {
       continue;
@@ -238,7 +257,14 @@ function collectOutlines(outlines: unknown[], parentPath: string[], subscription
 
     const name = cleanString(getAttribute(outline, 'text')) ?? cleanString(getAttribute(outline, 'title'));
     const childPath = name === null ? parentPath : [...parentPath, name];
-    collectOutlines(getOutlines(outline), childPath, subscriptions);
+    if (name !== null) {
+      const key = encodeFolderPath(childPath);
+      if (!seenFolderPaths.has(key)) {
+        seenFolderPaths.add(key);
+        folderPaths.push(childPath);
+      }
+    }
+    collectOutlines(getOutlines(outline), childPath, subscriptions, folderPaths, seenFolderPaths);
   }
 }
 

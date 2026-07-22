@@ -3,7 +3,7 @@ import type { ReactElement } from 'react';
 
 import { getAppMetadata } from '@/actions/app';
 import { getLocalServiceStatus, listFeeds } from '@/actions/feed';
-import { listFolders } from '@/actions/opml';
+import { listFolders } from '@/actions/folder';
 import FeedWorkspace from '@/components/feed-workspace';
 
 function HomePage(): ReactElement {

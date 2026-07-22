@@ -5,6 +5,7 @@ import { loadServerConfig } from './config/env';
 import { createDatabase } from './db/client';
 import { createFeedRepository } from './db/feed-repository';
 import { createFolderRepository } from './db/folder-repository';
+import { createReadingRepository } from './db/reading-repository';
 import { createFeedDiscoveryService } from './feed/discovery-service';
 import type { FeedAddressPolicy } from './feed/fetcher';
 import {
@@ -17,6 +18,7 @@ import { createLogger } from './lib/logger';
 import { createMediaCache } from './media/cache';
 import { createMediaService } from './media/service';
 import { createOpmlService } from './opml/service';
+import { createReadingService } from './reading/service';
 import type { Logger } from './lib/logger';
 import type { RunningServer, ServerConfig } from './types';
 
@@ -67,6 +69,7 @@ export async function startServer(
   const folderRepository = createFolderRepository(database.connection);
   const feedDiscoveryService = createFeedDiscoveryService({ addressPolicy: options.feedAddressPolicy });
   const feedService = createFeedService({ repository: feedRepository, addressPolicy: options.feedAddressPolicy });
+  const readingService = createReadingService({ repository: createReadingRepository(database.connection) });
   const app = createApp({
     config,
     logger,
@@ -75,6 +78,7 @@ export async function startServer(
     folderRepository,
     mediaService: createMediaService({ cache: createMediaCache({ directory: config.mediaCachePath }) }),
     opmlService: createOpmlService({ feedRepository, folderRepository, feedService }),
+    readingService,
   });
   let server: ReturnType<typeof Bun.serve>;
   try {

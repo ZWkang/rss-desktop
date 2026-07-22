@@ -14,6 +14,7 @@ const PREVIEW = {
     duplicateCount: 1,
     invalidCount: 0,
   },
+  folderPaths: [['Tech']],
   items: [
     {
       index: 0,
@@ -40,6 +41,7 @@ const PREVIEW = {
 
 const IMPORT_RESULT = {
   summary: { createdCount: 1, duplicateCount: 1, failedCount: 0 },
+  folderPaths: [['Tech']],
   items: [
     {
       index: 0,

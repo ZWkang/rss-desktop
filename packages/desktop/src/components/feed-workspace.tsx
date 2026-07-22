@@ -2,29 +2,39 @@ import {
   DEFAULT_FEED_REFRESH_INTERVAL_MS,
   folderListSchema,
   type AppMetadata,
-  type Entry,
   type Feed,
   type FeedDiscoveryCandidate,
   type Folder,
   type LocalServiceStatus,
   type OpmlImportResult,
   type OpmlImportSession,
+  type ReadingCounts,
+  type ReadingEntry,
+  type ReadingEntryCommand,
+  type ReadingScope,
 } from '@agent-collab/contracts';
 import {
   BookOpenIcon,
+  ChevronRightIcon,
   CircleCheckIcon,
   DatabaseIcon,
   DownloadIcon,
   ExternalLinkIcon,
   FileTextIcon,
   FolderIcon,
+  FolderPlusIcon,
   InboxIcon,
   Layers3Icon,
+  MailIcon,
+  MoreHorizontalIcon,
+  MoveIcon,
+  PencilIcon,
   PlusIcon,
   RefreshCwIcon,
   RssIcon,
   ServerIcon,
   TriangleAlertIcon,
+  Trash2Icon,
   UploadIcon,
   type LucideIcon,
 } from 'lucide-react';
@@ -45,16 +55,31 @@ import {
   discoverFeed,
   FeedActionError,
   getLocalServiceStatus,
-  listAllEntries,
-  listEntries,
   listFeeds,
   refreshFeed,
 } from '@/actions/feed';
 import {
+  createFolder,
+  deleteFolder,
+  FolderActionError,
+  listFolders,
+  moveFeedToFolder,
+  moveFolder,
+  renameFolder,
+} from '@/actions/folder';
+import {
+  commandReadingEntry,
+  commandReadingScope,
+  getReadingCounts,
+  getReadingScopeUnreadCount,
+  listReadingEntries,
+  previewReadingScopeCommand,
+  ReadingActionError,
+} from '@/actions/reading';
+import {
   cancelOpmlImport,
   confirmOpmlImport,
   exportOpmlToFile,
-  listFolders,
   OpmlActionError,
   selectOpmlImportFile,
 } from '@/actions/opml';
@@ -62,6 +87,7 @@ import { openExternalLink } from '@/actions/shell';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import {
   Dialog,
   DialogClose,
@@ -72,9 +98,17 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
 import ToggleTheme from '@/components/toggle-theme';
@@ -98,11 +132,12 @@ type MonitorError = {
 };
 
 type WorkspaceSelection =
-  | { kind: 'all-entries' }
+  | { kind: 'inbox' }
+  | { kind: 'unread' }
   | { kind: 'feed'; feedId: string }
   | { kind: 'all-sources'; feedId: string | null }
   | { kind: 'needs-attention'; feedId: string | null }
-  | { kind: 'folder'; folderId: string; feedId: string | null };
+  | { kind: 'folder'; folderId: string };
 
 type OpmlDialogState =
   | { stage: 'preview'; session: OpmlImportSession }
@@ -119,7 +154,34 @@ type Notice = {
   requestId?: string;
 };
 
+type ReadingCommandFailure = Notice & {
+  command: ReadingEntryCommand['command'];
+  entryId: string;
+};
+
+type FolderDialogState =
+  | { kind: 'create'; parentId: string | null; parentName: string | null }
+  | { kind: 'rename'; folder: Folder }
+  | { kind: 'move'; folder: Folder }
+  | { kind: 'delete'; folder: Folder }
+  | { kind: 'move-feed'; feed: Feed };
+
+type ScopeCommandDialogState = {
+  candidateCount: number | null;
+  isCommitting: boolean;
+  notice: Notice | null;
+  scope: ReadingScope;
+};
+
+type WorkspaceFactsReloadResult = {
+  feeds: boolean;
+  folders: boolean;
+  folderUnreadCounts: boolean;
+  readingCounts: boolean;
+};
+
 const ENTRY_PAGE_LIMIT = 50;
+const ROOT_FOLDER_VALUE = '__root__';
 
 const platformLabels: Record<AppMetadata['platform'], string> = {
   aix: 'AIX',
@@ -156,10 +218,24 @@ export default function FeedWorkspace({
   const [serviceStatus, setServiceStatus] = useState(initialStatus);
   const [feeds, setFeeds] = useState(initialFeeds);
   const [folders, setFolders] = useState(initialFolders);
-  const [selection, setSelection] = useState<WorkspaceSelection>({ kind: 'all-entries' });
-  const [entries, setEntries] = useState<Entry[]>([]);
+  const [selection, setSelection] = useState<WorkspaceSelection>({ kind: 'inbox' });
+  const [entries, setEntries] = useState<ReadingEntry[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [selectedEntryId, setSelectedEntryId] = useState<string | null>(null);
+  const [openedEntry, setOpenedEntry] = useState<ReadingEntry | null>(null);
+  const [readingCounts, setReadingCounts] = useState<ReadingCounts | null>(null);
+  const [readingCountsError, setReadingCountsError] = useState<Notice | null>(null);
+  const [readingCommandFailure, setReadingCommandFailure] = useState<ReadingCommandFailure | null>(null);
+  const [pendingReadingEntryIds, setPendingReadingEntryIds] = useState<Set<string>>(() => new Set());
+  const [folderUnreadCounts, setFolderUnreadCounts] = useState<Map<string, number>>(() => new Map());
+  const [folderDialog, setFolderDialog] = useState<FolderDialogState | null>(null);
+  const [folderDialogName, setFolderDialogName] = useState('');
+  const [folderDialogParentId, setFolderDialogParentId] = useState(ROOT_FOLDER_VALUE);
+  const [folderDialogNotice, setFolderDialogNotice] = useState<Notice | null>(null);
+  const [folderDeleteBlock, setFolderDeleteBlock] = useState<{ directFeeds: number; directChildren: number } | null>(
+    null,
+  );
+  const [isFolderSubmitting, setIsFolderSubmitting] = useState(false);
+  const [scopeCommandDialog, setScopeCommandDialog] = useState<ScopeCommandDialogState | null>(null);
   const [entriesVersion, setEntriesVersion] = useState(0);
   const [isLoadingEntries, setIsLoadingEntries] = useState(initialStatus.status === 'ready');
   const [isLoadingMore, setIsLoadingMore] = useState(false);
@@ -180,36 +256,53 @@ export default function FeedWorkspace({
   const [isSelectingOpml, setIsSelectingOpml] = useState(false);
   const [isExportingOpml, setIsExportingOpml] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const readingContextVersion = useRef(0);
+  const readingCountsRequestVersion = useRef(0);
+  const folderUnreadCountsRequestVersion = useRef(0);
+  const readingListVersion = useRef(0);
+  const pendingReadingEntryIdsRef = useRef(new Set<string>());
+  const foldersRef = useRef(initialFolders);
 
   const feedsById = useMemo(() => new Map(feeds.map((feed) => [feed.id, feed])), [feeds]);
   const foldersById = useMemo(() => new Map(folders.map((folder) => [folder.id, folder])), [folders]);
-  const entriesById = useMemo(() => new Map(entries.map((entry) => [entry.id, entry])), [entries]);
-  const selectedEntry = selectedEntryId === null ? null : (entriesById.get(selectedEntryId) ?? null);
   const attentionFeeds = useMemo(() => feeds.filter((feed) => feed.lastError !== null), [feeds]);
   const readingFeedId = selection.kind === 'feed' ? selection.feedId : null;
   const readingFeed = readingFeedId === null ? null : (feedsById.get(readingFeedId) ?? null);
-  const managementFeeds =
-    selection.kind === 'needs-attention'
-      ? attentionFeeds
-      : selection.kind === 'folder'
-        ? feeds.filter((feed) => feed.folderId === selection.folderId)
-        : feeds;
+  const readingFolder = selection.kind === 'folder' ? (foldersById.get(selection.folderId) ?? null) : null;
+  const managementFeeds = selection.kind === 'needs-attention' ? attentionFeeds : feeds;
   const managementFeedId =
-    selection.kind === 'all-sources' || selection.kind === 'needs-attention' || selection.kind === 'folder'
-      ? selection.feedId
-      : null;
+    selection.kind === 'all-sources' || selection.kind === 'needs-attention' ? selection.feedId : null;
   const selectedManagementFeed =
     (managementFeedId === null ? null : managementFeeds.find((feed) => feed.id === managementFeedId)) ??
     managementFeeds[0] ??
     null;
-  const entryCount = feeds.reduce((count, feed) => count + feed.entryCount, 0);
-  const isReadingMode = selection.kind === 'all-entries' || selection.kind === 'feed';
-  const managementTitle =
-    selection.kind === 'needs-attention'
-      ? '需要处理'
-      : selection.kind === 'folder'
-        ? (foldersById.get(selection.folderId)?.name ?? '文件夹')
-        : '全部来源';
+  const isReadingMode = isReadingSelection(selection);
+  const managementTitle = selection.kind === 'needs-attention' ? '需要处理' : '全部来源';
+  const folderIdsKey = folders.map((folder) => folder.id).join('\u0000');
+
+  const refreshFolderUnreadCounts = async (targetFolders: Folder[]): Promise<boolean> => {
+    const requestVersion = ++folderUnreadCountsRequestVersion.current;
+    const results = await Promise.allSettled(
+      targetFolders.map(
+        async (folder) =>
+          [folder.id, await getReadingScopeUnreadCount({ kind: 'folder', folderId: folder.id })] as const,
+      ),
+    );
+    if (folderUnreadCountsRequestVersion.current !== requestVersion) return true;
+    const failed = results.find((result) => result.status === 'rejected');
+    if (failed?.status === 'rejected') {
+      setFolderMonitorError(failed.reason instanceof Error ? failed.reason.message : String(failed.reason));
+      return false;
+    }
+    setFolderUnreadCounts(new Map(results.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []))));
+    setFolderMonitorError(null);
+    return true;
+  };
+
+  const setConfirmedFolders = (nextFolders: Folder[]): void => {
+    foldersRef.current = nextFolders;
+    setFolders(nextFolders);
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -241,7 +334,7 @@ export default function FeedWorkspace({
           try {
             const nextFolders = await listFolders();
             if (!cancelled) {
-              setFolders(nextFolders);
+              setConfirmedFolders(nextFolders);
               setFolderMonitorError(null);
             }
           } catch (error) {
@@ -273,42 +366,59 @@ export default function FeedWorkspace({
 
   useEffect(() => {
     if (serviceStatus.status !== 'ready') return;
-    if (selection.kind !== 'all-entries' && selection.kind !== 'feed') return;
+    if (!isReadingSelection(selection)) return;
 
     let cancelled = false;
+    const listVersion = ++readingListVersion.current;
     setIsLoadingEntries(true);
+    setIsLoadingMore(false);
     setEntriesError(null);
-    const request =
-      selection.kind === 'all-entries'
-        ? listAllEntries({ limit: ENTRY_PAGE_LIMIT })
-        : listEntries(selection.feedId, { limit: ENTRY_PAGE_LIMIT });
+    const scope = readingScopeFor(selection);
+    const request = listReadingEntries({ scope, limit: ENTRY_PAGE_LIMIT });
 
     void request
       .then((page) => {
-        if (cancelled) return;
+        if (cancelled || readingListVersion.current !== listVersion) return;
         setEntries(page.entries);
         setNextCursor(page.nextCursor);
-        setSelectedEntryId((current) =>
-          current !== null && page.entries.some((entry) => entry.id === current)
-            ? current
-            : (page.entries[0]?.id ?? null),
-        );
       })
       .catch((error: unknown) => {
-        if (cancelled) return;
+        if (cancelled || readingListVersion.current !== listVersion) return;
         setEntries([]);
         setNextCursor(null);
-        setSelectedEntryId(null);
         setEntriesError(toErrorNotice(error, '读取条目失败'));
       })
       .finally(() => {
-        if (!cancelled) setIsLoadingEntries(false);
+        if (!cancelled && readingListVersion.current === listVersion) setIsLoadingEntries(false);
+      });
+
+    const countsRequestVersion = ++readingCountsRequestVersion.current;
+    void getReadingCounts()
+      .then((counts) => {
+        if (cancelled || readingCountsRequestVersion.current !== countsRequestVersion) return;
+        setReadingCounts(counts);
+        setReadingCountsError(null);
+      })
+      .catch((error: unknown) => {
+        if (cancelled || readingCountsRequestVersion.current !== countsRequestVersion) return;
+        setReadingCountsError(toErrorNotice(error, '读取阅读计数失败'));
       });
 
     return () => {
       cancelled = true;
     };
-  }, [entriesVersion, selection.kind, readingFeedId, serviceStatus.status]);
+  }, [
+    entriesVersion,
+    selection.kind,
+    readingFeedId,
+    selection.kind === 'folder' ? selection.folderId : null,
+    serviceStatus.status,
+  ]);
+
+  useEffect(() => {
+    if (serviceStatus.status !== 'ready') return;
+    void refreshFolderUnreadCounts(folders);
+  }, [folderIdsKey, serviceStatus.status]);
 
   const resetAddDialog = (): void => {
     setUrl('');
@@ -365,7 +475,7 @@ export default function FeedWorkspace({
 
       const result = await createFeed({ url: selectedUrl });
       setFeeds((current) => [result.feed, ...current.filter((feed) => feed.id !== result.feed.id)]);
-      setSelection({ kind: 'feed', feedId: result.feed.id });
+      selectWorkspace({ kind: 'feed', feedId: result.feed.id });
       setEntriesVersion((current) => current + 1);
       toast.success(`已订阅 ${result.feed.title}`, {
         description:
@@ -375,7 +485,7 @@ export default function FeedWorkspace({
     } catch (error) {
       if (error instanceof FeedActionError && error.code === 'FEED_ALREADY_EXISTS') {
         const existingFeedId = error.existingFeedId;
-        if (existingFeedId !== undefined) setSelection({ kind: 'feed', feedId: existingFeedId });
+        if (existingFeedId !== undefined) selectWorkspace({ kind: 'feed', feedId: existingFeedId });
         toast.info('这个来源已经在订阅列表中', {
           description: '已定位到现有来源，没有重复写入。',
         });
@@ -427,26 +537,91 @@ export default function FeedWorkspace({
 
   const handleLoadMore = async (): Promise<void> => {
     if (nextCursor === null || isLoadingMore) return;
+    if (!isReadingSelection(selection)) return;
+    const contextVersion = readingContextVersion.current;
+    const listVersion = readingListVersion.current;
     setIsLoadingMore(true);
     setEntriesError(null);
     try {
-      const page =
-        selection.kind === 'all-entries'
-          ? await listAllEntries({ cursor: nextCursor, limit: ENTRY_PAGE_LIMIT })
-          : selection.kind === 'feed'
-            ? await listEntries(selection.feedId, { cursor: nextCursor, limit: ENTRY_PAGE_LIMIT })
-            : null;
-      if (page === null) return;
+      const page = await listReadingEntries({
+        scope: readingScopeFor(selection),
+        cursor: nextCursor,
+        limit: ENTRY_PAGE_LIMIT,
+      });
+      if (readingContextVersion.current !== contextVersion || readingListVersion.current !== listVersion) return;
       setEntries((current) => {
-        const known = new Set(current.map((entry) => entry.id));
-        return [...current, ...page.entries.filter((entry) => !known.has(entry.id))];
+        const known = new Set(current.map((item) => item.entry.id));
+        return [...current, ...page.entries.filter((item) => !known.has(item.entry.id))];
       });
       setNextCursor(page.nextCursor);
     } catch (error) {
+      if (readingContextVersion.current !== contextVersion || readingListVersion.current !== listVersion) return;
       setEntriesError(toErrorNotice(error, '读取更多条目失败'));
     } finally {
-      setIsLoadingMore(false);
+      if (readingContextVersion.current === contextVersion && readingListVersion.current === listVersion) {
+        setIsLoadingMore(false);
+      }
     }
+  };
+
+  const selectWorkspace = (nextSelection: WorkspaceSelection): void => {
+    if (workspaceSelectionsEqual(selection, nextSelection)) return;
+    readingContextVersion.current += 1;
+    setOpenedEntry(null);
+    setReadingCommandFailure(null);
+    setIsLoadingMore(false);
+    if (isReadingSelection(nextSelection)) {
+      setEntries([]);
+      setNextCursor(null);
+      setEntriesError(null);
+    }
+    setSelection(nextSelection);
+  };
+
+  const runReadingCommand = async (target: ReadingEntry, command: ReadingEntryCommand['command']): Promise<void> => {
+    if (pendingReadingEntryIdsRef.current.has(target.entry.id)) return;
+    const contextVersion = readingContextVersion.current;
+    pendingReadingEntryIdsRef.current.add(target.entry.id);
+    setPendingReadingEntryIds(new Set(pendingReadingEntryIdsRef.current));
+    setReadingCommandFailure(null);
+    try {
+      const result = await commandReadingEntry(target.entry.id, { command });
+      readingCountsRequestVersion.current += 1;
+      setReadingCounts(result.counts);
+      setReadingCountsError(null);
+      void refreshFolderUnreadCounts(foldersRef.current);
+      if (readingContextVersion.current !== contextVersion) {
+        setEntriesVersion((current) => current + 1);
+        return;
+      }
+      const updated = { ...target, state: result.state };
+      setOpenedEntry((current) => (current?.entry.id === target.entry.id ? updated : current));
+      setEntries((current) => {
+        if (selection.kind === 'unread' && result.state.isRead) {
+          return current.filter((item) => item.entry.id !== target.entry.id);
+        }
+        if (selection.kind === 'unread' && !result.state.isRead) {
+          return upsertReadingEntry(current, updated);
+        }
+        return current.map((item) => (item.entry.id === target.entry.id ? updated : item));
+      });
+    } catch (error) {
+      if (readingContextVersion.current !== contextVersion) return;
+      setReadingCommandFailure({
+        ...toErrorNotice(error, command === 'mark-read' ? '标记已读失败' : '标记未读失败'),
+        command,
+        entryId: target.entry.id,
+      });
+    } finally {
+      pendingReadingEntryIdsRef.current.delete(target.entry.id);
+      setPendingReadingEntryIds(new Set(pendingReadingEntryIdsRef.current));
+    }
+  };
+
+  const handleOpenEntry = (target: ReadingEntry): void => {
+    setOpenedEntry(target);
+    setReadingCommandFailure(null);
+    void runReadingCommand(target, 'mark-read');
   };
 
   const handleSelectOpmlFile = async (): Promise<void> => {
@@ -475,8 +650,12 @@ export default function FeedWorkspace({
     }
   };
 
-  const reloadFeedsAndFolders = async (): Promise<void> => {
-    const [feedResult, folderResult] = await Promise.allSettled([listFeeds(), listFolders()]);
+  const reloadWorkspaceFacts = async (): Promise<WorkspaceFactsReloadResult> => {
+    const [feedResult, folderResult, countsResult] = await Promise.allSettled([
+      listFeeds(),
+      listFolders(),
+      getReadingCounts(),
+    ]);
 
     if (feedResult.status === 'fulfilled') {
       setFeeds(feedResult.value);
@@ -489,13 +668,22 @@ export default function FeedWorkspace({
       });
     }
 
+    let folderUnreadCountsReloaded = false;
     if (folderResult.status === 'fulfilled') {
-      setFolders(folderResult.value);
-      setFolderMonitorError(null);
+      setConfirmedFolders(folderResult.value);
+      folderUnreadCountsReloaded = await refreshFolderUnreadCounts(folderResult.value);
     } else {
       setFolderMonitorError(
         folderResult.reason instanceof Error ? folderResult.reason.message : String(folderResult.reason),
       );
+    }
+
+    if (countsResult.status === 'fulfilled') {
+      readingCountsRequestVersion.current += 1;
+      setReadingCounts(countsResult.value);
+      setReadingCountsError(null);
+    } else {
+      setReadingCountsError(toErrorNotice(countsResult.reason, '读取阅读计数失败'));
     }
 
     setSelection((current) => {
@@ -504,10 +692,10 @@ export default function FeedWorkspace({
         folderResult.status === 'fulfilled' &&
         !folderResult.value.some((folder) => folder.id === current.folderId)
       ) {
-        return {
-          kind: 'all-sources',
-          feedId: feedResult.status === 'fulfilled' ? (feedResult.value[0]?.id ?? null) : null,
-        };
+        readingContextVersion.current += 1;
+        setOpenedEntry(null);
+        toast.info('当前文件夹已不存在', { description: '已返回收件箱。' });
+        return { kind: 'inbox' };
       }
       if (
         current.kind === 'feed' &&
@@ -518,6 +706,147 @@ export default function FeedWorkspace({
       }
       return current;
     });
+    setEntriesVersion((current) => current + 1);
+    return {
+      feeds: feedResult.status === 'fulfilled',
+      folders: folderResult.status === 'fulfilled',
+      folderUnreadCounts: folderUnreadCountsReloaded,
+      readingCounts: countsResult.status === 'fulfilled',
+    };
+  };
+
+  const openFolderDialog = (state: FolderDialogState): void => {
+    setFolderDialog(state);
+    setFolderDialogNotice(null);
+    setFolderDeleteBlock(null);
+    setFolderDialogName(state.kind === 'rename' ? state.folder.name : '');
+    setFolderDialogParentId(
+      state.kind === 'move'
+        ? (state.folder.parentId ?? ROOT_FOLDER_VALUE)
+        : state.kind === 'move-feed'
+          ? (state.feed.folderId ?? ROOT_FOLDER_VALUE)
+          : ROOT_FOLDER_VALUE,
+    );
+  };
+
+  const closeFolderDialog = (): void => {
+    if (isFolderSubmitting) return;
+    setFolderDialog(null);
+    setFolderDialogNotice(null);
+    setFolderDeleteBlock(null);
+  };
+
+  const handleFolderDialogSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
+    event.preventDefault();
+    if (folderDialog === null || isFolderSubmitting) return;
+    setIsFolderSubmitting(true);
+    setFolderDialogNotice(null);
+    setFolderDeleteBlock(null);
+    try {
+      switch (folderDialog.kind) {
+        case 'create':
+          await createFolder({ parentId: folderDialog.parentId, name: folderDialogName.trim() });
+          break;
+        case 'rename':
+          await renameFolder({ folderId: folderDialog.folder.id, name: folderDialogName.trim() });
+          break;
+        case 'move':
+          await moveFolder({
+            folderId: folderDialog.folder.id,
+            parentId: folderDialogParentId === ROOT_FOLDER_VALUE ? null : folderDialogParentId,
+          });
+          break;
+        case 'delete':
+          await deleteFolder({ folderId: folderDialog.folder.id });
+          break;
+        case 'move-feed':
+          await moveFeedToFolder({
+            feedId: folderDialog.feed.id,
+            folderId: folderDialogParentId === ROOT_FOLDER_VALUE ? null : folderDialogParentId,
+          });
+          break;
+      }
+      const reloadResult = await reloadWorkspaceFacts();
+      const successTitle =
+        folderDialog.kind === 'create'
+          ? '文件夹已创建'
+          : folderDialog.kind === 'rename'
+            ? '文件夹已重命名'
+            : folderDialog.kind === 'move'
+              ? '文件夹已移动'
+              : folderDialog.kind === 'delete'
+                ? '文件夹已删除'
+                : '来源位置已更新';
+      if (Object.values(reloadResult).every(Boolean)) {
+        toast.success(successTitle, { description: '已从本地服务重新读取文件夹、来源和计数。' });
+      } else {
+        toast.info(`${successTitle}，部分数据刷新失败`, {
+          description: '操作已由本地服务确认；界面保留最后确认的数据，并显示刷新错误。',
+        });
+      }
+      setFolderDialog(null);
+    } catch (error) {
+      setFolderDialogNotice(toErrorNotice(error, '文件夹操作失败'));
+      if (
+        error instanceof FolderActionError &&
+        error.code === 'FOLDER_NOT_EMPTY' &&
+        error.directFeedCount !== undefined &&
+        error.directChildFolderCount !== undefined
+      ) {
+        setFolderDeleteBlock({
+          directFeeds: error.directFeedCount,
+          directChildren: error.directChildFolderCount,
+        });
+      }
+    } finally {
+      setIsFolderSubmitting(false);
+    }
+  };
+
+  const openScopeCommandDialog = async (scope: ReadingScope): Promise<void> => {
+    setScopeCommandDialog({ candidateCount: null, isCommitting: false, notice: null, scope });
+    try {
+      const candidateCount = await previewReadingScopeCommand({ scope, command: 'mark-read' });
+      setScopeCommandDialog((current) =>
+        current === null || !readingScopesEqual(current.scope, scope) ? current : { ...current, candidateCount },
+      );
+    } catch (error) {
+      setScopeCommandDialog((current) =>
+        current === null || !readingScopesEqual(current.scope, scope)
+          ? current
+          : { ...current, notice: toErrorNotice(error, '预检全部已读失败') },
+      );
+    }
+  };
+
+  const commitScopeCommand = async (): Promise<void> => {
+    if (scopeCommandDialog === null || scopeCommandDialog.isCommitting || scopeCommandDialog.candidateCount === null) {
+      return;
+    }
+    const { scope } = scopeCommandDialog;
+    setScopeCommandDialog((current) => (current === null ? null : { ...current, isCommitting: true, notice: null }));
+    try {
+      const result = await commandReadingScope({ scope, command: 'mark-read' });
+      readingCountsRequestVersion.current += 1;
+      setReadingCounts(result.counts);
+      setReadingCountsError(null);
+      const folderCountsReloaded = await refreshFolderUnreadCounts(foldersRef.current);
+      setEntriesVersion((current) => current + 1);
+      setScopeCommandDialog(null);
+      if (folderCountsReloaded) {
+        toast.success(`已标记 ${result.affectedCount} 篇为已读`, {
+          description: '列表与未读计数已从本地服务刷新。',
+        });
+      } else {
+        toast.info(`已标记 ${result.affectedCount} 篇为已读，文件夹计数刷新失败`, {
+          description: '阅读状态已提交；界面保留最后确认的文件夹计数，并显示刷新错误。',
+        });
+      }
+    } catch (error) {
+      setScopeCommandDialog((current) =>
+        current === null ? null : { ...current, isCommitting: false, notice: toErrorNotice(error, '全部已读失败') },
+      );
+    }
   };
 
   const handleConfirmOpmlImport = async (): Promise<void> => {
@@ -528,12 +857,20 @@ export default function FeedWorkspace({
     try {
       const result = await confirmOpmlImport(session.sessionId);
       setOpmlDialog({ stage: 'result', fileName: session.fileName, result });
-      await reloadFeedsAndFolders();
+      const reloadResult = await reloadWorkspaceFacts();
       const toastOptions = {
-        description: `新增 ${result.summary.createdCount}，重复 ${result.summary.duplicateCount}，失败 ${result.summary.failedCount}`,
+        description: `新增 ${result.summary.createdCount}，重复 ${result.summary.duplicateCount}，失败 ${result.summary.failedCount}${
+          Object.values(reloadResult).every(Boolean) ? '' : '；部分界面数据刷新失败'
+        }`,
       };
-      if (result.summary.failedCount === 0) toast.success('OPML 导入完成', toastOptions);
-      else toast.info('OPML 导入完成，部分来源失败', toastOptions);
+      if (result.summary.failedCount === 0 && Object.values(reloadResult).every(Boolean)) {
+        toast.success('OPML 导入完成', toastOptions);
+      } else {
+        toast.info(
+          result.summary.failedCount === 0 ? 'OPML 导入完成，部分数据刷新失败' : 'OPML 导入完成，部分来源失败',
+          toastOptions,
+        );
+      }
     } catch (error) {
       setOpmlDialog({ stage: 'preview', session });
       setOpmlDialogNotice(toErrorNotice(error, '导入 OPML 失败'));
@@ -574,22 +911,20 @@ export default function FeedWorkspace({
             <FeedSidebar
               attentionCount={attentionFeeds.length}
               canAddFeed={serviceStatus.status === 'ready'}
-              entryCount={entryCount}
+              readingCounts={readingCounts}
+              folderUnreadCounts={folderUnreadCounts}
               feeds={feeds}
               folders={folders}
               metadata={metadata}
-              onSelectAllEntries={() => setSelection({ kind: 'all-entries' })}
-              onSelectAllSources={() => setSelection({ kind: 'all-sources', feedId: feeds[0]?.id ?? null })}
-              onSelectFeed={(feedId) => setSelection({ kind: 'feed', feedId })}
-              onSelectFolder={(folderId) =>
-                setSelection({
-                  kind: 'folder',
-                  folderId,
-                  feedId: feeds.find((feed) => feed.folderId === folderId)?.id ?? null,
-                })
-              }
+              onCreateRootFolder={() => openFolderDialog({ kind: 'create', parentId: null, parentName: null })}
+              onFolderAction={openFolderDialog}
+              onSelectInbox={() => selectWorkspace({ kind: 'inbox' })}
+              onSelectUnread={() => selectWorkspace({ kind: 'unread' })}
+              onSelectAllSources={() => selectWorkspace({ kind: 'all-sources', feedId: feeds[0]?.id ?? null })}
+              onSelectFeed={(feedId) => selectWorkspace({ kind: 'feed', feedId })}
+              onSelectFolder={(folderId) => selectWorkspace({ kind: 'folder', folderId })}
               onSelectNeedsAttention={() =>
-                setSelection({ kind: 'needs-attention', feedId: attentionFeeds[0]?.id ?? null })
+                selectWorkspace({ kind: 'needs-attention', feedId: attentionFeeds[0]?.id ?? null })
               }
               selection={selection}
               serviceStatus={serviceStatus}
@@ -605,24 +940,39 @@ export default function FeedWorkspace({
                   entries={entries}
                   error={entriesError}
                   feed={readingFeed}
+                  folder={readingFolder}
+                  folderUnreadCount={readingFolder === null ? null : (folderUnreadCounts.get(readingFolder.id) ?? null)}
                   feedsById={feedsById}
                   isLoading={isLoadingEntries}
                   isLoadingMore={isLoadingMore}
                   isRefreshing={readingFeed !== null && refreshingFeedId === readingFeed.id}
                   nextCursor={nextCursor}
                   notice={notice}
+                  readingCountsError={readingCountsError}
                   onLoadMore={() => void handleLoadMore()}
+                  onMarkAllRead={
+                    readingFolder === null
+                      ? null
+                      : () => void openScopeCommandDialog({ kind: 'folder', folderId: readingFolder.id })
+                  }
                   onRefresh={readingFeed === null ? null : () => void handleRefresh(readingFeed.id)}
                   onRetry={() => setEntriesVersion((current) => current + 1)}
-                  onSelectEntry={setSelectedEntryId}
-                  selectedEntryId={selectedEntryId}
+                  onSelectEntry={handleOpenEntry}
+                  selectedEntryId={openedEntry?.entry.id ?? null}
                   selection={selection}
                   showAddFeed={feeds.length === 0}
                 />
                 <ArticlePane
-                  entry={selectedEntry}
-                  feed={selectedEntry === null ? null : (feedsById.get(selectedEntry.feedId) ?? null)}
-                  key={selectedEntry?.id ?? 'empty-article'}
+                  commandFailure={
+                    readingCommandFailure?.entryId === openedEntry?.entry.id ? readingCommandFailure : null
+                  }
+                  entry={openedEntry}
+                  feed={openedEntry === null ? null : (feedsById.get(openedEntry.entry.feedId) ?? null)}
+                  isCommandPending={openedEntry !== null && pendingReadingEntryIds.has(openedEntry.entry.id)}
+                  key={openedEntry?.entry.id ?? 'empty-article'}
+                  onCommand={(command) => {
+                    if (openedEntry !== null) void runReadingCommand(openedEntry, command);
+                  }}
                 />
               </>
             ) : (
@@ -635,9 +985,7 @@ export default function FeedWorkspace({
                   notice={opmlNotice}
                   onExportOpml={() => void handleExportOpml()}
                   onSelectFeed={(feedId) => {
-                    if (selection.kind === 'folder') {
-                      setSelection({ kind: 'folder', folderId: selection.folderId, feedId });
-                    } else {
+                    if (selection.kind === 'all-sources' || selection.kind === 'needs-attention') {
                       setSelection({ kind: selection.kind, feedId });
                     }
                   }}
@@ -649,8 +997,9 @@ export default function FeedWorkspace({
                   feed={selectedManagementFeed}
                   isRefreshing={selectedManagementFeed !== null && refreshingFeedId === selectedManagementFeed.id}
                   notice={notice}
-                  onRead={(feedId) => setSelection({ kind: 'feed', feedId })}
+                  onRead={(feedId) => selectWorkspace({ kind: 'feed', feedId })}
                   onRefresh={(feedId) => void handleRefresh(feedId)}
+                  onMove={(feed) => openFolderDialog({ kind: 'move-feed', feed })}
                 />
               </>
             )}
@@ -668,7 +1017,7 @@ export default function FeedWorkspace({
               {folderMonitorError === null ? null : (
                 <Alert variant="destructive">
                   <TriangleAlertIcon />
-                  <AlertTitle>无法读取文件夹列表</AlertTitle>
+                  <AlertTitle>无法刷新文件夹数据</AlertTitle>
                   <AlertDescription>{folderMonitorError}</AlertDescription>
                 </Alert>
               )}
@@ -714,7 +1063,96 @@ export default function FeedWorkspace({
           />
         )}
       </Dialog>
+
+      <Dialog onOpenChange={(open) => (!open ? closeFolderDialog() : undefined)} open={folderDialog !== null}>
+        {folderDialog === null ? null : (
+          <FolderMutationDialogContent
+            folders={folders}
+            isSubmitting={isFolderSubmitting}
+            name={folderDialogName}
+            notice={folderDialogNotice}
+            onCancel={closeFolderDialog}
+            onNameChange={(value) => {
+              setFolderDialogName(value);
+              setFolderDialogNotice(null);
+            }}
+            onParentChange={(value) => {
+              setFolderDialogParentId(value);
+              setFolderDialogNotice(null);
+            }}
+            onSubmit={(event) => void handleFolderDialogSubmit(event)}
+            parentId={folderDialogParentId}
+            state={folderDialog}
+            blockingCounts={folderDeleteBlock}
+          />
+        )}
+      </Dialog>
+
+      <Dialog
+        onOpenChange={(open) => {
+          if (!open && scopeCommandDialog?.isCommitting !== true) setScopeCommandDialog(null);
+        }}
+        open={scopeCommandDialog !== null}
+      >
+        {scopeCommandDialog === null ? null : (
+          <ScopeCommandDialogContent
+            state={scopeCommandDialog}
+            onCancel={() => setScopeCommandDialog(null)}
+            onConfirm={() => void commitScopeCommand()}
+          />
+        )}
+      </Dialog>
     </>
+  );
+}
+
+function readingScopeFor(
+  selection: Extract<WorkspaceSelection, { kind: 'inbox' | 'unread' | 'feed' | 'folder' }>,
+): ReadingScope {
+  if (selection.kind === 'feed') return { kind: 'feed', feedId: selection.feedId };
+  if (selection.kind === 'folder') return { kind: 'folder', folderId: selection.folderId };
+  return { kind: selection.kind };
+}
+
+function isReadingSelection(
+  selection: WorkspaceSelection,
+): selection is Extract<WorkspaceSelection, { kind: 'inbox' | 'unread' | 'feed' | 'folder' }> {
+  return (
+    selection.kind === 'inbox' ||
+    selection.kind === 'unread' ||
+    selection.kind === 'feed' ||
+    selection.kind === 'folder'
+  );
+}
+
+function readingScopesEqual(left: ReadingScope, right: ReadingScope): boolean {
+  if (left.kind !== right.kind) return false;
+  if (left.kind === 'feed') return right.kind === 'feed' && left.feedId === right.feedId;
+  if (left.kind === 'folder') return right.kind === 'folder' && left.folderId === right.folderId;
+  return true;
+}
+
+function workspaceSelectionsEqual(left: WorkspaceSelection, right: WorkspaceSelection): boolean {
+  if (left.kind !== right.kind) return false;
+  switch (left.kind) {
+    case 'inbox':
+    case 'unread':
+      return true;
+    case 'feed':
+      return right.kind === 'feed' && left.feedId === right.feedId;
+    case 'all-sources':
+    case 'needs-attention':
+      return right.kind === left.kind && left.feedId === right.feedId;
+    case 'folder':
+      return right.kind === 'folder' && left.folderId === right.folderId;
+  }
+}
+
+function upsertReadingEntry(entries: ReadingEntry[], entry: ReadingEntry): ReadingEntry[] {
+  const next = entries.filter((item) => item.entry.id !== entry.entry.id);
+  next.push(entry);
+  return next.toSorted(
+    (left, right) => right.entry.createdAtMs - left.entry.createdAtMs || right.entry.id.localeCompare(left.entry.id),
   );
 }
 
@@ -729,7 +1167,8 @@ function AppTitlebar({
   feedsById: Map<string, Feed>;
   foldersById: Map<string, Folder>;
 }): ReactElement {
-  let context = '全部条目';
+  let context = '收件箱';
+  if (selection.kind === 'unread') context = '未读';
   if (selection.kind === 'all-sources') context = '全部来源';
   if (selection.kind === 'needs-attention') context = '需要处理';
   if (selection.kind === 'feed') context = feedsById.get(selection.feedId)?.title ?? '来源';
@@ -760,15 +1199,19 @@ function AppTitlebar({
 type FeedSidebarProps = {
   attentionCount: number;
   canAddFeed: boolean;
-  entryCount: number;
   feeds: Feed[];
+  folderUnreadCounts: Map<string, number>;
   folders: Folder[];
   metadata: AppMetadata;
-  onSelectAllEntries: () => void;
+  onCreateRootFolder: () => void;
+  onFolderAction: (state: FolderDialogState) => void;
+  onSelectInbox: () => void;
+  onSelectUnread: () => void;
   onSelectAllSources: () => void;
   onSelectFeed: (feedId: string) => void;
   onSelectFolder: (folderId: string) => void;
   onSelectNeedsAttention: () => void;
+  readingCounts: ReadingCounts | null;
   selection: WorkspaceSelection;
   serviceStatus: LocalServiceStatus;
 };
@@ -804,11 +1247,18 @@ function FeedSidebar(props: FeedSidebarProps): ReactElement {
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3 [scrollbar-gutter:stable]">
         <SidebarLabel>Library</SidebarLabel>
         <SidebarNavButton
-          active={props.selection.kind === 'all-entries'}
-          count={props.entryCount}
+          active={props.selection.kind === 'inbox'}
+          count={props.readingCounts?.inbox ?? '—'}
           icon={InboxIcon}
-          label="全部条目"
-          onClick={props.onSelectAllEntries}
+          label="收件箱"
+          onClick={props.onSelectInbox}
+        />
+        <SidebarNavButton
+          active={props.selection.kind === 'unread'}
+          count={props.readingCounts?.unread ?? '—'}
+          icon={MailIcon}
+          label="未读"
+          onClick={props.onSelectUnread}
         />
         <SidebarNavButton
           active={props.selection.kind === 'all-sources'}
@@ -826,9 +1276,18 @@ function FeedSidebar(props: FeedSidebarProps): ReactElement {
         />
 
         <Separator className="my-2" />
-        <SidebarLabel>Sources</SidebarLabel>
+        <div className="flex items-center pr-1">
+          <div className="min-w-0 flex-1">
+            <SidebarLabel>Sources</SidebarLabel>
+          </div>
+          {props.canAddFeed ? (
+            <Button aria-label="新建根文件夹" onClick={props.onCreateRootFolder} size="icon-sm" variant="ghost">
+              <FolderPlusIcon />
+            </Button>
+          ) : null}
+        </div>
         <div className="flex flex-col gap-0.5" data-testid="app-sidebar-sources">
-          {props.feeds.length === 0 ? (
+          {props.feeds.length === 0 && folderTree.length === 0 ? (
             <p className="px-2 py-3 text-xs leading-5 text-muted-foreground">添加订阅后，来源会在这里持续更新。</p>
           ) : (
             <>
@@ -844,8 +1303,10 @@ function FeedSidebar(props: FeedSidebarProps): ReactElement {
               {folderTree.map((folder) => (
                 <SidebarFolderNode
                   feedsByFolderId={feedsByFolderId}
+                  folderUnreadCounts={props.folderUnreadCounts}
                   folder={folder}
                   key={folder.id}
+                  onFolderAction={props.onFolderAction}
                   onSelectFeed={props.onSelectFeed}
                   onSelectFolder={props.onSelectFolder}
                   selection={props.selection}
@@ -893,61 +1354,136 @@ function buildFolderTree(folders: Folder[]): FolderTreeNode[] {
   return roots;
 }
 
+function folderMoveTargets(folders: Folder[], state: FolderDialogState): Folder[] {
+  if (state.kind !== 'move') return folders;
+  const foldersById = new Map(folders.map((folder) => [folder.id, folder]));
+  return folders.filter((candidate) => {
+    let current: Folder | undefined = candidate;
+    while (current !== undefined) {
+      if (current.id === state.folder.id) return false;
+      current = current.parentId === null ? undefined : foldersById.get(current.parentId);
+    }
+    return true;
+  });
+}
+
+function folderPathLabel(folderId: string, folders: Folder[]): string {
+  const foldersById = new Map(folders.map((folder) => [folder.id, folder]));
+  const names: string[] = [];
+  let current = foldersById.get(folderId);
+  while (current !== undefined) {
+    names.unshift(current.name);
+    current = current.parentId === null ? undefined : foldersById.get(current.parentId);
+  }
+  return names.join(' / ');
+}
+
 function SidebarFolderNode({
   depth = 0,
   feedsByFolderId,
+  folderUnreadCounts,
   folder,
+  onFolderAction,
   onSelectFeed,
   onSelectFolder,
   selection,
 }: {
   depth?: number;
   feedsByFolderId: Map<string | null, Feed[]>;
+  folderUnreadCounts: Map<string, number>;
   folder: FolderTreeNode;
+  onFolderAction: (state: FolderDialogState) => void;
   onSelectFeed: (feedId: string) => void;
   onSelectFolder: (folderId: string) => void;
   selection: WorkspaceSelection;
 }): ReactElement {
+  const [isOpen, setIsOpen] = useState(true);
   const directFeeds = feedsByFolderId.get(folder.id) ?? [];
   const isActive = selection.kind === 'folder' && selection.folderId === folder.id;
+  const hasChildren = directFeeds.length > 0 || folder.children.length > 0;
+  const unreadCount = folderUnreadCounts.get(folder.id) ?? '—';
   return (
-    <div>
-      <button
-        aria-current={isActive ? 'true' : undefined}
-        aria-label={`查看文件夹 ${folder.name} ${directFeeds.length}`}
-        className={cn(
-          'flex h-8 w-full items-center gap-2 rounded-md pr-2 text-left text-[13px] transition-colors',
-          isActive ? 'bg-accent font-medium text-foreground' : 'hover:bg-muted',
-        )}
-        onClick={() => onSelectFolder(folder.id)}
-        style={{ paddingLeft: `${8 + depth * 14}px` }}
-        type="button"
-      >
-        <FolderIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
-        <span className="min-w-0 flex-1 truncate">{folder.name}</span>
-        <span className="font-mono text-[10px] text-muted-foreground">{directFeeds.length}</span>
-      </button>
-      {directFeeds.map((feed) => (
-        <SidebarFeedButton
-          active={selection.kind === 'feed' && selection.feedId === feed.id}
-          depth={depth + 1}
-          feed={feed}
-          key={feed.id}
-          onSelect={onSelectFeed}
-        />
-      ))}
-      {folder.children.map((child) => (
-        <SidebarFolderNode
-          depth={depth + 1}
-          feedsByFolderId={feedsByFolderId}
-          folder={child}
-          key={child.id}
-          onSelectFeed={onSelectFeed}
-          onSelectFolder={onSelectFolder}
-          selection={selection}
-        />
-      ))}
-    </div>
+    <Collapsible onOpenChange={setIsOpen} open={isOpen}>
+      <div className="flex h-8 w-full items-center rounded-md pr-1" style={{ paddingLeft: `${4 + depth * 14}px` }}>
+        <CollapsibleTrigger asChild>
+          <button
+            aria-label={`${isOpen ? '收起' : '展开'}文件夹 ${folder.name}`}
+            className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted disabled:opacity-40"
+            disabled={!hasChildren}
+            type="button"
+          >
+            <ChevronRightIcon aria-hidden="true" className={cn('transition-transform', isOpen && 'rotate-90')} />
+          </button>
+        </CollapsibleTrigger>
+        <button
+          aria-current={isActive ? 'true' : undefined}
+          aria-label={`阅读文件夹 ${folder.name} ${unreadCount}`}
+          className={cn(
+            'flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-left text-[13px] transition-colors',
+            isActive ? 'bg-accent font-medium text-foreground' : 'hover:bg-muted',
+          )}
+          onClick={() => onSelectFolder(folder.id)}
+          type="button"
+        >
+          <FolderIcon aria-hidden="true" />
+          <span className="min-w-0 flex-1 truncate">{folder.name}</span>
+          <span className="font-mono text-[10px] text-muted-foreground">{unreadCount}</span>
+        </button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button aria-label={`文件夹 ${folder.name} 操作`} size="icon-sm" variant="ghost">
+              <MoreHorizontalIcon />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuGroup>
+              <DropdownMenuItem
+                onSelect={() => onFolderAction({ kind: 'create', parentId: folder.id, parentName: folder.name })}
+              >
+                <FolderPlusIcon />
+                新建子文件夹
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => onFolderAction({ kind: 'rename', folder })}>
+                <PencilIcon />
+                重命名文件夹
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => onFolderAction({ kind: 'move', folder })}>
+                <MoveIcon />
+                移动文件夹
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => onFolderAction({ kind: 'delete', folder })} variant="destructive">
+                <Trash2Icon />
+                删除文件夹
+              </DropdownMenuItem>
+            </DropdownMenuGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+      <CollapsibleContent>
+        {directFeeds.map((feed) => (
+          <SidebarFeedButton
+            active={selection.kind === 'feed' && selection.feedId === feed.id}
+            depth={depth + 1}
+            feed={feed}
+            key={feed.id}
+            onSelect={onSelectFeed}
+          />
+        ))}
+        {folder.children.map((child) => (
+          <SidebarFolderNode
+            depth={depth + 1}
+            feedsByFolderId={feedsByFolderId}
+            folderUnreadCounts={folderUnreadCounts}
+            folder={child}
+            key={child.id}
+            onFolderAction={onFolderAction}
+            onSelectFeed={onSelectFeed}
+            onSelectFolder={onSelectFolder}
+            selection={selection}
+          />
+        ))}
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 
@@ -1005,7 +1541,7 @@ function SidebarNavButton({
   onClick,
 }: {
   active: boolean;
-  count: number;
+  count: number | string;
   icon: LucideIcon;
   label: string;
   onClick: () => void;
@@ -1029,9 +1565,11 @@ function SidebarNavButton({
 }
 
 type EntryListPaneProps = {
-  entries: Entry[];
+  entries: ReadingEntry[];
   error: Notice | null;
   feed: Feed | null;
+  folder: Folder | null;
+  folderUnreadCount: number | null;
   feedsById: Map<string, Feed>;
   isLoading: boolean;
   isLoadingMore: boolean;
@@ -1039,16 +1577,25 @@ type EntryListPaneProps = {
   nextCursor: string | null;
   notice: Notice | null;
   onLoadMore: () => void;
+  onMarkAllRead: (() => void) | null;
   onRefresh: (() => void) | null;
   onRetry: () => void;
-  onSelectEntry: (entryId: string) => void;
+  onSelectEntry: (entry: ReadingEntry) => void;
+  readingCountsError: Notice | null;
   selectedEntryId: string | null;
-  selection: Extract<WorkspaceSelection, { kind: 'all-entries' | 'feed' }>;
+  selection: Extract<WorkspaceSelection, { kind: 'inbox' | 'unread' | 'feed' | 'folder' }>;
   showAddFeed: boolean;
 };
 
 function EntryListPane(props: EntryListPaneProps): ReactElement {
-  const title = props.selection.kind === 'all-entries' ? '全部条目' : (props.feed?.title ?? '来源条目');
+  const title =
+    props.selection.kind === 'inbox'
+      ? '收件箱'
+      : props.selection.kind === 'unread'
+        ? '未读'
+        : props.selection.kind === 'folder'
+          ? (props.folder?.name ?? '文件夹')
+          : (props.feed?.title ?? '来源条目');
 
   return (
     <section className="flex min-h-0 min-w-0 flex-col border-r bg-background" data-testid="entries-pane">
@@ -1057,23 +1604,36 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
           <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Reading</div>
           <h1 className="truncate font-serif text-xl font-semibold tracking-[-0.02em]">{title}</h1>
         </div>
-        {props.onRefresh === null ? null : (
-          <Button
-            aria-label="刷新来源"
-            disabled={props.isRefreshing}
-            onClick={props.onRefresh}
-            size="sm"
-            variant="outline"
-          >
-            {props.isRefreshing ? <Spinner /> : <RefreshCwIcon />}
-            {props.isRefreshing ? '正在刷新' : '刷新来源'}
-          </Button>
-        )}
+        <div className="flex shrink-0 gap-1">
+          {props.onMarkAllRead === null ? null : (
+            <Button disabled={props.folderUnreadCount === 0} onClick={props.onMarkAllRead} size="sm" variant="outline">
+              <CircleCheckIcon data-icon="inline-start" />
+              全部标记已读
+            </Button>
+          )}
+          {props.onRefresh === null ? null : (
+            <Button
+              aria-label="刷新来源"
+              disabled={props.isRefreshing}
+              onClick={props.onRefresh}
+              size="sm"
+              variant="outline"
+            >
+              {props.isRefreshing ? <Spinner /> : <RefreshCwIcon />}
+              {props.isRefreshing ? '正在刷新' : '刷新来源'}
+            </Button>
+          )}
+        </div>
       </header>
 
       {props.notice === null ? null : (
         <div className="border-b p-3">
           <NoticeAlert notice={props.notice} />
+        </div>
+      )}
+      {props.readingCountsError === null ? null : (
+        <div className="border-b p-3">
+          <NoticeAlert notice={props.readingCountsError} />
         </div>
       )}
       {props.error === null ? null : (
@@ -1093,7 +1653,8 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
           <EntryListEmpty showAddFeed={props.showAddFeed} />
         ) : (
           <ol>
-            {props.entries.map((entry) => {
+            {props.entries.map((item) => {
+              const { entry, state } = item;
               const source = props.feedsById.get(entry.feedId);
               const isSelected = entry.id === props.selectedEntryId;
               return (
@@ -1105,7 +1666,7 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
                       'w-full px-5 py-4 text-left transition-colors',
                       isSelected ? 'bg-accent' : 'hover:bg-secondary/70',
                     )}
-                    onClick={() => props.onSelectEntry(entry.id)}
+                    onClick={() => props.onSelectEntry(item)}
                     type="button"
                   >
                     <div className="truncate font-mono text-[10px] uppercase tracking-[0.08em] text-primary">
@@ -1118,6 +1679,8 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
                       <p className="mt-1.5 line-clamp-2 text-xs leading-5 text-muted-foreground">{entry.summary}</p>
                     )}
                     <div className="mt-2.5 flex items-center gap-2 font-mono text-[10px] text-muted-foreground">
+                      <span>{state.isRead ? '已读' : '未读'}</span>
+                      <span aria-hidden="true">·</span>
                       <span>{formatCompactTimestamp(entry.publishedAtMs ?? entry.createdAtMs)}</span>
                       {entry.author === null ? null : (
                         <>
@@ -1181,20 +1744,24 @@ function EntryListSkeleton(): ReactElement {
 }
 
 type ArticlePaneProps = {
-  entry: Entry | null;
+  commandFailure: ReadingCommandFailure | null;
+  entry: ReadingEntry | null;
   feed: Feed | null;
+  isCommandPending: boolean;
+  onCommand: (command: ReadingEntryCommand['command']) => void;
 };
 
 function ArticlePane(props: ArticlePaneProps): ReactElement {
   const [linkError, setLinkError] = useState<string | null>(null);
+  const article = props.entry?.entry ?? null;
   const content = useMemo(() => {
-    if (props.entry === null) return null;
+    if (article === null) return null;
     return sanitizeEntryContent({
-      html: props.entry.contentHtml ?? textAsHtml(props.entry.contentText ?? props.entry.summary ?? ''),
-      baseUrl: props.entry.url,
+      html: article.contentHtml ?? textAsHtml(article.contentText ?? article.summary ?? ''),
+      baseUrl: article.url,
       imageMode: 'automatic',
     });
-  }, [props.entry]);
+  }, [article]);
   const sanitizedHtml = useMemo(() => ({ __html: content?.html ?? '' }), [content?.html]);
 
   const handleArticleClick = (event: MouseEvent<HTMLElement>): void => {
@@ -1218,7 +1785,7 @@ function ArticlePane(props: ArticlePaneProps): ReactElement {
 
   return (
     <section className="flex min-h-0 min-w-0 flex-col bg-background" data-testid="article-pane">
-      {props.entry === null || content === null ? (
+      {article === null || props.entry === null || content === null ? (
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-10 text-center">
           <FileTextIcon aria-hidden="true" className="size-8 text-muted-foreground" />
           <h2 className="mt-5 font-serif text-2xl font-semibold tracking-[-0.025em]">选择一篇文章开始阅读</h2>
@@ -1234,23 +1801,50 @@ function ArticlePane(props: ArticlePaneProps): ReactElement {
             onErrorCapture={handleArticleImageError}
           >
             <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-primary">
-              {props.feed?.title ?? domainForNullable(props.entry.url) ?? '订阅文章'}
+              {props.feed?.title ?? domainForNullable(article.url) ?? '订阅文章'}
             </div>
-            <h1 className="mt-3 text-balance font-serif text-[42px] font-semibold leading-[1.1] tracking-[-0.02em]">
-              {props.entry.title}
-            </h1>
+            <div className="mt-3 flex items-start gap-4">
+              <h1 className="min-w-0 flex-1 text-balance font-serif text-[42px] font-semibold leading-[1.1] tracking-[-0.02em]">
+                {article.title}
+              </h1>
+              <Button
+                aria-label={props.entry.state.isRead ? '标记未读' : '标记已读'}
+                disabled={props.isCommandPending}
+                onClick={() => props.onCommand(props.entry?.state.isRead ? 'mark-unread' : 'mark-read')}
+                size="sm"
+                variant="outline"
+              >
+                {props.isCommandPending ? <Spinner data-icon="inline-start" /> : null}
+                {props.entry.state.isRead ? '标记未读' : '标记已读'}
+              </Button>
+            </div>
             <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-              {props.entry.author === null ? null : <span>{props.entry.author}</span>}
-              <span>{formatTimestamp(props.entry.publishedAtMs ?? props.entry.createdAtMs)}</span>
-              {props.entry.url === null ? null : (
-                <a className="inline-flex items-center gap-1 text-primary hover:underline" href={props.entry.url}>
+              {article.author === null ? null : <span>{article.author}</span>}
+              <span>{formatTimestamp(article.publishedAtMs ?? article.createdAtMs)}</span>
+              {article.url === null ? null : (
+                <a className="inline-flex items-center gap-1 text-primary hover:underline" href={article.url}>
                   原文 <ExternalLinkIcon className="size-3" />
                 </a>
               )}
             </div>
-            {props.entry.summary === null ? null : (
+            {props.commandFailure === null ? null : (
+              <div className="mt-6">
+                <NoticeAlert notice={props.commandFailure} />
+                <Button
+                  className="mt-2"
+                  disabled={props.isCommandPending}
+                  onClick={() => props.onCommand(props.commandFailure?.command ?? 'mark-read')}
+                  size="sm"
+                  variant="outline"
+                >
+                  <RefreshCwIcon data-icon="inline-start" />
+                  {props.commandFailure.command === 'mark-read' ? '重试标记已读' : '重试标记未读'}
+                </Button>
+              </div>
+            )}
+            {article.summary === null ? null : (
               <p className="mt-8 border-l-2 border-primary pl-5 font-serif text-xl leading-8 text-muted-foreground">
-                {props.entry.summary}
+                {article.summary}
               </p>
             )}
             {linkError === null ? null : (
@@ -1283,7 +1877,7 @@ function SourceListPane({
   feeds: Feed[];
   isExportingOpml: boolean;
   isSelectingOpml: boolean;
-  mode: 'all-sources' | 'needs-attention' | 'folder';
+  mode: 'all-sources' | 'needs-attention';
   notice: Notice | null;
   onExportOpml: () => void;
   onSelectFeed: (feedId: string) => void;
@@ -1323,18 +1917,12 @@ function SourceListPane({
               <RssIcon aria-hidden="true" className="size-8 text-muted-foreground" />
             )}
             <h2 className="mt-5 font-serif text-2xl font-semibold">
-              {mode === 'needs-attention'
-                ? '当前没有需要处理的来源'
-                : mode === 'folder'
-                  ? '这个文件夹没有直接归属的来源'
-                  : '还没有订阅来源'}
+              {mode === 'needs-attention' ? '当前没有需要处理的来源' : '还没有订阅来源'}
             </h2>
             <p className="mt-2 text-sm leading-6 text-muted-foreground">
               {mode === 'needs-attention'
                 ? '所有来源最近一次检查都没有记录错误。'
-                : mode === 'folder'
-                  ? '子文件夹中的来源需要分别选择对应文件夹查看。'
-                  : '使用左上角的添加按钮订阅公开 Feed。'}
+                : '使用左上角的添加按钮订阅公开 Feed。'}
             </p>
           </div>
         ) : (
@@ -1380,12 +1968,14 @@ function SourceDetailPane({
   feed,
   isRefreshing,
   notice,
+  onMove,
   onRead,
   onRefresh,
 }: {
   feed: Feed | null;
   isRefreshing: boolean;
   notice: Notice | null;
+  onMove: (feed: Feed) => void;
   onRead: (feedId: string) => void;
   onRefresh: (feedId: string) => void;
 }): ReactElement {
@@ -1421,6 +2011,10 @@ function SourceDetailPane({
           <Button disabled={isRefreshing} onClick={() => onRefresh(feed.id)} variant="outline">
             {isRefreshing ? <Spinner /> : <RefreshCwIcon />}
             {isRefreshing ? '正在刷新' : '刷新来源'}
+          </Button>
+          <Button onClick={() => onMove(feed)} variant="outline">
+            <MoveIcon data-icon="inline-start" />
+            移动来源
           </Button>
         </div>
         {notice === null ? null : (
@@ -1580,6 +2174,185 @@ function AddFeedDialogContent(props: AddFeedDialogContentProps): ReactElement {
   );
 }
 
+function FolderMutationDialogContent({
+  blockingCounts,
+  folders,
+  isSubmitting,
+  name,
+  notice,
+  onCancel,
+  onNameChange,
+  onParentChange,
+  onSubmit,
+  parentId,
+  state,
+}: {
+  blockingCounts: { directFeeds: number; directChildren: number } | null;
+  folders: Folder[];
+  isSubmitting: boolean;
+  name: string;
+  notice: Notice | null;
+  onCancel: () => void;
+  onNameChange: (value: string) => void;
+  onParentChange: (value: string) => void;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  parentId: string;
+  state: FolderDialogState;
+}): ReactElement {
+  const title =
+    state.kind === 'create'
+      ? '新建文件夹'
+      : state.kind === 'rename'
+        ? `重命名文件夹 ${state.folder.name}`
+        : state.kind === 'move'
+          ? `移动文件夹 ${state.folder.name}`
+          : state.kind === 'delete'
+            ? `删除文件夹 ${state.folder.name}`
+            : `移动来源 ${state.feed.title}`;
+  const submitLabel =
+    state.kind === 'create'
+      ? '创建文件夹'
+      : state.kind === 'rename'
+        ? '保存名称'
+        : state.kind === 'move'
+          ? '移动文件夹'
+          : state.kind === 'delete'
+            ? '删除文件夹'
+            : '移动来源';
+  const needsName = state.kind === 'create' || state.kind === 'rename';
+  const needsParent = state.kind === 'move' || state.kind === 'move-feed';
+  const targetFolders = folderMoveTargets(folders, state);
+
+  return (
+    <DialogContent className="sm:max-w-md" showCloseButton={!isSubmitting}>
+      <DialogHeader>
+        <DialogTitle>{title}</DialogTitle>
+        <DialogDescription>
+          {state.kind === 'create'
+            ? state.parentName === null
+              ? '在根级创建一个新的来源文件夹。'
+              : `在“${state.parentName}”下创建子文件夹。`
+            : state.kind === 'rename'
+              ? '文件夹及其后代会保留原有来源归属。'
+              : state.kind === 'move'
+                ? '选择新的父级；循环或同级重名会被服务端明确拒绝。'
+                : state.kind === 'delete'
+                  ? '只允许删除没有直接来源且没有直接子文件夹的空文件夹。'
+                  : '将这个来源移动到指定文件夹，或移回根级。'}
+        </DialogDescription>
+      </DialogHeader>
+      <form onSubmit={onSubmit}>
+        <FieldGroup>
+          {needsName ? (
+            <Field>
+              <FieldLabel htmlFor="folder-name">文件夹名称</FieldLabel>
+              <Input
+                autoFocus
+                disabled={isSubmitting}
+                id="folder-name"
+                onChange={(event) => onNameChange(event.target.value)}
+                required
+                value={name}
+              />
+            </Field>
+          ) : null}
+          {needsParent ? (
+            <Field>
+              <FieldLabel htmlFor="folder-parent">目标文件夹</FieldLabel>
+              <Select disabled={isSubmitting} onValueChange={onParentChange} value={parentId}>
+                <SelectTrigger aria-label="目标文件夹" className="w-full" id="folder-parent">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    <SelectItem value={ROOT_FOLDER_VALUE}>根级</SelectItem>
+                    {targetFolders.map((folder) => (
+                      <SelectItem key={folder.id} value={folder.id}>
+                        {folderPathLabel(folder.id, folders)}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </Field>
+          ) : null}
+          {state.kind === 'delete' ? (
+            <Alert variant="destructive">
+              <TriangleAlertIcon />
+              <AlertTitle>安全删除</AlertTitle>
+              <AlertDescription>不会级联删除来源或子文件夹，也不会静默搬移内容。</AlertDescription>
+            </Alert>
+          ) : null}
+          {blockingCounts === null ? null : (
+            <p className="text-sm text-destructive">
+              直接来源 {blockingCounts.directFeeds} 个，直接子文件夹 {blockingCounts.directChildren} 个
+            </p>
+          )}
+          {notice === null ? null : <NoticeAlert notice={notice} />}
+        </FieldGroup>
+        <DialogFooter className="mt-5">
+          <Button disabled={isSubmitting} onClick={onCancel} type="button" variant="outline">
+            取消
+          </Button>
+          <Button
+            disabled={isSubmitting || (needsName && name.trim().length === 0)}
+            type="submit"
+            variant={state.kind === 'delete' ? 'destructive' : 'default'}
+          >
+            {isSubmitting ? <Spinner data-icon="inline-start" /> : null}
+            {isSubmitting ? '正在提交' : submitLabel}
+          </Button>
+        </DialogFooter>
+      </form>
+    </DialogContent>
+  );
+}
+
+function ScopeCommandDialogContent({
+  onCancel,
+  onConfirm,
+  state,
+}: {
+  onCancel: () => void;
+  onConfirm: () => void;
+  state: ScopeCommandDialogState;
+}): ReactElement {
+  return (
+    <DialogContent
+      className="sm:max-w-md"
+      onEscapeKeyDown={(event) => {
+        if (state.isCommitting) event.preventDefault();
+      }}
+      onPointerDownOutside={(event) => {
+        if (state.isCommitting) event.preventDefault();
+      }}
+      showCloseButton={!state.isCommitting}
+    >
+      <DialogHeader>
+        <DialogTitle>确认全部标记已读</DialogTitle>
+        <DialogDescription>该操作使用当前文件夹及全部后代来源的同一递归范围。</DialogDescription>
+      </DialogHeader>
+      {state.candidateCount === null && state.notice === null ? (
+        <div className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
+          <Spinner /> 正在预检未读文章数量
+        </div>
+      ) : state.candidateCount === null ? null : (
+        <p className="py-4 text-sm">将标记 {state.candidateCount} 篇未读文章</p>
+      )}
+      {state.notice === null ? null : <NoticeAlert notice={state.notice} />}
+      <DialogFooter>
+        <Button disabled={state.isCommitting} onClick={onCancel} type="button" variant="outline">
+          取消
+        </Button>
+        <Button disabled={state.candidateCount === null || state.isCommitting} onClick={onConfirm} type="button">
+          {state.isCommitting ? <Spinner data-icon="inline-start" /> : null}
+          {state.candidateCount === null ? '等待预检' : `确认标记 ${state.candidateCount} 篇`}
+        </Button>
+      </DialogFooter>
+    </DialogContent>
+  );
+}
+
 function OpmlImportDialogContent({
   notice,
   onCancel,
@@ -1684,6 +2457,17 @@ function OpmlImportDialogContent({
       <p className="text-xs leading-5 text-muted-foreground">
         “预计新增”只表示本地尚无相同地址；确认后才会逐项联网抓取，最终结果可能包含失败。
       </p>
+      {preview.folderPaths.length === 0 ? null : (
+        <div aria-label="文件夹层级" className="flex max-h-28 flex-col gap-1 overflow-y-auto rounded-md border p-2">
+          <p className="px-1 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">文件夹层级</p>
+          {preview.folderPaths.map((folderPath) => (
+            <div className="flex items-center gap-2 px-1 text-xs" key={JSON.stringify(folderPath)}>
+              <FolderIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
+              <span>{formatFolderPath(folderPath)}</span>
+            </div>
+          ))}
+        </div>
+      )}
       <div className="flex max-h-64 flex-col gap-2 overflow-y-auto">
         {preview.items.length === 0 ? (
           <p className="rounded-md border px-3 py-4 text-center text-muted-foreground">文档中没有订阅项目。</p>
@@ -1796,7 +2580,12 @@ function NoticeAlert({ notice }: { notice: Notice }): ReactElement {
 }
 
 function toErrorNotice(error: unknown, title: string): Notice {
-  if (error instanceof FeedActionError || error instanceof OpmlActionError) {
+  if (
+    error instanceof FeedActionError ||
+    error instanceof FolderActionError ||
+    error instanceof OpmlActionError ||
+    error instanceof ReadingActionError
+  ) {
     return {
       kind: 'error',
       title: error.code,

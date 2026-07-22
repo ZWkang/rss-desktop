@@ -77,6 +77,28 @@ export const FEED_FETCH_DIAGNOSTICS_SQL: readonly string[] = [
   'ALTER TABLE feeds ADD COLUMN consecutive_failure_count INTEGER NOT NULL DEFAULT 0 CHECK (consecutive_failure_count >= 0)',
 ];
 
+export const ENTRY_READING_STATE_MIGRATION_ID = '005_entry_reading_state';
+
+export const ENTRY_READING_STATE_SQL: readonly string[] = [
+  `
+  CREATE TABLE entry_reading_states (
+    entry_id TEXT PRIMARY KEY REFERENCES entries(id) ON DELETE CASCADE,
+    read_at_ms INTEGER CHECK (read_at_ms IS NULL OR read_at_ms >= 0)
+  )
+  `,
+  `
+  INSERT INTO entry_reading_states (entry_id, read_at_ms)
+  SELECT id, created_at_ms FROM entries
+  `,
+];
+
+export const FOLDER_EDITING_MIGRATION_ID = '007_folder_editing';
+
+export const FOLDER_EDITING_SQL: readonly string[] = [
+  'CREATE INDEX folders_parent_name_idx ON folders(parent_id, name)',
+  'CREATE INDEX feeds_folder_idx ON feeds(folder_id)',
+];
+
 export type SchemaMigration = {
   id: string;
   statements: readonly string[];
@@ -87,4 +109,6 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
   { id: FEED_SCHEMA_MIGRATION_ID, statements: FEED_SCHEMA_SQL },
   { id: OPML_FOLDER_SCHEMA_MIGRATION_ID, statements: OPML_FOLDER_SCHEMA_SQL },
   { id: FEED_FETCH_DIAGNOSTICS_MIGRATION_ID, statements: FEED_FETCH_DIAGNOSTICS_SQL },
+  { id: ENTRY_READING_STATE_MIGRATION_ID, statements: ENTRY_READING_STATE_SQL },
+  { id: FOLDER_EDITING_MIGRATION_ID, statements: FOLDER_EDITING_SQL },
 ];

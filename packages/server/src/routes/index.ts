@@ -5,14 +5,17 @@ import { createHealthRoutes } from './health';
 import { createEntryRoutes } from './entries';
 import { createFeedDiscoveryRoutes } from './feed-discovery';
 import { createFeedRoutes } from './feeds';
-import { createFolderRoutes } from './folders';
+import { createFeedFolderRoutes, createFolderRoutes } from './folders';
 import { createMediaRoutes } from './media';
 import { createOpmlRoutes } from './opml';
+import { createReadingRoutes } from './reading';
 import type { FolderRepository } from '../db/folder-repository';
 import type { FeedDiscoveryService } from '../feed/discovery-service';
 import type { FeedService } from '../feed/service';
+import { createFolderService } from '../folder/service';
 import type { MediaService } from '../media/service';
 import type { OpmlService } from '../opml/service';
+import type { ReadingService } from '../reading/service';
 import type { AppBindings, ServerConfig } from '../types';
 
 export function createApiRoutes(
@@ -22,8 +25,10 @@ export function createApiRoutes(
   folderRepository: FolderRepository,
   mediaService: MediaService,
   opmlService: OpmlService,
+  readingService: ReadingService,
 ): Hono<AppBindings> {
   const routes = new Hono<AppBindings>();
+  const folderService = createFolderService({ repository: folderRepository });
 
   routes.get('/', (context) => {
     const response: ServiceIndexResponse = {
@@ -37,10 +42,18 @@ export function createApiRoutes(
           '/api/feeds',
           '/api/entries',
           '/api/folders',
+          '/api/folders/:folderId',
+          '/api/feeds/:feedId/folder',
           '/api/media',
           '/api/opml/preview',
           '/api/opml/import',
           '/api/opml/export',
+          '/api/reading/entries',
+          '/api/reading/counts',
+          '/api/reading/scope-unread-count',
+          '/api/reading/scope-commands/preview',
+          '/api/reading/scope-commands',
+          '/api/reading/entries/:entryId/commands',
         ],
         requestId: context.get('requestId'),
       },
@@ -50,10 +63,12 @@ export function createApiRoutes(
   routes.route('/health', createHealthRoutes(config));
   routes.route('/feed-discovery', createFeedDiscoveryRoutes(feedDiscoveryService));
   routes.route('/feeds', createFeedRoutes(feedService));
+  routes.route('/feeds', createFeedFolderRoutes(folderService));
   routes.route('/entries', createEntryRoutes(feedService));
-  routes.route('/folders', createFolderRoutes(folderRepository));
+  routes.route('/folders', createFolderRoutes(folderService));
   routes.route('/media', createMediaRoutes(mediaService));
   routes.route('/opml', createOpmlRoutes(opmlService));
+  routes.route('/reading', createReadingRoutes(readingService));
 
   return routes;
 }

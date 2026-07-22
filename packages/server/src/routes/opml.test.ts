@@ -16,12 +16,14 @@ import { createApp } from '../app';
 import { createDatabase, type AgentCollabDatabase } from '../db/client';
 import { createFeedRepository, type FeedRepository } from '../db/feed-repository';
 import { createFolderRepository, type FolderRepository } from '../db/folder-repository';
+import { createReadingRepository } from '../db/reading-repository';
 import { createFeedDiscoveryService } from '../feed/discovery-service';
 import { createFeedService, type FeedService } from '../feed/service';
 import type { Logger } from '../lib/logger';
 import type { MediaService } from '../media/service';
 import { OPML_MAX_DOCUMENT_BYTES, parseOpmlDocument } from '../opml/document';
 import { createOpmlService, type OpmlService } from '../opml/service';
+import { createReadingService } from '../reading/service';
 import type { App, ServerConfig } from '../types';
 
 const TOKEN = 'opml-route-token';
@@ -76,6 +78,7 @@ beforeEach(() => {
     folderRepository,
     opmlService,
     mediaService,
+    readingService: createReadingService({ repository: createReadingRepository(database.connection) }),
   });
 });
 
@@ -129,6 +132,11 @@ function databaseCounts(): { feeds: number; folders: number; entries: number } {
   return { feeds: count('feeds'), folders: count('folders'), entries: count('entries') };
 }
 
+function currentDatabase(): AgentCollabDatabase {
+  if (database === undefined) throw new Error('OPML route test database is not initialized');
+  return database;
+}
+
 describe('OPML and folder routes', () => {
   test('serves authenticated folder data and rejects missing credentials', async () => {
     folderRepository.getOrCreateFolderPath(['Tech', 'News']);
@@ -177,6 +185,42 @@ describe('OPML and folder routes', () => {
     expect(databaseCounts()).toEqual(before);
   });
 
+  test('previews, imports, and exports a folder-only document through public routes', async () => {
+    const document = `<opml version="2.0"><body>
+      <outline text="Empty" />
+      <outline text="Parent"><outline text="Child" /></outline>
+    </body></opml>`;
+    const before = databaseCounts();
+
+    const previewResponse = await app.request('/api/opml/preview', {
+      method: 'POST',
+      headers: { ...authorizedHeaders('folder-only-preview'), 'content-type': 'application/json' },
+      body: JSON.stringify({ document }),
+    });
+    const preview = opmlPreviewResponseSchema.parse(await previewResponse.json());
+    expect(previewResponse.status).toBe(200);
+    expect(preview.data.folderPaths).toEqual([['Empty'], ['Parent'], ['Parent', 'Child']]);
+    expect(databaseCounts()).toEqual(before);
+
+    const importResponse = await app.request('/api/opml/import', {
+      method: 'POST',
+      headers: { ...authorizedHeaders('folder-only-import'), 'content-type': 'application/json' },
+      body: JSON.stringify({ document }),
+    });
+    const imported = opmlImportResponseSchema.parse(await importResponse.json());
+    expect(importResponse.status).toBe(200);
+    expect(imported.data).toEqual({
+      summary: { createdCount: 0, duplicateCount: 0, failedCount: 0 },
+      folderPaths: [['Empty'], ['Parent'], ['Parent', 'Child']],
+      items: [],
+    });
+
+    const exportResponse = await app.request('/api/opml/export', { headers: authorizedHeaders('folder-only-export') });
+    const exported = opmlExportResponseSchema.parse(await exportResponse.json());
+    expect(exportResponse.status).toBe(200);
+    expect(parseOpmlDocument(exported.data.document).folderPaths).toEqual([['Empty'], ['Parent'], ['Parent', 'Child']]);
+  });
+
   test('keeps HTTP preview network-free, then performs the real Feed request only after import confirmation', async () => {
     let upstreamRequestCount = 0;
     const upstream = Bun.serve({
@@ -205,6 +249,7 @@ describe('OPML and folder routes', () => {
         folderRepository,
         opmlService: createOpmlService({ feedRepository, folderRepository, feedService: realFeedService }),
         mediaService,
+        readingService: createReadingService({ repository: createReadingRepository(currentDatabase().connection) }),
       });
       const document = `<opml version="2.0"><body><outline text="Tech"><outline text="Route Fixture" xmlUrl="http://${upstream.hostname}:${upstream.port}/feed.xml" /></outline></body></opml>`;
       const before = databaseCounts();
@@ -278,6 +323,7 @@ describe('OPML and folder routes', () => {
           feedService: firstFeedService,
         }),
         mediaService,
+        readingService: createReadingService({ repository: createReadingRepository(firstDatabase.connection) }),
       });
       const fixtureUrl = `http://${upstream.hostname}:${upstream.port}/feed.xml`;
       const document = `<opml version="2.0"><body><outline text="Research"><outline text="AI"><outline text="Durable Feed" title="Durable Feed" type="rss" xmlUrl="${fixtureUrl}" htmlUrl="https://durable.example/articles" /></outline></outline></body></opml>`;
@@ -315,6 +361,7 @@ describe('OPML and folder routes', () => {
           feedService: reopenedFeedService,
         }),
         mediaService,
+        readingService: createReadingService({ repository: createReadingRepository(reopenedDatabase.connection) }),
       });
 
       const feedsResponse = await reopenedApp.request('/api/feeds', { headers: authorizedHeaders() });
@@ -387,7 +434,12 @@ describe('OPML and folder routes', () => {
     expect(parsed.data.summary).toEqual({ createdCount: 1, duplicateCount: 1, failedCount: 1 });
     expect(parsed.data.items[1]?.feedId).toBe(parsed.data.items[0]?.feedId ?? '');
     expect(createCallCount).toBe(1);
-    expect(folderRepository.listFolders().map((folder) => folder.name)).toEqual(['Kept']);
+    expect(
+      folderRepository
+        .listFolders()
+        .map((folder) => folder.name)
+        .sort(),
+    ).toEqual(['Ignored', 'Kept']);
 
     const empty = await app.request('/api/opml/import', {
       method: 'POST',
@@ -483,6 +535,7 @@ describe('OPML and folder routes', () => {
       folderRepository,
       opmlService: unknownErrorService,
       mediaService,
+      readingService: createReadingService({ repository: createReadingRepository(currentDatabase().connection) }),
     });
 
     const response = await failingApp.request('/api/opml/preview', {

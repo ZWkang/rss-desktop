@@ -9,7 +9,10 @@
 - schema 使用可组合的 Zod 定义，并导出稳定名称，例如 `healthResponseSchema`、`appMetadataSchema`。
 - TypeScript 类型直接由 schema 推导，例如 `type AppMetadata = z.infer<typeof appMetadataSchema>`。
 - 枚举值、非空字符串、整数范围等约束在 schema 中表达，不留给消费者自行猜测。
-- 契约只描述已经接通的数据。当前 Feed、Entry、单来源/全局分页、刷新结果、媒体缓存状态、稳定错误和本地服务生命周期已跨越 HTTP/IPC；阅读状态、搜索和 AI 模型只有在真实跨边界时才加入。
+- 契约只描述已经接通的数据。当前 Feed、Entry、可编辑 Folder、阅读状态、收件箱/未读/单 Feed/递归 Folder 分页、范围未读计数、单篇命令与范围全部已读、OPML 显式文件夹路径、刷新结果、媒体缓存状态、稳定错误和本地服务生命周期已跨越 HTTP/IPC；搜索和 AI 模型只有在真实跨边界时才加入。
+- Folder 写入统一使用 `createFolderRequestSchema`、`renameFolderRequestSchema`、`moveFolderRequestSchema`、`deleteFolderRequestSchema`、`moveFeedToFolderRequestSchema`。非空删除错误必须保留 `directFeedCount` 与 `directChildFolderCount`，不能退化为只有 message 的通用错误。
+- `readingScopeSchema` 当前为 `inbox | unread | feed(feedId) | folder(folderId)`。范围命令当前只接受 `mark-read`；preview 返回 `candidateCount`，commit 返回 `affectedCount` 与全局 reading counts。
+- OPML preview/import 的 `folderPaths` 是去重后的显式非根路径集合，`summary.folderCount` 必须与其长度一致；folder-only 文档允许 `items=[]`，但真正没有文件夹也没有订阅的文档不能伪装成成功导入。
 
 ## 测试
 

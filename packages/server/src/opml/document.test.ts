@@ -63,6 +63,22 @@ describe('parseOpmlDocument', () => {
     expect(referencedFolderPaths(document.subscriptions)).toEqual([['Tech'], ['Tech', 'Nested']]);
   });
 
+  test('collects empty leaves, parent-only branches, duplicate paths, and special characters deterministically', () => {
+    const document = parseOpmlDocument(`<opml version="2.0"><body>
+      <outline text="Solo &amp; Empty" />
+      <outline text="Parent"><outline text="Child" /></outline>
+      <outline text="Parent"><outline text="Child" /><outline text="Special &lt; Folder" /></outline>
+    </body></opml>`);
+
+    expect(document.subscriptions).toEqual([]);
+    expect(document.folderPaths).toEqual([
+      ['Solo & Empty'],
+      ['Parent'],
+      ['Parent', 'Child'],
+      ['Parent', 'Special < Folder'],
+    ]);
+  });
+
   test('treats an empty body as zero subscriptions', () => {
     const document = parseOpmlDocument('<opml version="2.0"><head/><body></body></opml>');
     expect(document.subscriptions).toEqual([]);
@@ -183,6 +199,19 @@ describe('parseOpmlDocument', () => {
 });
 
 describe('serializeOpmlDocument', () => {
+  test('serializes empty folder hierarchy deterministically and preserves it through production parsing', () => {
+    const input = {
+      feeds: [],
+      folderPaths: [['Z Empty'], ['A & B'], ['Parent', 'Child'], ['Parent']],
+    };
+    const first = serializeOpmlDocument(input);
+    const second = serializeOpmlDocument(input);
+
+    expect(first).toBe(second);
+    expect(first).toContain('text="A &amp; B"');
+    expect(parseOpmlDocument(first).folderPaths).toEqual([['A & B'], ['Parent'], ['Parent', 'Child'], ['Z Empty']]);
+  });
+
   test('produces deterministic UTF-8 OPML 2.0 that re-parses to equivalent feeds', () => {
     const feeds = [
       {
@@ -210,8 +239,8 @@ describe('serializeOpmlDocument', () => {
         folderPath: [],
       },
     ];
-    const first = serializeOpmlDocument({ feeds });
-    const second = serializeOpmlDocument({ feeds });
+    const first = serializeOpmlDocument({ feeds, folderPaths: [] });
+    const second = serializeOpmlDocument({ feeds, folderPaths: [] });
     expect(first).toBe(second);
     expect(first.startsWith('<?xml version="1.0" encoding="UTF-8"?>')).toBe(true);
     expect(first).toContain('Alpha &amp; Co');
@@ -227,7 +256,7 @@ describe('serializeOpmlDocument', () => {
   });
 
   test('serializes an empty subscription set as valid empty OPML', () => {
-    const document = serializeOpmlDocument({ feeds: [] });
+    const document = serializeOpmlDocument({ feeds: [], folderPaths: [] });
     expect(document).toContain('<opml version="2.0">');
     expect(document).toContain('<body></body>');
     expect(parseOpmlDocument(document).subscriptions).toEqual([]);
@@ -237,6 +266,7 @@ describe('serializeOpmlDocument', () => {
     const title = 'Tabs\tnewlines\nand carriage\rreturns';
     const folder = 'Folder\tline\ncarriage\rreturn';
     const document = serializeOpmlDocument({
+      folderPaths: [],
       feeds: [
         {
           id: 'feed-whitespace',
@@ -260,6 +290,7 @@ describe('serializeOpmlDocument', () => {
   test('refuses to emit a document larger than the shared import limit', () => {
     try {
       serializeOpmlDocument({
+        folderPaths: [],
         feeds: [
           {
             id: 'feed-too-large',
@@ -283,6 +314,7 @@ describe('serializeOpmlDocument', () => {
     (_label, forbidden) => {
       expect(() =>
         serializeOpmlDocument({
+          folderPaths: [],
           feeds: [
             {
               id: 'feed-invalid',
@@ -302,6 +334,7 @@ describe('serializeOpmlDocument', () => {
     const allowed = '\u0009\u000a\u000d\u0020\ud7ff\ue000\ufffd\u{10000}\u{10ffff}';
     expect(() =>
       serializeOpmlDocument({
+        folderPaths: [],
         feeds: [
           {
             id: 'feed-valid-boundaries',

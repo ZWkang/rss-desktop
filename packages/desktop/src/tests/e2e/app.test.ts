@@ -33,7 +33,7 @@ test.describe.serial('packaged local application', () => {
     await expect(page.getByRole('group', { name: '窗口控制' })).toBeHidden();
     const titlebar = page.getByRole('banner', { name: '应用标题栏' });
     await expect(titlebar).toContainText('阅读器');
-    await expect(titlebar).toContainText('全部条目');
+    await expect(titlebar).toContainText('收件箱');
     const sidebarBox = await page.getByTestId('app-sidebar').boundingBox();
     const entriesBox = await page.getByTestId('entries-pane').boundingBox();
     const articleBox = await page.getByTestId('article-pane').boundingBox();
@@ -81,6 +81,8 @@ test.describe.serial('packaged local application', () => {
     await expect(page.getByRole('button', { name: `阅读来源 ${LIVE_FEED_TITLE}` })).toBeVisible({ timeout: 30_000 });
     const firstEntry = page.getByRole('button', { name: /^阅读条目 / }).first();
     await expect(firstEntry).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('heading', { name: '选择一篇文章开始阅读' })).toBeVisible();
+    await firstEntry.click();
     await expect(page.getByTestId('article-pane').getByRole('heading', { level: 1 })).toBeVisible();
     const subscriptionToast = page.locator('[data-sonner-toast]', { hasText: LIVE_FEED_TITLE });
     await expect(subscriptionToast.getByText(/新增 \d+ 篇条目/)).toBeVisible();
@@ -108,7 +110,10 @@ test.describe.serial('packaged local application', () => {
     page.on('pageerror', (error) => pageErrors.push(error.message));
 
     await expect(page.getByRole('button', { name: `阅读来源 ${LIVE_FEED_TITLE}` })).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByRole('button', { name: /^阅读条目 / }).first()).toBeVisible({ timeout: 15_000 });
+    const restoredFirstEntry = page.getByRole('button', { name: /^阅读条目 / }).first();
+    await expect(restoredFirstEntry).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('heading', { name: '选择一篇文章开始阅读' })).toBeVisible();
+    await restoredFirstEntry.click();
     await expect(page.getByTestId('article-pane').getByRole('heading', { level: 1 })).toBeVisible();
     expect(pageErrors).toEqual([]);
   });
