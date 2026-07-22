@@ -18,10 +18,13 @@ import {
   readingScopeUnreadCountActionResultSchema,
   saveEntryReadingPositionRequestSchema,
   saveReadingScopePositionRequestSchema,
+  searchEntriesActionResultSchema,
+  searchEntriesQuerySchema,
   type ReadingAnchorWindowQuery,
   type ReadingEntriesQuery,
   type ReadingScope,
   type ReadingScopeCommandScope,
+  type SearchEntriesQuery,
 } from '@agent-collab/contracts';
 import { os } from '@orpc/server';
 import { z } from 'zod';
@@ -37,6 +40,10 @@ export const listEntries = os
 export const getCounts = os.handler(async () =>
   readingCountsActionResultSchema.parse(await requestJson('/api/reading/counts')),
 );
+
+export const searchEntries = os
+  .input(searchEntriesQuerySchema)
+  .handler(async ({ input }) => searchEntriesActionResultSchema.parse(await requestJson(searchEntriesPath(input))));
 
 export const commandEntry = os.input(readingCommandInputSchema).handler(async ({ input }) =>
   readingEntryCommandActionResultSchema.parse(
@@ -116,6 +123,13 @@ export function readingEntriesPath(query: ReadingEntriesQuery): string {
   search.set('limit', String(parsed.limit));
   if (parsed.cursor !== undefined) search.set('cursor', parsed.cursor);
   return `/api/reading/entries?${search.toString()}`;
+}
+
+export function searchEntriesPath(query: SearchEntriesQuery): string {
+  const parsed = searchEntriesQuerySchema.parse(query);
+  const search = new URLSearchParams({ query: parsed.query, limit: String(parsed.limit) });
+  if (parsed.cursor !== undefined) search.set('cursor', parsed.cursor);
+  return `/api/reading/search?${search.toString()}`;
 }
 
 export function readingScopeUnreadCountPath(scope: ReadingScopeCommandScope): string {

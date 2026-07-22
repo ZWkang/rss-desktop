@@ -113,7 +113,19 @@ test.describe.serial('packaged local application', () => {
     const restoredFirstEntry = page.getByRole('button', { name: /^阅读条目 / }).first();
     await expect(restoredFirstEntry).toBeVisible({ timeout: 15_000 });
     await expect(page.getByRole('heading', { name: '选择一篇文章开始阅读' })).toBeVisible();
-    await restoredFirstEntry.click();
+    const restoredEntryLabel = await restoredFirstEntry.getAttribute('aria-label');
+    if (restoredEntryLabel === null || !restoredEntryLabel.startsWith('阅读条目 ')) {
+      throw new Error('Restored entry did not expose its searchable title');
+    }
+    const restoredEntryTitle = restoredEntryLabel.slice('阅读条目 '.length);
+    const searchbox = page.getByRole('searchbox', { name: '搜索已保存文章' });
+    await searchbox.fill(restoredEntryTitle);
+    await searchbox.press('Enter');
+    await expect(page.getByRole('heading', { name: `搜索：${restoredEntryTitle}` })).toBeVisible();
+    const searchResult = page.getByRole('button', { name: restoredEntryLabel });
+    await expect(searchResult).toBeVisible();
+    await expect(page.getByRole('heading', { name: '选择一篇文章开始阅读' })).toBeVisible();
+    await searchResult.click();
     await expect(page.getByTestId('article-pane').getByRole('heading', { level: 1 })).toBeVisible();
     expect(pageErrors).toEqual([]);
   });

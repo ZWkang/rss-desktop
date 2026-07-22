@@ -10,6 +10,7 @@ import type { Logger } from '../lib/logger';
 import type { MediaService } from '../media/service';
 import type { OpmlService } from '../opml/service';
 import type { ReadingService } from '../reading/service';
+import type { SearchService } from '../search/service';
 import type { ServerConfig } from '../types';
 
 describe('POST /api/feed-discovery', () => {
@@ -126,6 +127,7 @@ function createDiscoveryApp(feedDiscoveryService: FeedDiscoveryService, localApi
     mediaService: {} as MediaService,
     opmlService: {} as OpmlService,
     readingService: {} as ReadingService,
+    searchService: {} as SearchService,
   });
 }
 

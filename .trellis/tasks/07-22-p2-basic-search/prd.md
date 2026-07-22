@@ -6,8 +6,7 @@
 
 ## Dependency
 
-- 搜索 projection/query/repository/routes 可在实现槽释放后独立启动，不依赖位置任务归档。
-- 搜索结果复用 collections 最终 ReadingEntry/归档状态；该接线等待 collections 集成检查点。搜索不持久化结果时间线位置。
+- collections 与位置任务已经归档；搜索复用最终 ReadingEntry/归档状态，但保持独立结果视图，不持久化时间线位置。
 
 ## Requirements
 
@@ -22,13 +21,13 @@
 
 ## Acceptance Criteria
 
-- [ ] 每个约定字段都能独立命中；HTML script/style/template 等非正文节点不会成为搜索文本。
-- [ ] 中文、英文大小写、Unicode 兼容字符和空白规范化结果确定。
-- [ ] 已归档文章可被搜索并显示归档状态；分页排序稳定且无相关度重排。
-- [ ] preview/查询过程无任何网络请求；刷新/重启后搜索文档与 Entry/Feed 标题一致。
-- [ ] 空查询、坏游标、搜索文档缺失/损坏和生成失败显式处理。
-- [ ] 代码和 UI 中不存在 P3 向量/分词占位。
-- [ ] 最窄测试、`bun run check` 与 `git diff --check` 通过。
+- [x] 每个约定字段都能独立命中；HTML script/style/template 等非正文节点不会成为搜索文本。
+- [x] 中文、英文大小写、Unicode 兼容字符和空白规范化结果确定。
+- [x] 已归档文章可被搜索并显示归档状态；分页排序稳定且无相关度重排。
+- [x] preview/查询过程无任何网络请求；刷新/重启后搜索文档与 Entry/Feed 标题一致。
+- [x] 空查询、坏游标、搜索文档缺失/损坏和生成失败显式处理。
+- [x] 代码和 UI 中不存在 P3 向量/分词占位。
+- [x] 最窄测试、`bun run check` 与 `git diff --check` 通过。
 
 ## Out of Scope
 

@@ -44,6 +44,7 @@ describe('createDatabase', () => {
         'entries',
         'entry_reading_positions',
         'entry_reading_states',
+        'entry_search_documents',
         'feeds',
         'folders',
         'reading_scope_positions',

@@ -7,6 +7,7 @@ import {
   readingEntriesPath,
   readingScopePositionPath,
   readingScopeUnreadCountPath,
+  searchEntriesPath,
 } from '@/ipc/reading/handlers';
 
 describe('reading IPC HTTP paths', () => {
@@ -39,5 +40,8 @@ describe('reading IPC HTTP paths', () => {
         limit: 25,
       }),
     ).toBe('/api/reading/anchor-window?scope=folder&folderId=folder+%2F+one&anchorEntryId=entry+%2F+one&limit=25');
+    expect(searchEntriesPath({ query: '中文 / search', limit: 25, cursor: 'cursor / one' })).toBe(
+      '/api/reading/search?query=%E4%B8%AD%E6%96%87+%2F+search&limit=25&cursor=cursor+%2F+one',
+    );
   });
 });

@@ -6,6 +6,7 @@ import { createDatabase } from './db/client';
 import { createFeedRepository } from './db/feed-repository';
 import { createFolderRepository } from './db/folder-repository';
 import { createReadingRepository } from './db/reading-repository';
+import { createSearchRepository } from './db/search-repository';
 import { createFeedDiscoveryService } from './feed/discovery-service';
 import type { FeedAddressPolicy } from './feed/fetcher';
 import {
@@ -19,6 +20,7 @@ import { createMediaCache } from './media/cache';
 import { createMediaService } from './media/service';
 import { createOpmlService } from './opml/service';
 import { createReadingService } from './reading/service';
+import { createSearchService } from './search/service';
 import type { Logger } from './lib/logger';
 import type { RunningServer, ServerConfig } from './types';
 
@@ -79,6 +81,7 @@ export async function startServer(
     mediaService: createMediaService({ cache: createMediaCache({ directory: config.mediaCachePath }) }),
     opmlService: createOpmlService({ feedRepository, folderRepository, feedService }),
     readingService,
+    searchService: createSearchService({ repository: createSearchRepository(database.connection) }),
   });
   let server: ReturnType<typeof Bun.serve>;
   try {

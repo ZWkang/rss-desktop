@@ -4,6 +4,7 @@ import { dirname } from 'node:path';
 import { Database } from 'bun:sqlite';
 
 import { SCHEMA_MIGRATIONS, SCHEMA_MIGRATIONS_TABLE_SQL, type SchemaMigration } from './schema';
+import { materializeEntrySearchDocuments } from '../search/materializer';
 
 export type CreateDatabaseOptions = {
   path: string;
@@ -60,6 +61,7 @@ export function initializeDatabase(connection: Database): void {
       applyMigration(migration, Date.now());
     }
   }
+  materializeEntrySearchDocuments(connection);
 }
 
 function ensureParentDirectory(databasePath: string): void {

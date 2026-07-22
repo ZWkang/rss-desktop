@@ -11,6 +11,7 @@ import {
   previewScopeCommand,
   saveEntryPosition,
   saveScopePosition,
+  searchEntries,
 } from './handlers';
 
 export const reading = {
@@ -26,4 +27,5 @@ export const reading = {
   previewScopeCommand,
   saveEntryPosition,
   saveScopePosition,
+  searchEntries,
 };

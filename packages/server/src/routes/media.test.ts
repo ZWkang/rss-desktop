@@ -10,6 +10,7 @@ import { createDatabase, type AgentCollabDatabase } from '../db/client';
 import { createFeedRepository } from '../db/feed-repository';
 import { createFolderRepository } from '../db/folder-repository';
 import { createReadingRepository } from '../db/reading-repository';
+import { createSearchRepository } from '../db/search-repository';
 import { createFeedDiscoveryService } from '../feed/discovery-service';
 import { createFeedService } from '../feed/service';
 import type { Logger } from '../lib/logger';
@@ -17,6 +18,7 @@ import { createMediaCache } from '../media/cache';
 import { createMediaService } from '../media/service';
 import { createOpmlService } from '../opml/service';
 import { createReadingService } from '../reading/service';
+import { createSearchService } from '../search/service';
 import type { App, ServerConfig } from '../types';
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
@@ -68,6 +70,7 @@ beforeEach(() => {
     }),
     opmlService: createOpmlService({ feedRepository, folderRepository, feedService }),
     readingService: createReadingService({ repository: createReadingRepository(database.connection) }),
+    searchService: createSearchService({ repository: createSearchRepository(database.connection) }),
   });
 });
 

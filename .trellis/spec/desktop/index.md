@@ -30,11 +30,13 @@
 - `src/routeTree.gen.ts` 是生成文件，不得手工编辑。
 - 根 `design.md` 是用户拥有的视觉合同，默认只读；`demos/reader-home.html` 是产品结构参考，不是可复制的假数据页面。视觉取 `design.md`，窗口骨架、三栏关系、密度与分隔取 `reader-home.html`。
 - 首页不是 Dashboard 卡片网格。应用壳使用连续 pane、暖色语义 token 和发丝分隔：全局 `36px` 标题栏，下方默认 `260px / 400px / minmax(0, 1fr)` 的来源导航、条目列表、正文阅读区；窗口小于 `1100px` 时使用 `220px / 340px / minmax(360px, 1fr)`。
-- `WorkspaceSelection` 是 `inbox | unread | favorite | later | archive | feed | folder | all-sources | needs-attention` 判别联合。前七种显示 `EntryListPane + ArticlePane`；后两种显示 `SourceListPane + SourceDetailPane`。Folder 名称代表包含后代的递归阅读范围，不是来源管理筛选；抓取诊断只属于来源管理详情，不能常驻挤占阅读区。
-- 左栏必须真实填满 `收件箱`、`未读`、`收藏`、`稍后读`、`归档`、`全部来源`、`需要处理`、真实 Sources、可编辑文件夹和本地 SQLite 状态。前五项数量来自服务端 reading counts，Folder 数量来自对应递归范围的服务端未读计数，不能用当前页或直接 Feed 数估算；`需要处理` 只取 `lastError !== null`。搜索、AI 等尚无数据契约的能力不得因为参考 HTML 中存在就创建入口。
+- `WorkspaceSelection` 是 `inbox | unread | favorite | later | archive | feed | folder | search | all-sources | needs-attention` 判别联合。前八种显示 `EntryListPane + ArticlePane`；后两种显示 `SourceListPane + SourceDetailPane`。Search 是独立本地结果视图，不属于 `ReadingScope`；Folder 名称代表包含后代的递归阅读范围，不是来源管理筛选；抓取诊断只属于来源管理详情，不能常驻挤占阅读区。
+- 左栏必须真实填满本地搜索、`收件箱`、`未读`、`收藏`、`稍后读`、`归档`、`全部来源`、`需要处理`、真实 Sources、可编辑文件夹和本地 SQLite 状态。前五项数量来自服务端 reading counts，Folder 数量来自对应递归范围的服务端未读计数，不能用当前页或直接 Feed 数估算；`需要处理` 只取 `lastError !== null`。AI 等尚无数据契约的能力不得因为参考 HTML 中存在就创建入口。
 - 左栏当前导航/来源使用不透明 `surface-cream-strong` 暖底、圆角和中等字重；中栏当前条目使用同一不透明暖底铺满整行、不加卡片圆角。不能用半透明背景、描边卡片或主色实底替代 `reader-home.html` 的选择层级。
 - 添加订阅由左栏 `+` 和空状态 CTA 共同打开同一个受控 Dialog。URL 校验、请求错误和 request id 留在 Dialog；成功后进入新 Feed 并加载真实 Entry，但不自动打开第一篇正文；重复订阅定位现有 Feed。首页不得常驻添加表单。
 - 阅读列表统一消费 `ReadingEntry`。进入任一阅读范围、切换范围、刷新和加载更多都不得自动选择条目；重复选择当前范围是 no-op，不能清空已加载列表或正文。
+- 搜索输入必须有可访问 label，并只在 Enter 或按钮时提交 trim 后非空 query；输入空白不发请求，清空后回收件箱并清除正文/选择。搜索结果复用 `ReadingEntry` 与正文/状态命令，包含归档文章并继续按 createdAt/id 排序；search 不读取/保存 scope position，也不显示范围命令。
+- 搜索初始 loading、empty、initial error/retry 与 load-more error 分开表现；load-more 失败保留已有结果和 request id。新 query、清空或导航切换必须使旧搜索/分页响应失效；取消归档等状态命令不能把仍匹配 query 的条目误移出搜索结果。
 - 文件夹 disclosure、阅读范围选择和操作菜单是三个独立控件：展开/收起不能切换范围，选择 Folder 不能改写展开状态。新建、重命名、移动、安全删除与移动 Feed 使用 action -> IPC -> loopback HTTP；失败保留 Dialog 与最后确认树，成功后重读 folders、feeds、reading counts 和递归 Folder counts，禁止按 mutation response 乐观搬树。
 - Folder 非空删除必须展示服务端 `directFeedCount` 与 `directChildFolderCount`。事实重读使用独立结果标记；部分失败只能提示“部分刷新”，不能报告所有事实已同步。较旧的 Folder count 请求不得覆盖较新的树或计数。
 - 点击条目先保存独立的已打开正文快照，再发送服务端已读命令。只有提交成功才能更新状态与计数；失败保留正文、状态与选择并显示 request id。状态变化让行离开当前范围时移除中栏行并清除该行显式选择，但右栏继续持有独立正文快照；若仍属于当前范围，favorite/later/archive 分别按 starred/saved/archived timestamp + Entry id 重排，不能统一退回 createdAt 排序。

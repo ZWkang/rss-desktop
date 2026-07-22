@@ -6,12 +6,14 @@ import { createDatabase, type AgentCollabDatabase } from './db/client';
 import { createFeedRepository } from './db/feed-repository';
 import { createFolderRepository, type FolderRepository } from './db/folder-repository';
 import { createReadingRepository } from './db/reading-repository';
+import { createSearchRepository } from './db/search-repository';
 import { createFeedDiscoveryService } from './feed/discovery-service';
 import { createFeedService, type FeedService } from './feed/service';
 import type { Logger } from './lib/logger';
 import type { MediaService } from './media/service';
 import { createOpmlService, type OpmlService } from './opml/service';
 import { createReadingService, type ReadingService } from './reading/service';
+import { createSearchService } from './search/service';
 import type { ServerConfig } from './types';
 
 const testConfig: ServerConfig = {
@@ -68,6 +70,7 @@ function createTestApp(config: ServerConfig = testConfig) {
     mediaService,
     opmlService,
     readingService,
+    searchService: createSearchService({ repository: createSearchRepository(database.connection) }),
   });
 }
 
@@ -102,6 +105,7 @@ describe('createApp', () => {
       '/api/reading/entries/:entryId/position',
       '/api/reading/scope-position',
       '/api/reading/anchor-window',
+      '/api/reading/search',
     ]);
     expect(parsed.data.requestId).toBe('root-request');
   });
@@ -133,6 +137,7 @@ describe('createApp', () => {
       '/api/reading/entries/:entryId/position',
       '/api/reading/scope-position',
       '/api/reading/anchor-window',
+      '/api/reading/search',
     ]);
   });
 

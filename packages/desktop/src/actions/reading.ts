@@ -10,6 +10,8 @@ import {
   readingScopeCommandPreviewActionResultSchema,
   readingScopePositionActionResultSchema,
   readingScopeUnreadCountActionResultSchema,
+  searchEntriesActionResultSchema,
+  type ApiErrorResponse,
   type EntryReadingPosition,
   type ReadingAnchorWindow,
   type ReadingAnchorWindowQuery,
@@ -25,6 +27,8 @@ import {
   type ReadingScopeCommandRequest,
   type ReadingScopeCommandResponse,
   type ReadingScopePosition,
+  type SearchEntriesQuery,
+  type SearchEntriesResponse,
 } from '@agent-collab/contracts';
 
 import { ipc } from '@/ipc/manager';
@@ -49,6 +53,10 @@ export async function listReadingEntries(query: ReadingEntriesQuery): Promise<Re
 
 export async function getReadingCounts(): Promise<ReadingCounts> {
   return unwrap(readingCountsActionResultSchema.parse(await ipc.client.reading.getCounts()));
+}
+
+export async function searchEntries(query: SearchEntriesQuery): Promise<SearchEntriesResponse['data']> {
+  return unwrap(searchEntriesActionResultSchema.parse(await ipc.client.reading.searchEntries(query)));
 }
 
 export async function commandReadingEntry(
@@ -190,9 +198,7 @@ function serializePositionWrite<T>(
   });
 }
 
-function unwrap<T>(result: { success: true; data: T } | { success: false; error: ErrorPayload }): T {
+function unwrap<T>(result: { success: true; data: T } | { success: false; error: ApiErrorResponse['error'] }): T {
   if (result.success) return result.data;
   throw new ReadingActionError(result.error.code, result.error.message, result.error.requestId);
 }
-
-type ErrorPayload = { code: string; message: string; requestId: string };

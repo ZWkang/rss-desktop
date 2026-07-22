@@ -3,7 +3,7 @@
   "name": "p2-basic-search",
   "title": "P2 本地基础搜索",
   "description": "对本地已存文章字段提供确定性查询、跨归档结果与稳定分页，不引入 P3 全文或向量检索。",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": "desktop",

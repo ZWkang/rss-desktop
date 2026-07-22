@@ -13,6 +13,7 @@ const readingClient = vi.hoisted(() => ({
   previewScopeCommand: vi.fn(),
   saveEntryPosition: vi.fn(),
   saveScopePosition: vi.fn(),
+  searchEntries: vi.fn(),
 }));
 
 vi.mock('@/ipc/manager', () => ({ ipc: { client: { reading: readingClient } } }));
@@ -31,6 +32,7 @@ import {
   ReadingActionError,
   saveEntryReadingPosition,
   saveReadingScopePosition,
+  searchEntries,
 } from '@/actions/reading';
 
 beforeEach(() => vi.clearAllMocks());
@@ -62,6 +64,25 @@ function deferred<T>() {
 }
 
 describe('reading renderer actions', () => {
+  test('parses search pages after IPC and preserves request-scoped failures', async () => {
+    const query = { query: 'Article', limit: 25 };
+    readingClient.searchEntries.mockResolvedValueOnce({
+      success: true,
+      data: { entries: [], nextCursor: null },
+    });
+    await expect(searchEntries(query)).resolves.toEqual({ entries: [], nextCursor: null });
+    expect(readingClient.searchEntries).toHaveBeenCalledWith(query);
+
+    readingClient.searchEntries.mockResolvedValueOnce({
+      success: false,
+      error: { code: 'INVALID_REQUEST', message: 'Bad cursor', requestId: 'search-request' },
+    });
+    await expect(searchEntries(query)).rejects.toMatchObject({
+      code: 'INVALID_REQUEST',
+      requestId: 'search-request',
+    });
+  });
+
   test('parses pages, counts, and committed command results after IPC', async () => {
     readingClient.listEntries.mockResolvedValue({ success: true, data: { entries: [], nextCursor: null } });
     readingClient.getCounts.mockResolvedValue({ success: true, data: counts });

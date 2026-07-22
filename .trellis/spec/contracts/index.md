@@ -9,13 +9,14 @@
 - schema 使用可组合的 Zod 定义，并导出稳定名称，例如 `healthResponseSchema`、`appMetadataSchema`。
 - TypeScript 类型直接由 schema 推导，例如 `type AppMetadata = z.infer<typeof appMetadataSchema>`。
 - 枚举值、非空字符串、整数范围等约束在 schema 中表达，不留给消费者自行猜测。
-- 契约只描述已经接通的数据。当前 Feed、Entry、可编辑 Folder、阅读状态与集合、七类阅读范围分页、五入口计数、单篇/显式批量命令、范围全部已读、正文/时间线位置、anchor window、OPML 显式文件夹路径、刷新结果、媒体缓存状态、稳定错误和本地服务生命周期已跨越 HTTP/IPC；搜索和 AI 模型只有在真实跨边界时才加入。
+- 契约只描述已经接通的数据。当前 Feed、Entry、可编辑 Folder、阅读状态与集合、七类阅读范围分页、五入口计数、单篇/显式批量命令、范围全部已读、正文/时间线位置、anchor window、本地基础搜索、OPML 显式文件夹路径、刷新结果、媒体缓存状态、稳定错误和本地服务生命周期已跨越 HTTP/IPC；AI 模型只有在真实跨边界时才加入。
 - Folder 写入统一使用 `createFolderRequestSchema`、`renameFolderRequestSchema`、`moveFolderRequestSchema`、`deleteFolderRequestSchema`、`moveFeedToFolderRequestSchema`。非空删除错误必须保留 `directFeedCount` 与 `directChildFolderCount`，不能退化为只有 message 的通用错误。
 - `entryReadingStateSchema` 的 read/starred/saved-for-later/archived 均使用 nullable timestamp 作为唯一事实，并要求对应 boolean 与 timestamp 是否非空完全一致。
 - `readingScopeSchema` 当前为 `inbox | unread | feed(feedId) | folder(folderId) | favorite | later | archive`；`readingScopeCommandScopeSchema` 只允许前四种范围。单篇与显式批量 command 支持 `mark-read | mark-unread | star | unstar | save-for-later | remove-from-later | archive | unarchive`；跨分页范围命令仍只接受 `mark-read`。
 - 显式批量请求的 `entryIds` 必须非空且唯一，不添加任意条数上限。响应 `items` 的 Entry ID 也必须唯一，`affectedCount <= items.length`；Desktop action 还要验证响应 ID 集合与请求精确相同，不能让畸形 success 更新未选择的条目。
 - `entryReadingPositionSchema` 的 `progress` 为有限 `0..1`；`readingScopePositionSchema` 使用完整七类 `readingScopeSchema`；`readingAnchorWindowSchema` 的 available 分支必须包含自己的 anchor，unavailable 分支必须保留请求 anchor。canonical scope key 对 feed/folder 必须包含 ID。
 - Position 响应结构合法不代表属于当前请求。Desktop action 必须额外校验 Entry ID、完整 scope、保存 anchor ID 与 window anchor ID；同一 Entry/canonical scope 的保存还要串行执行，不能让旧响应覆盖新位置。
+- `searchEntriesQuerySchema` 只拥有 trim 后非空 query、`1..100` limit 和可选 cursor；响应复用 `ReadingEntry[] + nextCursor`。Search 不是 `readingScopeSchema` 的成员，不得被位置、范围命令或批量选择契约接受，也不预留 FTS/分词/向量字段。
 - OPML preview/import 的 `folderPaths` 是去重后的显式非根路径集合，`summary.folderCount` 必须与其长度一致；folder-only 文档允许 `items=[]`，但真正没有文件夹也没有订阅的文档不能伪装成成功导入。
 
 ## 测试

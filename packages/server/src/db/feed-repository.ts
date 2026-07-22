@@ -11,6 +11,8 @@ import {
 
 import { getOrCreateFolderPath } from './folder-repository';
 import type { FeedValidators } from '../feed/types';
+import { buildEntrySearchDocument, normalizeSearchText, type EntrySearchDocument } from '../search/document';
+import { insertEntrySearchDocument } from '../search/materializer';
 
 export type { FeedValidators } from '../feed/types';
 
@@ -151,9 +153,10 @@ export function createFeedRepository(connection: Database): FeedRepository {
           : feed.folderId;
       const parsedFeed = feedSchema.parse({ ...feed, folderId });
       const parsedEntries = entries.map((entry) => entrySchema.parse(entry));
+      const searchDocuments = parsedEntries.map((entry) => buildEntrySearchDocument(entry, parsedFeed.title));
       insertFeed(connection, parsedFeed, options.validators);
-      for (const entry of parsedEntries) {
-        insertEntry(connection, entry, false);
+      for (const [index, entry] of parsedEntries.entries()) {
+        insertEntry(connection, entry, searchDocuments[index]!, false);
       }
 
       return requireFeed(connection, parsedFeed.id);
@@ -164,6 +167,17 @@ export function createFeedRepository(connection: Database): FeedRepository {
     (feed: Feed, entries: Entry[], validators: FeedValidators): { feed: Feed; insertedEntryCount: number } => {
       const parsedFeed = feedSchema.parse(feed);
       const parsedEntries = entries.map((entry) => entrySchema.parse(entry));
+      const searchDocuments = parsedEntries.map((entry) => buildEntrySearchDocument(entry, parsedFeed.title));
+      const previousFeed = connection
+        .query<{ title: string; entry_count: number }, string>(
+          `SELECT feeds.title, COUNT(entries.id) AS entry_count
+           FROM feeds
+           LEFT JOIN entries ON entries.feed_id = feeds.id
+           WHERE feeds.id = ?
+           GROUP BY feeds.id`,
+        )
+        .get(parsedFeed.id);
+      if (previousFeed === null) throw new Error(`Feed not found: ${parsedFeed.id}`);
       const updateResult = connection
         .query<unknown, FeedSuccessfulUpdateBindings>(
           `
@@ -190,9 +204,21 @@ export function createFeedRepository(connection: Database): FeedRepository {
         throw new Error(`Feed not found: ${parsedFeed.id}`);
       }
 
+      if (previousFeed.title !== parsedFeed.title) {
+        const projectionUpdate = connection
+          .query<unknown, [string, string]>(
+            `UPDATE entry_search_documents SET feed_title_text = ?
+             WHERE entry_id IN (SELECT id FROM entries WHERE feed_id = ?)`,
+          )
+          .run(normalizeSearchText(parsedFeed.title), parsedFeed.id);
+        if (projectionUpdate.changes !== previousFeed.entry_count) {
+          throw new Error(`Search document coverage mismatch for feed: ${parsedFeed.id}`);
+        }
+      }
+
       let insertedEntryCount = 0;
-      for (const entry of parsedEntries) {
-        insertedEntryCount += insertEntry(connection, entry, true);
+      for (const [index, entry] of parsedEntries.entries()) {
+        insertedEntryCount += insertEntry(connection, entry, searchDocuments[index]!, true);
       }
 
       return { feed: requireFeed(connection, parsedFeed.id), insertedEntryCount };
@@ -329,12 +355,18 @@ function insertFeed(connection: Database, feed: Feed, validators: FeedValidators
   });
 }
 
-function insertEntry(connection: Database, entry: Entry, ignoreDuplicate: boolean): number {
+function insertEntry(
+  connection: Database,
+  entry: Entry,
+  searchDocument: EntrySearchDocument,
+  ignoreDuplicate: boolean,
+): number {
   const result = connection
     .query<unknown, ReturnType<typeof entryBindings>>(ignoreDuplicate ? INSERT_NEW_ENTRY_SQL : INSERT_ENTRY_SQL)
     .run(entryBindings(entry));
   if (result.changes === 1) {
     connection.query<unknown, string>(INSERT_ENTRY_READING_STATE_SQL).run(entry.id);
+    insertEntrySearchDocument(connection, searchDocument);
   }
   return result.changes;
 }

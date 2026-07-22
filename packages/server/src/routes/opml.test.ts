@@ -17,6 +17,7 @@ import { createDatabase, type AgentCollabDatabase } from '../db/client';
 import { createFeedRepository, type FeedRepository } from '../db/feed-repository';
 import { createFolderRepository, type FolderRepository } from '../db/folder-repository';
 import { createReadingRepository } from '../db/reading-repository';
+import { createSearchRepository } from '../db/search-repository';
 import { createFeedDiscoveryService } from '../feed/discovery-service';
 import { createFeedService, type FeedService } from '../feed/service';
 import type { Logger } from '../lib/logger';
@@ -24,6 +25,7 @@ import type { MediaService } from '../media/service';
 import { OPML_MAX_DOCUMENT_BYTES, parseOpmlDocument } from '../opml/document';
 import { createOpmlService, type OpmlService } from '../opml/service';
 import { createReadingService } from '../reading/service';
+import { createSearchService } from '../search/service';
 import type { App, ServerConfig } from '../types';
 
 const TOKEN = 'opml-route-token';
@@ -79,6 +81,7 @@ beforeEach(() => {
     opmlService,
     mediaService,
     readingService: createReadingService({ repository: createReadingRepository(database.connection) }),
+    searchService: createSearchService({ repository: createSearchRepository(database.connection) }),
   });
 });
 
@@ -250,6 +253,7 @@ describe('OPML and folder routes', () => {
         opmlService: createOpmlService({ feedRepository, folderRepository, feedService: realFeedService }),
         mediaService,
         readingService: createReadingService({ repository: createReadingRepository(currentDatabase().connection) }),
+        searchService: createSearchService({ repository: createSearchRepository(currentDatabase().connection) }),
       });
       const document = `<opml version="2.0"><body><outline text="Tech"><outline text="Route Fixture" xmlUrl="http://${upstream.hostname}:${upstream.port}/feed.xml" /></outline></body></opml>`;
       const before = databaseCounts();
@@ -324,6 +328,7 @@ describe('OPML and folder routes', () => {
         }),
         mediaService,
         readingService: createReadingService({ repository: createReadingRepository(firstDatabase.connection) }),
+        searchService: createSearchService({ repository: createSearchRepository(firstDatabase.connection) }),
       });
       const fixtureUrl = `http://${upstream.hostname}:${upstream.port}/feed.xml`;
       const document = `<opml version="2.0"><body><outline text="Research"><outline text="AI"><outline text="Durable Feed" title="Durable Feed" type="rss" xmlUrl="${fixtureUrl}" htmlUrl="https://durable.example/articles" /></outline></outline></body></opml>`;
@@ -362,6 +367,7 @@ describe('OPML and folder routes', () => {
         }),
         mediaService,
         readingService: createReadingService({ repository: createReadingRepository(reopenedDatabase.connection) }),
+        searchService: createSearchService({ repository: createSearchRepository(reopenedDatabase.connection) }),
       });
 
       const feedsResponse = await reopenedApp.request('/api/feeds', { headers: authorizedHeaders() });
@@ -536,6 +542,7 @@ describe('OPML and folder routes', () => {
       opmlService: unknownErrorService,
       mediaService,
       readingService: createReadingService({ repository: createReadingRepository(currentDatabase().connection) }),
+      searchService: createSearchService({ repository: createSearchRepository(currentDatabase().connection) }),
     });
 
     const response = await failingApp.request('/api/opml/preview', {

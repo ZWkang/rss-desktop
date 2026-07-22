@@ -15,6 +15,7 @@ import type { FeedService } from './feed/service';
 import type { MediaService } from './media/service';
 import type { OpmlService } from './opml/service';
 import type { ReadingService } from './reading/service';
+import type { SearchService } from './search/service';
 import type { App, AppBindings, ServerConfig } from './types';
 
 export type CreateAppOptions = {
@@ -25,6 +26,7 @@ export type CreateAppOptions = {
   mediaService: MediaService;
   opmlService: OpmlService;
   readingService: ReadingService;
+  searchService: SearchService;
   logger?: Logger;
 };
 
@@ -66,6 +68,7 @@ export function createApp(options: CreateAppOptions): App {
           '/api/reading/entries/:entryId/position',
           '/api/reading/scope-position',
           '/api/reading/anchor-window',
+          '/api/reading/search',
         ],
         requestId: context.get('requestId'),
       },
@@ -82,6 +85,7 @@ export function createApp(options: CreateAppOptions): App {
       options.mediaService,
       options.opmlService,
       options.readingService,
+      options.searchService,
     ),
   );
   app.notFound((context) =>

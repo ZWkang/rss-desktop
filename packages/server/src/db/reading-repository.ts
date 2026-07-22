@@ -71,7 +71,7 @@ export type ReadingRepository = {
   getReadingAnchorWindow: (query: ReadingAnchorWindowQuery) => ReadingAnchorWindow;
 };
 
-type ReadingRow = {
+export type ReadingRow = {
   id: string;
   feed_id: string;
   source_key: string;
@@ -173,8 +173,12 @@ const READING_COMMAND_MUTATIONS: Record<ReadingEntryCommand['command'], ReadingC
     parameters: (atMs, entryId) => [atMs, atMs, entryId],
   },
   unarchive: {
-    sql: 'UPDATE entry_reading_states SET archived_at_ms = NULL WHERE entry_id = ?',
-    parameters: (_atMs, entryId) => [entryId],
+    sql: `UPDATE entry_reading_states
+          SET archived_at_ms = NULL,
+              read_at_ms = COALESCE(read_at_ms, ?),
+              saved_for_later_at_ms = NULL
+          WHERE entry_id = ?`,
+    parameters: (atMs, entryId) => [atMs, entryId],
   },
 };
 
@@ -682,7 +686,7 @@ function requireState(connection: Database, entryId: string): EntryReadingState 
   });
 }
 
-function mapReadingRow(row: ReadingRow): ReadingEntry {
+export function mapReadingRow(row: ReadingRow): ReadingEntry {
   return readingEntrySchema.parse({
     entry: {
       id: row.id,

@@ -9,6 +9,7 @@
 - `src/media/`：受控远程图片抓取、请求合并和磁盘 LRU 缓存。
 - `src/folder/`：Folder CRUD、安全删除、子树移动和 Feed 归属变更的服务编排。
 - `src/reading/`：七类阅读范围、计数、单篇/显式批量状态命令、范围全部已读、正文/时间线位置和 anchor window 的服务编排。
+- `src/search/`：本地六字段规范化、parse5 文本提取、projection materialization/完整性校验与搜索服务编排。
 - `src/http/`：统一响应构造。
 - `src/middleware/`：请求上下文、日志和错误映射。
 - `src/routes/`：Hono 路由组合。
@@ -44,10 +45,11 @@
 - 连接创建后立即启用 `PRAGMA foreign_keys = ON`。
 - schema 变更以稳定迁移 ID 记录到 `schema_migrations`，一组语句在事务中执行。
 - 当前存在 `folders`、`feeds`、`entries` 与 `entry_reading_states`：`folders.path_key` 是完整名称路径的 JSON 编码并全局唯一，`feeds.url` 唯一，`entries(feed_id, source_key)` 唯一，阅读状态以 `entry_id` 一对一引用 Entry。首次 Feed/Entry 写入与默认未读状态必须处于同一事务；命中既有 Entry 的刷新不得改写状态。
-- `005_entry_reading_state` 将升级前已有 Entry 以自身 `created_at_ms` 回填为已读；缺失状态行是数据库完整性错误，查询不得用 `COALESCE` 或默认未读掩盖。不得提前创建没有契约和用例支撑的搜索或 AI 表。
+- `005_entry_reading_state` 将升级前已有 Entry 以自身 `created_at_ms` 回填为已读；缺失状态行是数据库完整性错误，查询不得用 `COALESCE` 或默认未读掩盖。不得提前创建没有契约和用例支撑的 AI、FTS、分词或向量表。
 - `006_reading_collections` 必须位于 005 与 007 之间，向 `entry_reading_states` 增加 `starred_at_ms`、`saved_for_later_at_ms`、`archived_at_ms` 及对应 partial order indexes。迁移测试要手工构造只应用到 005 的真实文件库，再验证 006/007 顺序、旧状态保留、索引和重复 initialize；不能先运行当前完整 initialize 冒充旧库。
 - `007_folder_editing` 补齐 Folder 层级约束。rename/move 必须在一个 transaction 内先给受影响子树写入临时唯一 key，再按 parent -> child 写入最终 `path_key`；同级重名、缺父级和移动成环显式失败，不能留下半搬迁子树。
 - `008_reading_positions` 在 007 后创建 `entry_reading_positions` 与 `reading_scope_positions`。正文 progress 必须受 `0..1` check 约束；scope kind/ref 必须一致；Entry 删除级联正文位置并将 scope anchor 置空。迁移测试从真实只到 007 的文件库升级，验证旧 reading facts、幂等 initialize 与 close/reopen。
+- `009_entry_search_documents` 在 008 后创建六列 NOT NULL 的 Entry projection。initialize 在 migration 后用真实 transaction 补齐旧 Entry，并逐行重新派生、校验缺失/篡改/孤儿 projection；失败按 migration stage 阻止 sidecar ready、关闭连接。真实 008 文件升级测试必须保留 reading/position facts 并验证幂等重开。
 - OPML 确认导入先用一个 transaction 批量 get-or-create 全部显式 `folderPaths`，再逐项处理 Feed。任一路径创建失败时整批 Folder 回滚；后续 Feed 失败不删除已经确认的空文件夹层级。
 - Folder 阅读范围使用同一个 recursive CTE predicate 覆盖目标 Folder 与全部后代，并复用于 page、scope unread count、mark-read preview 与 commit。不得为四条路径分别实现层级遍历。
 - inbox/unread/feed/folder 查询统一排除 archived；favorite 包含已归档收藏，later 要求 saved-for-later 且未归档，archive 只含归档。前三个集合范围按各自 timestamp DESC、entry_id DESC 排序，其余范围按 Entry created time DESC、id DESC；游标必须绑定完整 scope，不能跨范围复用。
@@ -55,6 +57,8 @@
 - 正文和 scope 位置 upsert 只在 progress/anchor 真正变化时更新，重复保存保持原 `updatedAtMs`。Feed 刷新命中既有 Entry 不得重置任何位置。
 - anchor window 必须复用普通阅读页的 scope membership、过滤、排序列与游标编码；available 从 anchor 开始向旧条目读取并报告 `hasNewerEntries`，anchor 不属于当前 filter 时返回 unavailable。Feed/folder scope 先验证真实 ID，不能把不存在范围当空窗口。
 - 每个 position/anchor HTTP success 都在生产路由边界解析共享 response schema；服务索引同步公开三个位置端点。
+- 新 Entry、默认 reading state 与 search projection 共用 FeedRepository transaction；Feed 标题变化时更新全部既有 projection，并校验更新行数等于该 Feed 的 Entry 数。projection insert/update/覆盖不一致必须整笔回滚，不能提交部分 Feed facts。
+- 搜索只对六个独立规范化列执行 `instr` 包含，包含 archived，并按 Entry createdAt/id 稳定分页。查询前严格验证全库 projection 与 reading state，坏 cursor 要先映射为 400；任何完整性错误返回 500，而不是 partial/empty success。搜索路径不得调用 fetch 或其他网络边界。
 
 参考：`packages/server/src/db/client.ts`、`src/db/schema.ts`、`src/db/client.test.ts`。
 

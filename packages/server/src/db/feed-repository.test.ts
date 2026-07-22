@@ -77,6 +77,174 @@ const SECOND_FEED_ENTRY: Entry = {
 type ReadingStateRow = { entry_id: string; read_at_ms: number | null };
 
 describe('feed repository', () => {
+  test('writes each new entry search document in the feed transaction', () => {
+    const database = createDatabase({ path: ':memory:' });
+    database.initialize();
+    const repository = createFeedRepository(database.connection);
+
+    try {
+      repository.createFeed(FEED, [ENTRIES[1]], {
+        validators: { etag: null, lastModified: null },
+      });
+      expect(
+        database.connection
+          .query<
+            { entry_id: string; title_text: string; author_text: string; feed_title_text: string; html_text: string },
+            []
+          >(
+            `SELECT entry_id, title_text, author_text, feed_title_text, html_text
+             FROM entry_search_documents`,
+          )
+          .get(),
+      ).toEqual({
+        entry_id: ENTRIES[1].id,
+        title_text: 'first',
+        author_text: 'author',
+        feed_title_text: 'example feed',
+        html_text: 'first post',
+      });
+    } finally {
+      database.close();
+    }
+  });
+
+  test('rolls back feed creation when a search document cannot be written', () => {
+    const database = createDatabase({ path: ':memory:' });
+    database.initialize();
+    database.connection.run(`
+      CREATE TRIGGER reject_search_document
+      BEFORE INSERT ON entry_search_documents
+      BEGIN
+        SELECT RAISE(ABORT, 'search document insert rejected');
+      END
+    `);
+    const repository = createFeedRepository(database.connection);
+    try {
+      expect(() =>
+        repository.createFeed(FEED, [ENTRIES[0]], { validators: { etag: null, lastModified: null } }),
+      ).toThrow('search document insert rejected');
+      expect(repository.getFeed(FEED.id)).toBeNull();
+      expect(
+        database.connection.query<{ count: number }, []>('SELECT COUNT(*) AS count FROM entries').get()?.count,
+      ).toBe(0);
+    } finally {
+      database.close();
+    }
+  });
+
+  test('synchronizes a changed Feed title for old and new documents while preserving duplicate entry content', () => {
+    const database = createDatabase({ path: ':memory:' });
+    database.initialize();
+    const repository = createFeedRepository(database.connection);
+    try {
+      repository.createFeed(FEED, [ENTRIES[0]], { validators: { etag: null, lastModified: null } });
+      repository.recordSuccessfulFetch(
+        { ...FEED, title: 'Renamed Feed', lastCheckedAtMs: 3_000, lastSuccessfulAtMs: 3_000 },
+        [{ ...ENTRIES[0], title: 'Duplicate must not replace' }, ENTRIES[1]],
+        { etag: null, lastModified: null },
+      );
+      expect(
+        database.connection
+          .query<{ entry_id: string; title_text: string; feed_title_text: string }, []>(
+            `SELECT entry_id, title_text, feed_title_text
+             FROM entry_search_documents ORDER BY entry_id`,
+          )
+          .all(),
+      ).toEqual([
+        { entry_id: 'entry-1', title_text: 'first', feed_title_text: 'renamed feed' },
+        { entry_id: 'entry-2', title_text: 'second', feed_title_text: 'renamed feed' },
+      ]);
+    } finally {
+      database.close();
+    }
+  });
+
+  test('rolls back a Feed title change when existing projection coverage is incomplete', () => {
+    const database = createDatabase({ path: ':memory:' });
+    database.initialize();
+    const repository = createFeedRepository(database.connection);
+    try {
+      repository.createFeed(FEED, [ENTRIES[0]], { validators: { etag: null, lastModified: null } });
+      database.connection.query('DELETE FROM entry_search_documents WHERE entry_id = ?').run(ENTRIES[0].id);
+      database.connection
+        .query('UPDATE entry_reading_states SET read_at_ms = ? WHERE entry_id = ?')
+        .run(2_500, ENTRIES[0].id);
+
+      expect(() =>
+        repository.recordSuccessfulFetch(
+          { ...FEED, title: 'Renamed Feed', lastCheckedAtMs: 3_000, lastSuccessfulAtMs: 3_000 },
+          [ENTRIES[0]],
+          { etag: 'new-etag', lastModified: null },
+        ),
+      ).toThrow(`Search document coverage mismatch for feed: ${FEED.id}`);
+
+      expect(repository.getFeed(FEED.id)).toMatchObject({
+        title: FEED.title,
+        lastCheckedAtMs: FEED.lastCheckedAtMs,
+      });
+      expect(
+        database.connection
+          .query<ReadingStateRow, string>('SELECT entry_id, read_at_ms FROM entry_reading_states WHERE entry_id = ?')
+          .get(ENTRIES[0].id),
+      ).toEqual({ entry_id: ENTRIES[0].id, read_at_ms: 2_500 });
+    } finally {
+      database.close();
+    }
+  });
+
+  test('rolls back refreshed Feed metadata, projection changes, and new state when a new projection write fails', () => {
+    const database = createDatabase({ path: ':memory:' });
+    database.initialize();
+    const repository = createFeedRepository(database.connection);
+    try {
+      repository.createFeed(FEED, [ENTRIES[0]], { validators: { etag: null, lastModified: null } });
+      database.connection
+        .query('UPDATE entry_reading_states SET read_at_ms = ? WHERE entry_id = ?')
+        .run(2_500, ENTRIES[0].id);
+      database.connection.run(`
+        CREATE TRIGGER reject_refreshed_search_document
+        BEFORE INSERT ON entry_search_documents
+        WHEN NEW.entry_id = '${ENTRIES[1].id}'
+        BEGIN
+          SELECT RAISE(ABORT, 'refreshed search document rejected');
+        END
+      `);
+
+      expect(() =>
+        repository.recordSuccessfulFetch(
+          { ...FEED, title: 'Renamed Feed', lastCheckedAtMs: 3_000, lastSuccessfulAtMs: 3_000 },
+          ENTRIES,
+          { etag: 'new-etag', lastModified: null },
+        ),
+      ).toThrow('refreshed search document rejected');
+
+      expect(repository.getFeed(FEED.id)).toMatchObject({
+        title: FEED.title,
+        lastCheckedAtMs: FEED.lastCheckedAtMs,
+        entryCount: 1,
+      });
+      expect(
+        database.connection
+          .query<{ feed_title_text: string }, string>(
+            'SELECT feed_title_text FROM entry_search_documents WHERE entry_id = ?',
+          )
+          .get(ENTRIES[0].id),
+      ).toEqual({ feed_title_text: 'example feed' });
+      expect(
+        database.connection
+          .query<ReadingStateRow, string>('SELECT entry_id, read_at_ms FROM entry_reading_states WHERE entry_id = ?')
+          .get(ENTRIES[0].id),
+      ).toEqual({ entry_id: ENTRIES[0].id, read_at_ms: 2_500 });
+      expect(
+        database.connection
+          .query<{ count: number }, string>('SELECT COUNT(*) AS count FROM entries WHERE id = ?')
+          .get(ENTRIES[1].id)?.count,
+      ).toBe(0);
+    } finally {
+      database.close();
+    }
+  });
+
   test('persists subscriptions transactionally and returns stable data after reopening the file', () => {
     const directory = mkdtempSync(join(tmpdir(), 'agent-collab-feed-repository-'));
     const databasePath = join(directory, 'feeds.sqlite');

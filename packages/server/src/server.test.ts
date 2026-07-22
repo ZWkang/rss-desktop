@@ -2,9 +2,17 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { createFeedResponseSchema, healthResponseSchema, sidecarReadyEventSchema } from '@agent-collab/contracts';
+import {
+  createFeedResponseSchema,
+  healthResponseSchema,
+  sidecarReadyEventSchema,
+  type Entry,
+  type Feed,
+} from '@agent-collab/contracts';
 import { describe, expect, test } from 'bun:test';
 
+import { createDatabase } from './db/client';
+import { createFeedRepository } from './db/feed-repository';
 import type { SchedulerTimer } from './feed/scheduler';
 import type { Logger, LogFields } from './lib/logger';
 import { ServerStartupError, startServer } from './server';
@@ -31,6 +39,73 @@ describe('startServer', () => {
       }
       expect(startupError).toBeInstanceOf(ServerStartupError);
       expect(startupError).toMatchObject({ stage: 'migration' });
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  test('closes a failed materialization connection and never emits sidecar readiness', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'agent-collab-server-materialization-failure-'));
+    const config = testConfig(directory);
+    const logEntries: Array<{ message: string; fields?: LogFields }> = [];
+    const feed: Feed = {
+      id: 'feed-materialization',
+      url: 'https://example.com/materialization.xml',
+      siteUrl: null,
+      title: 'Materialization Feed',
+      description: null,
+      format: 'rss',
+      folderId: null,
+      lastCheckedAtMs: 1,
+      lastSuccessfulAtMs: 1,
+      lastHttpStatus: 200,
+      consecutiveFailureCount: 0,
+      lastError: null,
+      entryCount: 0,
+      createdAtMs: 1,
+    };
+    const entry: Entry = {
+      id: 'entry-materialization',
+      feedId: feed.id,
+      sourceKey: 'source-materialization',
+      url: null,
+      title: 'Search materialization',
+      author: null,
+      summary: null,
+      contentHtml: null,
+      contentText: null,
+      publishedAtMs: null,
+      updatedAtMs: null,
+      createdAtMs: 2,
+    };
+
+    try {
+      const seeded = createDatabase({ path: config.databasePath });
+      seeded.initialize();
+      createFeedRepository(seeded.connection).createFeed(feed, [entry], {
+        validators: { etag: null, lastModified: null },
+      });
+      seeded.connection.query('DELETE FROM entry_search_documents WHERE entry_id = ?').run(entry.id);
+      seeded.connection.run(`
+        CREATE TRIGGER reject_startup_search_materialization
+        BEFORE INSERT ON entry_search_documents
+        BEGIN
+          SELECT RAISE(ABORT, 'startup search materialization rejected');
+        END
+      `);
+      seeded.close();
+
+      await expect(startServer(config, { logger: testLogger(logEntries) })).rejects.toMatchObject({
+        stage: 'migration',
+        message: expect.stringContaining('startup search materialization rejected'),
+      });
+      expect(logEntries.some((logEntry) => logEntry.message === 'sidecar_ready')).toBe(false);
+
+      const probe = createDatabase({ path: config.databasePath });
+      expect(probe.connection.query<{ count: number }, []>('SELECT COUNT(*) AS count FROM entries').get()?.count).toBe(
+        1,
+      );
+      probe.close();
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

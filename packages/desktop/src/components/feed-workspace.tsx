@@ -35,11 +35,13 @@ import {
   PlusIcon,
   RefreshCwIcon,
   RssIcon,
+  SearchIcon,
   ServerIcon,
   StarIcon,
   TriangleAlertIcon,
   Trash2Icon,
   UploadIcon,
+  XIcon,
   type LucideIcon,
 } from 'lucide-react';
 import {
@@ -86,6 +88,7 @@ import {
   ReadingActionError,
   saveEntryReadingPosition,
   saveReadingScopePosition,
+  searchEntries,
 } from '@/actions/reading';
 import {
   cancelOpmlImport,
@@ -149,6 +152,7 @@ type WorkspaceSelection =
   | { kind: 'favorite' }
   | { kind: 'later' }
   | { kind: 'archive' }
+  | { kind: 'search'; query: string }
   | { kind: 'feed'; feedId: string }
   | { kind: 'all-sources'; feedId: string | null }
   | { kind: 'needs-attention'; feedId: string | null }
@@ -190,6 +194,7 @@ type ScopeCommandDialogState = {
 
 type WorkspaceFactsReloadResult = {
   feeds: boolean;
+  feedUnreadCounts: boolean;
   folders: boolean;
   folderUnreadCounts: boolean;
   readingCounts: boolean;
@@ -245,6 +250,7 @@ export default function FeedWorkspace({
   const [feeds, setFeeds] = useState(initialFeeds);
   const [folders, setFolders] = useState(initialFolders);
   const [selection, setSelection] = useState<WorkspaceSelection>({ kind: 'inbox' });
+  const [searchInput, setSearchInput] = useState('');
   const [entries, setEntries] = useState<ReadingEntry[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [openedEntry, setOpenedEntry] = useState<ReadingEntry | null>(null);
@@ -255,6 +261,8 @@ export default function FeedWorkspace({
   const [selectedEntryIds, setSelectedEntryIds] = useState<Set<string>>(() => new Set());
   const [batchCommandNotice, setBatchCommandNotice] = useState<Notice | null>(null);
   const [isBatchCommandPending, setIsBatchCommandPending] = useState(false);
+  const [feedUnreadCounts, setFeedUnreadCounts] = useState<Map<string, number>>(() => new Map());
+  const [feedUnreadCountsError, setFeedUnreadCountsError] = useState<Notice | null>(null);
   const [folderUnreadCounts, setFolderUnreadCounts] = useState<Map<string, number>>(() => new Map());
   const [folderDialog, setFolderDialog] = useState<FolderDialogState | null>(null);
   const [folderDialogName, setFolderDialogName] = useState('');
@@ -295,9 +303,11 @@ export default function FeedWorkspace({
   const readingContextVersion = useRef(0);
   const readingCountsRequestVersion = useRef(0);
   const readingMutationRequestVersion = useRef(0);
+  const feedUnreadCountsRequestVersion = useRef(0);
   const folderUnreadCountsRequestVersion = useRef(0);
   const readingListVersion = useRef(0);
   const pendingReadingEntryIdsRef = useRef(new Set<string>());
+  const feedsRef = useRef(initialFeeds);
   const foldersRef = useRef(initialFolders);
   const entriesScrollRef = useRef<HTMLDivElement>(null);
   const visibleTimelineAnchorRef = useRef<string | null>(null);
@@ -316,10 +326,34 @@ export default function FeedWorkspace({
     (managementFeedId === null ? null : managementFeeds.find((feed) => feed.id === managementFeedId)) ??
     managementFeeds[0] ??
     null;
-  const isReadingMode = isReadingSelection(selection);
+  const isReadingMode = isEntryListSelection(selection);
   const scopeCommandScope = readingScopeCommandScopeFor(selection);
   const managementTitle = selection.kind === 'needs-attention' ? '需要处理' : '全部来源';
+  const feedIdsKey = feeds.map((feed) => feed.id).join('\u0000');
   const folderIdsKey = folders.map((folder) => folder.id).join('\u0000');
+
+  const refreshFeedUnreadCounts = async (targetFeeds: Feed[]): Promise<boolean> => {
+    const requestVersion = ++feedUnreadCountsRequestVersion.current;
+    const results = await Promise.allSettled(
+      targetFeeds.map(
+        async (feed) => [feed.id, await getReadingScopeUnreadCount({ kind: 'feed', feedId: feed.id })] as const,
+      ),
+    );
+    if (feedUnreadCountsRequestVersion.current !== requestVersion) return true;
+    const failed = results.find((result) => result.status === 'rejected');
+    if (failed?.status === 'rejected') {
+      const error = toErrorNotice(failed.reason, '无法刷新来源未读数');
+      setFeedUnreadCountsError({
+        ...error,
+        title: '无法刷新来源未读数',
+        description: error.title === '无法刷新来源未读数' ? error.description : `${error.title}: ${error.description}`,
+      });
+      return false;
+    }
+    setFeedUnreadCounts(new Map(results.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []))));
+    setFeedUnreadCountsError(null);
+    return true;
+  };
 
   const refreshFolderUnreadCounts = async (targetFolders: Folder[]): Promise<boolean> => {
     const requestVersion = ++folderUnreadCountsRequestVersion.current;
@@ -368,6 +402,11 @@ export default function FeedWorkspace({
     setFolders(nextFolders);
   };
 
+  const setConfirmedFeeds = (nextFeeds: Feed[]): void => {
+    feedsRef.current = nextFeeds;
+    setFeeds(nextFeeds);
+  };
+
   useEffect(() => {
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout>;
@@ -383,7 +422,7 @@ export default function FeedWorkspace({
           try {
             const nextFeeds = await listFeeds();
             if (!cancelled) {
-              setFeeds(nextFeeds);
+              setConfirmedFeeds(nextFeeds);
               setMonitorError((current) => (current?.kind === 'feed-list' ? null : current));
             }
           } catch (error) {
@@ -521,6 +560,36 @@ export default function FeedWorkspace({
   ]);
 
   useEffect(() => {
+    if (serviceStatus.status !== 'ready' || selection.kind !== 'search') return;
+    let cancelled = false;
+    const listVersion = ++readingListVersion.current;
+    setIsLoadingEntries(true);
+    setIsLoadingMore(false);
+    setEntriesError(null);
+    setTimelineHasNewerEntries(false);
+    setTimelineNotice(null);
+    setTimelineSaveFailure(null);
+    void searchEntries({ query: selection.query, limit: ENTRY_PAGE_LIMIT })
+      .then((page) => {
+        if (cancelled || readingListVersion.current !== listVersion) return;
+        setEntries(page.entries);
+        setNextCursor(page.nextCursor);
+      })
+      .catch((error: unknown) => {
+        if (cancelled || readingListVersion.current !== listVersion) return;
+        setEntries([]);
+        setNextCursor(null);
+        setEntriesError({ ...toErrorNotice(error, '搜索本地文章失败'), title: '搜索本地文章失败' });
+      })
+      .finally(() => {
+        if (!cancelled && readingListVersion.current === listVersion) setIsLoadingEntries(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [entriesVersion, selection.kind === 'search' ? selection.query : null, serviceStatus.status]);
+
+  useEffect(() => {
     if (pendingTimelineAnchor === null) return;
     const row = [...(entriesScrollRef.current?.querySelectorAll<HTMLElement>('[data-entry-id]') ?? [])].find(
       (candidate) => candidate.dataset.entryId === pendingTimelineAnchor,
@@ -530,11 +599,16 @@ export default function FeedWorkspace({
   }, [entries, pendingTimelineAnchor]);
 
   useEffect(() => {
+    if (!isReadingSelection(selection)) return;
     const root = entriesScrollRef.current;
-    if (root === null || entries.length === 0 || typeof IntersectionObserver === 'undefined') return;
+    if (entries.length === 0) {
+      visibleTimelineAnchorRef.current = null;
+      return;
+    }
+    if (root === null || typeof IntersectionObserver === 'undefined') return;
+    const scope = readingScopeFor(selection);
     let active = true;
     const visibleRows = new Map<Element, { entryId: string; top: number }>();
-    visibleTimelineAnchorRef.current = null;
     const observer = new IntersectionObserver(
       (observations) => {
         if (!active) return;
@@ -546,8 +620,11 @@ export default function FeedWorkspace({
             visibleRows.set(observation.target, { entryId, top: observation.boundingClientRect.top });
           }
         }
-        visibleTimelineAnchorRef.current =
+        const nextAnchor =
           [...visibleRows.values()].toSorted((left, right) => left.top - right.top)[0]?.entryId ?? null;
+        if (nextAnchor === visibleTimelineAnchorRef.current) return;
+        visibleTimelineAnchorRef.current = nextAnchor;
+        if (nextAnchor !== null) void persistTimelineAnchor(scope, nextAnchor);
       },
       { root, threshold: 0 },
     );
@@ -556,7 +633,12 @@ export default function FeedWorkspace({
       active = false;
       observer.disconnect();
     };
-  }, [entries]);
+  }, [entries, selection.kind, readingFeedId, selection.kind === 'folder' ? selection.folderId : null]);
+
+  useEffect(() => {
+    if (serviceStatus.status !== 'ready') return;
+    void refreshFeedUnreadCounts(feeds);
+  }, [feedIdsKey, serviceStatus.status]);
 
   useEffect(() => {
     if (serviceStatus.status !== 'ready') return;
@@ -617,7 +699,7 @@ export default function FeedWorkspace({
       }
 
       const result = await createFeed({ url: selectedUrl });
-      setFeeds((current) => [result.feed, ...current.filter((feed) => feed.id !== result.feed.id)]);
+      setConfirmedFeeds([result.feed, ...feedsRef.current.filter((feed) => feed.id !== result.feed.id)]);
       selectWorkspace({ kind: 'feed', feedId: result.feed.id });
       setEntriesVersion((current) => current + 1);
       toast.success(`已订阅 ${result.feed.title}`, {
@@ -646,7 +728,8 @@ export default function FeedWorkspace({
     setRefreshingFeedId(feedId);
     try {
       const result = await refreshFeed(feedId);
-      setFeeds((current) => current.map((feed) => (feed.id === result.feed.id ? result.feed : feed)));
+      setConfirmedFeeds(feedsRef.current.map((feed) => (feed.id === result.feed.id ? result.feed : feed)));
+      void refreshFeedUnreadCounts(feedsRef.current);
       const title =
         result.status === 'updated'
           ? `新增 ${result.insertedEntryCount} 篇条目`
@@ -664,7 +747,7 @@ export default function FeedWorkspace({
     } catch (error) {
       setNotice(toErrorNotice(error, '刷新来源失败'));
       try {
-        setFeeds(await listFeeds());
+        setConfirmedFeeds(await listFeeds());
         setMonitorError((current) => (current?.kind === 'feed-list' ? null : current));
       } catch (listError) {
         setMonitorError({
@@ -680,17 +763,20 @@ export default function FeedWorkspace({
 
   const handleLoadMore = async (): Promise<void> => {
     if (nextCursor === null || isLoadingMore) return;
-    if (!isReadingSelection(selection)) return;
+    if (!isEntryListSelection(selection)) return;
     const contextVersion = readingContextVersion.current;
     const listVersion = readingListVersion.current;
     setIsLoadingMore(true);
     setEntriesError(null);
     try {
-      const page = await listReadingEntries({
-        scope: readingScopeFor(selection),
-        cursor: nextCursor,
-        limit: ENTRY_PAGE_LIMIT,
-      });
+      const page =
+        selection.kind === 'search'
+          ? await searchEntries({ query: selection.query, cursor: nextCursor, limit: ENTRY_PAGE_LIMIT })
+          : await listReadingEntries({
+              scope: readingScopeFor(selection),
+              cursor: nextCursor,
+              limit: ENTRY_PAGE_LIMIT,
+            });
       if (readingContextVersion.current !== contextVersion || readingListVersion.current !== listVersion) return;
       setEntries((current) => {
         const known = new Set(current.map((item) => item.entry.id));
@@ -699,7 +785,7 @@ export default function FeedWorkspace({
       setNextCursor(page.nextCursor);
     } catch (error) {
       if (readingContextVersion.current !== contextVersion || readingListVersion.current !== listVersion) return;
-      setEntriesError(toErrorNotice(error, '读取更多条目失败'));
+      setEntriesError({ ...toErrorNotice(error, '读取更多条目失败'), title: '读取更多条目失败' });
     } finally {
       if (readingContextVersion.current === contextVersion && readingListVersion.current === listVersion) {
         setIsLoadingMore(false);
@@ -740,12 +826,30 @@ export default function FeedWorkspace({
     setBatchCommandNotice(null);
     setSelectedEntryIds(new Set());
     setIsLoadingMore(false);
-    if (isReadingSelection(nextSelection)) {
+    if (isEntryListSelection(nextSelection)) {
       setEntries([]);
       setNextCursor(null);
       setEntriesError(null);
     }
+    if (nextSelection.kind !== 'search') setSearchInput('');
     setSelection(nextSelection);
+  };
+
+  const submitSearch = (event: FormEvent<HTMLFormElement>): void => {
+    event.preventDefault();
+    const query = searchInput.trim();
+    if (query.length === 0) return;
+    if (selection.kind === 'search' && selection.query === query) {
+      setOpenedEntry(null);
+      setEntriesVersion((current) => current + 1);
+      return;
+    }
+    selectWorkspace({ kind: 'search', query });
+  };
+
+  const changeSearchInput = (value: string): void => {
+    setSearchInput(value);
+    if (value.length === 0 && selection.kind === 'search') selectWorkspace({ kind: 'inbox' });
   };
 
   const toggleEntrySelection = (entryId: string): void => {
@@ -767,6 +871,7 @@ export default function FeedWorkspace({
     try {
       const result = await commandReadingBatch({ entryIds, command });
       applyReadingMutationCounts(result.counts, mutationVersion);
+      void refreshFeedUnreadCounts(feedsRef.current);
       void refreshFolderUnreadCounts(foldersRef.current);
       if (readingContextVersion.current !== contextVersion) {
         setEntriesVersion((current) => current + 1);
@@ -810,6 +915,7 @@ export default function FeedWorkspace({
     try {
       const result = await commandReadingEntry(target.entry.id, { command });
       applyReadingMutationCounts(result.counts, mutationVersion);
+      void refreshFeedUnreadCounts(feedsRef.current);
       void refreshFolderUnreadCounts(foldersRef.current);
       if (readingContextVersion.current !== contextVersion) {
         setEntriesVersion((current) => current + 1);
@@ -886,7 +992,7 @@ export default function FeedWorkspace({
     ]);
 
     if (feedResult.status === 'fulfilled') {
-      setFeeds(feedResult.value);
+      setConfirmedFeeds(feedResult.value);
       setMonitorError((current) => (current?.kind === 'feed-list' ? null : current));
     } else {
       setMonitorError({
@@ -896,6 +1002,8 @@ export default function FeedWorkspace({
       });
     }
 
+    const feedUnreadCountsReloaded =
+      feedResult.status === 'fulfilled' ? await refreshFeedUnreadCounts(feedResult.value) : false;
     let folderUnreadCountsReloaded = false;
     if (folderResult.status === 'fulfilled') {
       setConfirmedFolders(folderResult.value);
@@ -937,6 +1045,7 @@ export default function FeedWorkspace({
     setEntriesVersion((current) => current + 1);
     return {
       feeds: feedResult.status === 'fulfilled',
+      feedUnreadCounts: feedUnreadCountsReloaded,
       folders: folderResult.status === 'fulfilled',
       folderUnreadCounts: folderUnreadCountsReloaded,
       readingCounts: countsResult.status === 'fulfilled',
@@ -1057,16 +1166,19 @@ export default function FeedWorkspace({
     try {
       const result = await commandReadingScope({ scope, command: 'mark-read' });
       applyReadingMutationCounts(result.counts, mutationVersion);
-      const folderCountsReloaded = await refreshFolderUnreadCounts(foldersRef.current);
+      const [feedCountsReloaded, folderCountsReloaded] = await Promise.all([
+        refreshFeedUnreadCounts(feedsRef.current),
+        refreshFolderUnreadCounts(foldersRef.current),
+      ]);
       setEntriesVersion((current) => current + 1);
       setScopeCommandDialog(null);
-      if (folderCountsReloaded) {
+      if (feedCountsReloaded && folderCountsReloaded) {
         toast.success(`已标记 ${result.affectedCount} 篇为已读`, {
           description: '列表与未读计数已从本地服务刷新。',
         });
       } else {
-        toast.info(`已标记 ${result.affectedCount} 篇为已读，文件夹计数刷新失败`, {
-          description: '阅读状态已提交；界面保留最后确认的文件夹计数，并显示刷新错误。',
+        toast.info(`已标记 ${result.affectedCount} 篇为已读，部分计数刷新失败`, {
+          description: '阅读状态已提交；界面保留最后确认的来源或文件夹计数，并显示刷新错误。',
         });
       }
     } catch (error) {
@@ -1139,10 +1251,14 @@ export default function FeedWorkspace({
               attentionCount={attentionFeeds.length}
               canAddFeed={serviceStatus.status === 'ready'}
               readingCounts={readingCounts}
+              feedUnreadCounts={feedUnreadCounts}
               folderUnreadCounts={folderUnreadCounts}
               feeds={feeds}
               folders={folders}
               metadata={metadata}
+              searchInput={searchInput}
+              onSearchInputChange={changeSearchInput}
+              onSearchSubmit={submitSearch}
               onCreateRootFolder={() => openFolderDialog({ kind: 'create', parentId: null, parentName: null })}
               onFolderAction={openFolderDialog}
               onSelectInbox={() => selectWorkspace({ kind: 'inbox' })}
@@ -1214,7 +1330,7 @@ export default function FeedWorkspace({
                   selectedEntryIds={selectedEntryIds}
                   pendingEntryIds={pendingReadingEntryIds}
                   selection={selection}
-                  showAddFeed={feeds.length === 0}
+                  showAddFeed={selection.kind !== 'search' && feeds.length === 0}
                 />
                 <ArticlePane
                   commandFailure={
@@ -1260,7 +1376,7 @@ export default function FeedWorkspace({
             )}
           </div>
 
-          {monitorError === null && folderMonitorError === null ? null : (
+          {monitorError === null && feedUnreadCountsError === null && folderMonitorError === null ? null : (
             <div className="pointer-events-none absolute right-4 top-12 z-20 flex w-[360px] flex-col gap-2">
               {monitorError === null ? null : (
                 <Alert variant="destructive">
@@ -1269,6 +1385,7 @@ export default function FeedWorkspace({
                   <AlertDescription>{monitorError.message}</AlertDescription>
                 </Alert>
               )}
+              {feedUnreadCountsError === null ? null : <NoticeAlert notice={feedUnreadCountsError} />}
               {folderMonitorError === null ? null : (
                 <Alert variant="destructive">
                   <TriangleAlertIcon />
@@ -1409,6 +1526,17 @@ function isReadingSelection(
   );
 }
 
+function isEntryListSelection(
+  selection: WorkspaceSelection,
+): selection is Extract<WorkspaceSelection, { kind: 'search' }> | ReturnTypeNarrowedReadingSelection {
+  return selection.kind === 'search' || isReadingSelection(selection);
+}
+
+type ReturnTypeNarrowedReadingSelection = Extract<
+  WorkspaceSelection,
+  { kind: 'inbox' | 'unread' | 'favorite' | 'later' | 'archive' | 'feed' | 'folder' }
+>;
+
 function readingScopesEqual(left: ReadingScopeCommandScope, right: ReadingScopeCommandScope): boolean {
   if (left.kind !== right.kind) return false;
   if (left.kind === 'feed') return right.kind === 'feed' && left.feedId === right.feedId;
@@ -1425,6 +1553,8 @@ function workspaceSelectionsEqual(left: WorkspaceSelection, right: WorkspaceSele
     case 'later':
     case 'archive':
       return true;
+    case 'search':
+      return right.kind === 'search' && left.query === right.query;
     case 'feed':
       return right.kind === 'feed' && left.feedId === right.feedId;
     case 'all-sources':
@@ -1498,6 +1628,7 @@ function AppTitlebar({
   if (selection.kind === 'needs-attention') context = '需要处理';
   if (selection.kind === 'feed') context = feedsById.get(selection.feedId)?.title ?? '来源';
   if (selection.kind === 'folder') context = foldersById.get(selection.folderId)?.name ?? '文件夹';
+  if (selection.kind === 'search') context = `搜索：${selection.query}`;
 
   return (
     <header
@@ -1525,9 +1656,13 @@ type FeedSidebarProps = {
   attentionCount: number;
   canAddFeed: boolean;
   feeds: Feed[];
+  feedUnreadCounts: Map<string, number>;
   folderUnreadCounts: Map<string, number>;
   folders: Folder[];
   metadata: AppMetadata;
+  searchInput: string;
+  onSearchInputChange: (value: string) => void;
+  onSearchSubmit: (event: FormEvent<HTMLFormElement>) => void;
   onCreateRootFolder: () => void;
   onFolderAction: (state: FolderDialogState) => void;
   onSelectInbox: () => void;
@@ -1573,6 +1708,45 @@ function FeedSidebar(props: FeedSidebarProps): ReactElement {
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3 [scrollbar-gutter:stable]">
+        <form className="flex items-center gap-1 px-1 pb-1" onSubmit={props.onSearchSubmit} role="search">
+          <label className="sr-only" htmlFor="saved-entry-search">
+            搜索已保存文章
+          </label>
+          <div className="relative min-w-0 flex-1">
+            <SearchIcon
+              aria-hidden="true"
+              className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              className="h-8 pl-7 pr-7 text-xs"
+              disabled={!props.canAddFeed}
+              id="saved-entry-search"
+              onChange={(event) => props.onSearchInputChange(event.target.value)}
+              placeholder="搜索本地文章"
+              type="search"
+              value={props.searchInput}
+            />
+            {props.searchInput.length === 0 ? null : (
+              <button
+                aria-label="清空搜索"
+                className="absolute right-1 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:bg-muted"
+                onClick={() => props.onSearchInputChange('')}
+                type="button"
+              >
+                <XIcon aria-hidden="true" className="size-3" />
+              </button>
+            )}
+          </div>
+          <Button
+            aria-label="提交搜索"
+            disabled={!props.canAddFeed || props.searchInput.trim().length === 0}
+            size="icon-sm"
+            type="submit"
+            variant="ghost"
+          >
+            <SearchIcon />
+          </Button>
+        </form>
         <SidebarLabel>Library</SidebarLabel>
         <SidebarNavButton
           active={props.selection.kind === 'inbox'}
@@ -1647,11 +1821,13 @@ function FeedSidebar(props: FeedSidebarProps): ReactElement {
                   feed={feed}
                   key={feed.id}
                   onSelect={props.onSelectFeed}
+                  unreadCount={props.feedUnreadCounts.get(feed.id) ?? null}
                 />
               ))}
               {folderTree.map((folder) => (
                 <SidebarFolderNode
                   feedsByFolderId={feedsByFolderId}
+                  feedUnreadCounts={props.feedUnreadCounts}
                   folderUnreadCounts={props.folderUnreadCounts}
                   folder={folder}
                   key={folder.id}
@@ -1730,6 +1906,7 @@ function folderPathLabel(folderId: string, folders: Folder[]): string {
 function SidebarFolderNode({
   depth = 0,
   feedsByFolderId,
+  feedUnreadCounts,
   folderUnreadCounts,
   folder,
   onFolderAction,
@@ -1739,6 +1916,7 @@ function SidebarFolderNode({
 }: {
   depth?: number;
   feedsByFolderId: Map<string | null, Feed[]>;
+  feedUnreadCounts: Map<string, number>;
   folderUnreadCounts: Map<string, number>;
   folder: FolderTreeNode;
   onFolderAction: (state: FolderDialogState) => void;
@@ -1816,12 +1994,14 @@ function SidebarFolderNode({
             feed={feed}
             key={feed.id}
             onSelect={onSelectFeed}
+            unreadCount={feedUnreadCounts.get(feed.id) ?? null}
           />
         ))}
         {folder.children.map((child) => (
           <SidebarFolderNode
             depth={depth + 1}
             feedsByFolderId={feedsByFolderId}
+            feedUnreadCounts={feedUnreadCounts}
             folderUnreadCounts={folderUnreadCounts}
             folder={child}
             key={child.id}
@@ -1841,11 +2021,13 @@ function SidebarFeedButton({
   depth,
   feed,
   onSelect,
+  unreadCount,
 }: {
   active: boolean;
   depth: number;
   feed: Feed;
   onSelect: (feedId: string) => void;
+  unreadCount: number | null;
 }): ReactElement {
   return (
     <button
@@ -1868,7 +2050,7 @@ function SidebarFeedButton({
         <span className="block truncate font-mono text-[10px] text-muted-foreground">{domainFor(feed.url)}</span>
       </span>
       <span className={cn('font-mono text-[10px]', active ? 'text-foreground' : 'text-muted-foreground')}>
-        {feed.entryCount}
+        {unreadCount ?? '—'}
       </span>
     </button>
   );
@@ -1948,26 +2130,34 @@ type EntryListPaneProps = {
   onRetryTimelineSave: () => void;
   selection: Extract<
     WorkspaceSelection,
-    { kind: 'inbox' | 'unread' | 'favorite' | 'later' | 'archive' | 'feed' | 'folder' }
+    { kind: 'inbox' | 'unread' | 'favorite' | 'later' | 'archive' | 'feed' | 'folder' | 'search' }
   >;
   showAddFeed: boolean;
 };
 
 function EntryListPane(props: EntryListPaneProps): ReactElement {
   const title =
-    props.selection.kind === 'inbox'
-      ? '收件箱'
-      : props.selection.kind === 'unread'
-        ? '未读'
-        : props.selection.kind === 'favorite'
-          ? '收藏'
-          : props.selection.kind === 'later'
-            ? '稍后读'
-            : props.selection.kind === 'archive'
-              ? '归档'
-              : props.selection.kind === 'folder'
-                ? (props.folder?.name ?? '文件夹')
-                : (props.feed?.title ?? '来源条目');
+    props.selection.kind === 'search'
+      ? `搜索：${props.selection.query}`
+      : props.selection.kind === 'inbox'
+        ? '收件箱'
+        : props.selection.kind === 'unread'
+          ? '未读'
+          : props.selection.kind === 'favorite'
+            ? '收藏'
+            : props.selection.kind === 'later'
+              ? '稍后读'
+              : props.selection.kind === 'archive'
+                ? '归档'
+                : props.selection.kind === 'folder'
+                  ? (props.folder?.name ?? '文件夹')
+                  : (props.feed?.title ?? '来源条目');
+  const selectedIncludesArchived = props.entries.some(
+    (entry) => props.selectedEntryIds.has(entry.entry.id) && entry.state.isArchived,
+  );
+  const batchCommands = selectedIncludesArchived
+    ? READING_BATCH_COMMANDS.filter(({ command }) => command !== 'mark-unread' && command !== 'save-for-later')
+    : READING_BATCH_COMMANDS;
 
   return (
     <section className="flex min-h-0 min-w-0 flex-col border-r bg-background" data-testid="entries-pane">
@@ -2015,7 +2205,7 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuGroup>
-                {READING_BATCH_COMMANDS.map(({ command, label }) => (
+                {batchCommands.map(({ command, label }) => (
                   <DropdownMenuItem key={command} onSelect={() => props.onBatchCommand(command)}>
                     {label}
                   </DropdownMenuItem>
@@ -2073,9 +2263,12 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
 
       <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]" ref={props.scrollContainerRef}>
         {props.isLoading ? (
-          <EntryListSkeleton />
+          <EntryListSkeleton isSearch={props.selection.kind === 'search'} />
         ) : props.entries.length === 0 ? (
-          <EntryListEmpty showAddFeed={props.showAddFeed} />
+          <EntryListEmpty
+            searchQuery={props.selection.kind === 'search' ? props.selection.query : null}
+            showAddFeed={props.showAddFeed}
+          />
         ) : (
           <ol>
             {props.entries.map((item) => {
@@ -2162,13 +2355,25 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
   );
 }
 
-function EntryListEmpty({ showAddFeed }: { showAddFeed: boolean }): ReactElement {
+function EntryListEmpty({
+  searchQuery,
+  showAddFeed,
+}: {
+  searchQuery: string | null;
+  showAddFeed: boolean;
+}): ReactElement {
   return (
     <div className="flex min-h-full flex-col items-center justify-center px-8 py-12 text-center">
       <BookOpenIcon aria-hidden="true" className="size-8 text-muted-foreground" />
-      <h2 className="mt-5 font-serif text-2xl font-semibold tracking-[-0.025em]">还没有可阅读的条目</h2>
+      <h2 className="mt-5 font-serif text-2xl font-semibold tracking-[-0.025em]">
+        {searchQuery === null ? '还没有可阅读的条目' : '没有匹配的本地文章'}
+      </h2>
       <p className="mt-2 max-w-xs text-sm leading-6 text-muted-foreground">
-        {showAddFeed ? '添加一份公开 Feed，真实内容会保存在本地数据库中。' : '这个范围当前没有保存的条目。'}
+        {searchQuery !== null
+          ? `没有已保存文章包含“${searchQuery}”。`
+          : showAddFeed
+            ? '添加一份公开 Feed，真实内容会保存在本地数据库中。'
+            : '这个范围当前没有保存的条目。'}
       </p>
       {showAddFeed ? (
         <DialogTrigger asChild>
@@ -2182,9 +2387,9 @@ function EntryListEmpty({ showAddFeed }: { showAddFeed: boolean }): ReactElement
   );
 }
 
-function EntryListSkeleton(): ReactElement {
+function EntryListSkeleton({ isSearch }: { isSearch: boolean }): ReactElement {
   return (
-    <div className="space-y-0">
+    <div aria-label={isSearch ? '正在搜索本地文章' : '正在读取条目'} className="space-y-0" role="status">
       {Array.from({ length: 5 }, (_, index) => (
         <div className="border-b px-5 py-4" key={index}>
           <Skeleton className="h-2.5 w-24" />
@@ -2384,21 +2589,25 @@ function ArticlePane(props: ArticlePaneProps): ReactElement {
                   {article.title}
                 </h1>
                 <div className="flex max-w-56 shrink-0 flex-wrap justify-end gap-1.5">
-                  <ArticleCommandButton
-                    command={props.entry.state.isRead ? 'mark-unread' : 'mark-read'}
-                    isPending={props.isCommandPending}
-                    onCommand={props.onCommand}
-                  />
+                  {props.entry.state.isArchived ? null : (
+                    <ArticleCommandButton
+                      command={props.entry.state.isRead ? 'mark-unread' : 'mark-read'}
+                      isPending={props.isCommandPending}
+                      onCommand={props.onCommand}
+                    />
+                  )}
                   <ArticleCommandButton
                     command={props.entry.state.isStarred ? 'unstar' : 'star'}
                     isPending={props.isCommandPending}
                     onCommand={props.onCommand}
                   />
-                  <ArticleCommandButton
-                    command={props.entry.state.isSavedForLater ? 'remove-from-later' : 'save-for-later'}
-                    isPending={props.isCommandPending}
-                    onCommand={props.onCommand}
-                  />
+                  {props.entry.state.isArchived ? null : (
+                    <ArticleCommandButton
+                      command={props.entry.state.isSavedForLater ? 'remove-from-later' : 'save-for-later'}
+                      isPending={props.isCommandPending}
+                      onCommand={props.onCommand}
+                    />
+                  )}
                   <ArticleCommandButton
                     command={props.entry.state.isArchived ? 'unarchive' : 'archive'}
                     isPending={props.isCommandPending}
@@ -2491,6 +2700,7 @@ function readingCommandLabel(command: ReadingEntryCommand['command']): string {
 }
 
 function readingEntryCommandsForState(state: ReadingEntry['state']): ReadingEntryCommand['command'][] {
+  if (state.isArchived) return [state.isStarred ? 'unstar' : 'star', 'unarchive'];
   return [
     state.isRead ? 'mark-unread' : 'mark-read',
     state.isStarred ? 'unstar' : 'star',

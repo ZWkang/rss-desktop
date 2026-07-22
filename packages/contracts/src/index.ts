@@ -431,6 +431,28 @@ export const readingEntriesResponseSchema = z
   })
   .strict();
 
+export const searchEntriesQuerySchema = z
+  .object({
+    query: z.string().trim().min(1),
+    limit: z.coerce.number().int().min(1).max(100).default(50),
+    cursor: z.string().min(1).optional(),
+  })
+  .strict();
+
+export const searchEntriesResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: z
+      .object({
+        entries: z.array(readingEntrySchema),
+        nextCursor: z.string().min(1).nullable(),
+      })
+      .strict(),
+  })
+  .strict();
+
+export const searchEntriesActionResultSchema = z.union([searchEntriesResponseSchema, apiErrorResponseSchema]);
+
 export const readingCountsSchema = z
   .object({
     inbox: z.number().int().nonnegative(),
@@ -731,10 +753,17 @@ export const folderNotEmptyErrorResponseSchema = z
   .strict();
 
 export const folderMutationActionResultSchema = z.union([folderMutationResponseSchema, apiErrorResponseSchema]);
+const deleteFolderGenericErrorResponseSchema = apiErrorResponseSchema.refine(
+  (response) => response.error.code !== 'FOLDER_NOT_EMPTY',
+  {
+    message: 'FOLDER_NOT_EMPTY errors must include direct folder blocker counts',
+    path: ['error', 'code'],
+  },
+);
 export const deleteFolderActionResultSchema = z.union([
   deleteFolderResponseSchema,
   folderNotEmptyErrorResponseSchema,
-  apiErrorResponseSchema,
+  deleteFolderGenericErrorResponseSchema,
 ]);
 export const moveFeedToFolderActionResultSchema = z.union([moveFeedToFolderResponseSchema, apiErrorResponseSchema]);
 
@@ -1054,6 +1083,9 @@ export type ReadingScopeCommandScope = z.infer<typeof readingScopeCommandScopeSc
 export type ReadingEntriesQuery = z.infer<typeof readingEntriesQuerySchema>;
 export type ReadingEntriesResponse = z.infer<typeof readingEntriesResponseSchema>;
 export type ReadingEntriesActionResult = z.infer<typeof readingEntriesActionResultSchema>;
+export type SearchEntriesQuery = z.infer<typeof searchEntriesQuerySchema>;
+export type SearchEntriesResponse = z.infer<typeof searchEntriesResponseSchema>;
+export type SearchEntriesActionResult = z.infer<typeof searchEntriesActionResultSchema>;
 export type ReadingCounts = z.infer<typeof readingCountsSchema>;
 export type ReadingCountsResponse = z.infer<typeof readingCountsResponseSchema>;
 export type ReadingCountsActionResult = z.infer<typeof readingCountsActionResultSchema>;

@@ -145,6 +145,22 @@ export const READING_POSITION_SQL: readonly string[] = [
   `,
 ];
 
+export const ENTRY_SEARCH_DOCUMENT_MIGRATION_ID = '009_entry_search_documents';
+
+export const ENTRY_SEARCH_DOCUMENT_SQL: readonly string[] = [
+  `
+  CREATE TABLE entry_search_documents (
+    entry_id TEXT PRIMARY KEY REFERENCES entries(id) ON DELETE CASCADE,
+    title_text TEXT NOT NULL,
+    author_text TEXT NOT NULL,
+    feed_title_text TEXT NOT NULL,
+    summary_text TEXT NOT NULL,
+    content_text TEXT NOT NULL,
+    html_text TEXT NOT NULL
+  )
+  `,
+];
+
 export type SchemaMigration = {
   id: string;
   statements: readonly string[];
@@ -159,4 +175,5 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
   { id: READING_COLLECTIONS_MIGRATION_ID, statements: READING_COLLECTIONS_SQL },
   { id: FOLDER_EDITING_MIGRATION_ID, statements: FOLDER_EDITING_SQL },
   { id: READING_POSITION_MIGRATION_ID, statements: READING_POSITION_SQL },
+  { id: ENTRY_SEARCH_DOCUMENT_MIGRATION_ID, statements: ENTRY_SEARCH_DOCUMENT_SQL },
 ];
