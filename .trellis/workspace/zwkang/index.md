@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 14
-- **Last Active**: 2026-07-22
+- **Total Sessions**: 15
+- **Last Active**: 2026-07-23
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~535 | Active |
+| `journal-1.md` | ~577 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 15 | 2026-07-23 | 完成 P2 本地基础搜索 | `865518d` | `main` |
 | 14 | 2026-07-22 | 完成 P2 正文与时间线位置恢复 | `4fd587e` | `main` |
 | 13 | 2026-07-22 | 完成 P2 收藏稍后读归档与批量处理 | `f2848b8` | `main` |
 | 12 | 2026-07-22 | 完成 P2 阅读基础与文件夹工作台 | `35a7902`, `6f821af` | `main` |

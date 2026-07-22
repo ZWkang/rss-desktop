@@ -299,7 +299,11 @@
 
 ### Main Changes
 
-(Add details)
+- 新增六字段 NFKC/lowercase/空白规范化与 parse5 安全文本提取，明确跳过非正文子树且查询零网络。
+- 新增 `009_entry_search_documents`、真实 008 升级回填、严格 projection/reading-state 完整性校验和启动失败清理。
+- 将新 Entry、阅读状态、搜索投影及 Feed 标题同步纳入同一事务，并校验 projection 覆盖数，失败全量回滚。
+- 新增包含归档的 createdAt/id 稳定分页搜索链，以及 Desktop IPC/action、左栏搜索、错误/空态/分页/快速切换行为。
+- 独立复核补齐损坏投影、旧查询响应、归档状态命令和真实 app.asar 搜索回归；同步七段式本地搜索 spec。
 
 ### Git Commits
 
@@ -351,7 +355,11 @@
 
 ### Testing
 
-- [OK] (Add test results)
+- [OK] `bun run check`：451/451
+- [OK] Contracts 58、Server 254、Desktop 125、CLI 5、Root 9
+- [OK] desktop package
+- [OK] 真实 packaged Electron E2E 2/2
+- [OK] P3 residue 与 `git diff --check`
 
 ### Status
 
@@ -359,7 +367,7 @@
 
 ### Next Steps
 
-- None - task complete
+- 无，本次本地基础搜索子任务已归档。
 
 
 ## Session 10: 完成网页 Feed 自动发现
@@ -529,6 +537,40 @@
 | Hash | Message |
 |------|---------|
 | `4fd587e` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
+
+
+## Session 15: 完成 P2 本地基础搜索
+
+**Date**: 2026-07-23
+**Task**: 完成 P2 本地基础搜索
+**Package**: desktop
+**Branch**: `main`
+
+### Summary
+
+完成六字段确定性本地搜索、009 投影迁移与严格完整性、Feed 原子同步、稳定分页和桌面搜索交互，并通过独立复核与真实打包 E2E。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `865518d` | (see git log) |
 
 ### Testing
 
