@@ -416,3 +416,45 @@
 ### Next Steps
 
 - None - task complete
+
+
+## 会话 12：完成 P2 阅读基础与文件夹工作台
+
+**日期**：2026-07-22
+**任务**：完成 P2 阅读基础与文件夹工作台
+**包**：desktop
+**分支**：`main`
+
+### 摘要
+
+完成 P2 阅读状态基础、递归文件夹阅读与编辑、空文件夹 OPML 往返，并通过全仓、打包与 Electron E2E 验收。
+
+### 主要变更
+
+- 建立独立阅读状态迁移、收件箱/未读/Feed/递归 Folder 范围、稳定分页、服务端计数与单篇/范围已读命令。
+- 接通 Folder 新建、重命名、移动、安全删除和 Feed 归属变更，失败保留确认事实并展示稳定错误与阻塞计数。
+- 支持 Folder disclosure 与递归阅读选择独立操作、递归未读计数、范围全部已读，以及空文件夹 OPML 预览、导入和确定性导出往返。
+- 独立 Trellis 检查修复旧 Folder count 响应覆盖、单篇命令后递归计数未刷新、部分 facts 刷新误报成功和 OPML folderPaths 非单事务问题。
+
+### Git 提交
+
+| 哈希      | 信息                                 |
+| --------- | ------------------------------------ |
+| `35a7902` | docs: 完成 P2 阅读工作台规划         |
+| `6f821af` | feat: 完成阅读状态与文件夹工作台     |
+
+### 验证
+
+- [x] contracts 52/52、server 225/225、desktop 93/93、根测试 9/9
+- [x] `bun run check`
+- [x] `bun run --filter @agent-collab/desktop package`
+- [x] `bun run --filter @agent-collab/desktop test:e2e`（2/2）
+- [x] `git diff --check`
+
+### 状态
+
+**已完成**
+
+### 后续
+
+- 无，本次阅读基础与文件夹/OPML 子任务已归档。
