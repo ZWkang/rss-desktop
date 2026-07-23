@@ -1,2 +1,13 @@
-{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `python3 .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
-{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"检查公网发布、提交身份、本机路径与 Git 历史卫生。"}
+{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"实现和提交前执行公网路径、身份、内容与历史卫生门禁。"}
+{"file":".trellis/spec/shared/index.md","reason":"遵守跨包契约唯一来源、失败显式暴露和全仓质量门。"}
+{"file":".trellis/spec/contracts/backend/index.md","reason":"新增 Saved Search、Rule、evaluation 与 audit 严格生产者契约。"}
+{"file":".trellis/spec/contracts/frontend/index.md","reason":"Desktop action 必须重新解析并绑定跨边界响应身份。"}
+{"file":".trellis/spec/server/backend/index.md","reason":"migration 014、SQLite 事务、HTTP 路由与稳定错误属于 Server 边界。"}
+{"file":".trellis/spec/server/index.md","reason":"复用现有 search/reading 分层、真实 SQLite 和显式错误策略。"}
+{"file":".trellis/spec/desktop/frontend/index.md","reason":"规划 IPC/action/standalone 组件与父任务 UI 挂载边界。"}
+{"file":".trellis/spec/desktop/index.md","reason":"保持 Renderer、IPC、loopback HTTP 和共享工作台事实边界。"}
+{"file":".trellis/spec/shared/local-search.md","reason":"Saved Search 执行需继承搜索纯读取、分页和并发状态机语义。"}
+{"file":".trellis/spec/shared/reading-state.md","reason":"RuleDecision 必须独立于 read/star/later/archive 并保持阅读事实不变。"}
+{"file":".trellis/spec/guides/code-reuse-thinking-guide.md","reason":"复用冻结 EntryQuery、错误和 UI primitives，禁止平行 schema/evaluator。"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"覆盖 contracts 到 SQLite、HTTP、IPC、Renderer 的完整数据流。"}
+{"file":".trellis/tasks/07-23-p3-saved-search-rules/research/repository-evidence.md","reason":"加载当前基线、上游冻结语义、产品决定和依赖门。"}
