@@ -1,0 +1,4 @@
+{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"检查公网发布、提交身份、本机路径与 Git 历史卫生。"}
+{"file": ".trellis/spec/desktop/frontend/index.md", "reason": "桌面前端开发前检查与规范入口。"}
+{"file": ".trellis/spec/desktop/index.md", "reason": "桌面端项目事实、React/shadcn 约束与视觉合同优先级。"}
+{"file": ".trellis/tasks/07-23-trellis-frontend-skill-routing/research/skill-routing-evidence.md", "reason": "Trellis 官方路由方式、当前栈事实与八个 Skill 边界。"}

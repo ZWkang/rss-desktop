@@ -1,0 +1,4 @@
+{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"检查公网发布、提交身份、本机路径与 Git 历史卫生。"}
+{"file": ".trellis/spec/desktop/frontend/index.md", "reason": "检查新 Skill 路由规范已进入桌面前端入口。"}
+{"file": ".trellis/spec/desktop/index.md", "reason": "检查路由没有覆盖桌面端既有视觉与组件规范。"}
+{"file": ".trellis/tasks/07-23-trellis-frontend-skill-routing/research/skill-routing-evidence.md", "reason": "核对官方路由方式与已确认边界。"}

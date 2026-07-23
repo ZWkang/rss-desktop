@@ -5,6 +5,7 @@
 ## 开发前检查
 
 - [ ] 确认逻辑属于 main、preload、IPC action、route 还是 component。
+- [ ] 根据任务类型读取 [Desktop 前端 Skill 路由](./skill-routing.md)，只加载匹配的 Skill，并确认项目事实与冲突优先级。
 - [ ] renderer 没有直接导入 Electron 或 Node 原生模块。
 - [ ] 新数据在 action 或 loader 边界完成 schema 解析。
 - [ ] 页面没有不可用按钮或模拟结果。
@@ -17,6 +18,7 @@
 
 ## 质量检查
 
+- [ ] 按 [Desktop 前端 Skill 路由](./skill-routing.md) 记录适用 Skill；实质性 UI 变更已运行 `web-design-guidelines`，无表现变化的改动明确为不适用。
 - [ ] Electron 安全选项保持开启。
 - [ ] 组件和纯函数单测通过。
 - [ ] package 后从真实 `app.asar` 完成 E2E。
@@ -49,4 +51,3 @@ pkill Electron
 - 需要挂 ref 做 IntersectionObserver / scrollTop 持久化时，通过 `<ScrollArea viewportRef={…}>` 而不是 `querySelector`，不要依赖 `data-radix-scroll-area-viewport` DOM 属性。
 - ScrollBar 方向默认 `vertical`；如需 `horizontal` 或双向，显式写出，不为“预防未来”提前引入。
 - 视觉 token 沿 shadcn 默认，不改 base 文件；仅在必要时通过 className 微调透明度或 gutter。
-

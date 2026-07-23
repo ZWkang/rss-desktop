@@ -273,6 +273,19 @@ Code committed. Run `/trellis:finish-work`; if dirty, return to Phase 3.4 first.
 4. Steps tagged `[once]` are skipped if the output already exists; don't re-run
 5. Artifact presence informs the next step; missing `design.md` / `implement.md` is valid for lightweight tasks and incomplete planning for complex tasks.
 
+### Skill Routing
+
+| User intent | Skill |
+| --- | --- |
+| 新增、选择、修改或调试 shadcn 通用 UI primitive | `shadcn` |
+| 非平凡 React 组件实现、状态或渲染逻辑、数据获取、列表性能或组件重构 | `vercel-react-best-practices` |
+| 设计组件 API、复合组件、Context、共享状态或处理布尔属性膨胀 | `vercel-composition-patterns` |
+| 创建新界面或进行显著视觉重塑 | `frontend-design` |
+| 进行实质性 UI 设计或重塑、反模板化审计或设计 pre-flight，包括产品 UI、营销页或作品集 | `design-taste-frontend` |
+| 打磨产品 UI 微交互或判断交互是否应该动画 | `emil-design-eng` |
+| 已确认需要动画、转场、品牌动效或多元素编排 | `motion-design` |
+| 实质性 UI 变更完成后进行可访问性和界面规范审查 | `web-design-guidelines` |
+
 ### Active Task Routing
 
 When a user request matches one of these intents inside an active task, route first, then load the detailed phase step if needed.
