@@ -24,6 +24,7 @@ import type { ReadingDataService } from '../reading-data/service';
 import type { ReadingService } from '../reading/service';
 import type { RevisionService } from '../revision/service';
 import type { SearchService } from '../search/service';
+import type { AdvancedSearchService } from '../advanced-search/service';
 import type { AppBindings, ServerConfig } from '../types';
 
 export function createApiRoutes(
@@ -38,6 +39,7 @@ export function createApiRoutes(
   readingService: ReadingService,
   revisionService: RevisionService,
   searchService: SearchService,
+  advancedSearchService?: AdvancedSearchService,
 ): Hono<AppBindings> {
   const routes = new Hono<AppBindings>();
   const folderService = createFolderService({ repository: folderRepository });
@@ -78,6 +80,7 @@ export function createApiRoutes(
           '/api/reading/scope-position',
           '/api/reading/anchor-window',
           '/api/reading/search',
+          ...(advancedSearchService === undefined ? [] : ['/api/reading/search/status', '/api/reading/search/rebuild']),
         ],
         requestId: context.get('requestId'),
       },
@@ -96,7 +99,7 @@ export function createApiRoutes(
   routes.route('/opml', createOpmlRoutes(opmlService));
   routes.route('/reading-data', createReadingDataRoutes(readingDataService));
   routes.route('/reading', createReadingRoutes(readingService));
-  routes.route('/reading/search', createSearchRoutes(searchService));
+  routes.route('/reading/search', createSearchRoutes(searchService, advancedSearchService));
 
   return routes;
 }

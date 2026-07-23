@@ -11,6 +11,7 @@ import {
 } from '@agent-collab/contracts';
 
 import { ContentOperationError } from '../content/errors';
+import { markAdvancedSearchDocumentsDirty } from '../advanced-search/generation-state';
 import { assertEntryRevisionIntegrity } from '../revision/materializer';
 
 type ExtractionTargetRow = {
@@ -99,6 +100,12 @@ export function createContentRepository(connection: Database): ContentRepository
   const successTransaction = connection.transaction(
     (input: RecordContentSuccessInput): { status: EntryContentExtractionStatus; detail: EntryContentDetail } => {
       const target = requireCurrentTarget(connection, input.entryId, input.baseRevisionId);
+      const previousEffectiveSnapshotId =
+        connection
+          .query<{ latest_snapshot_id: string | null }, string>(
+            'SELECT latest_snapshot_id FROM entry_content_extraction_states WHERE base_revision_id = ?',
+          )
+          .get(input.baseRevisionId)?.latest_snapshot_id ?? null;
       const existing = selectSnapshotByIdentity(
         connection,
         input.baseRevisionId,
@@ -168,6 +175,9 @@ export function createContentRepository(connection: Database): ContentRepository
           $snapshotId: snapshotId,
         });
 
+      if (previousEffectiveSnapshotId !== snapshotId) {
+        markAdvancedSearchDocumentsDirty(connection, [input.entryId], 'effective-content-changed', input.attemptedAtMs);
+      }
       const detail = getDetail(connection, target, input.extractorVersion);
       return { status, detail };
     },

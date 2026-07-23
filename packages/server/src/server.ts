@@ -1,5 +1,11 @@
 import type { SidecarReadyEvent, SidecarStartupStage } from '@agent-collab/contracts';
+import { resolve } from 'node:path';
 
+import { createAdvancedSearchIndexBuilder } from './advanced-search/index-builder';
+import { createAdvancedSearchFeedTransactionConsumer } from './advanced-search/feed-consumer';
+import { createAdvancedSearchIndexWorker } from './advanced-search/index-worker';
+import { createAdvancedSearchRepository } from './advanced-search/query-repository';
+import { createAdvancedSearchService } from './advanced-search/service';
 import { createApp } from './app';
 import { loadServerConfig } from './config/env';
 import { createDatabase } from './db/client';
@@ -10,6 +16,7 @@ import { createReadingRepository } from './db/reading-repository';
 import { createReadingDataRepository } from './db/reading-data-repository';
 import { createRevisionRepository } from './db/revision-repository';
 import { createSearchRepository } from './db/search-repository';
+import { createTagFeedTransactionConsumer } from './db/tag-repository';
 import { createFeedDiscoveryService } from './feed/discovery-service';
 import { fetchContentDocument, type ContentAddressPolicy } from './content/fetcher';
 import { createContentService } from './content/service';
@@ -75,12 +82,32 @@ export async function startServer(
     });
   }
 
-  const feedRepository = createFeedRepository(database.connection);
+  const feedRepository = createFeedRepository(database.connection, {
+    transactionConsumers: [createTagFeedTransactionConsumer(), createAdvancedSearchFeedTransactionConsumer()],
+  });
   const contentRepository = createContentRepository(database.connection);
   const folderRepository = createFolderRepository(database.connection);
   const feedDiscoveryService = createFeedDiscoveryService({ addressPolicy: options.feedAddressPolicy });
   const feedService = createFeedService({ repository: feedRepository, addressPolicy: options.feedAddressPolicy });
   const readingService = createReadingService({ repository: createReadingRepository(database.connection) });
+  const searchResourceRoot = config.searchResourcesPath ?? resolve(import.meta.dir, '../resources/advanced-search');
+  const advancedSearchRepository = createAdvancedSearchRepository({
+    connection: database.connection,
+    resourceRoot: searchResourceRoot,
+  });
+  const advancedSearchBuilder = createAdvancedSearchIndexBuilder({
+    connection: database.connection,
+    resourceRoot: searchResourceRoot,
+  });
+  const advancedSearchService = createAdvancedSearchService({
+    repository: advancedSearchRepository,
+    builder: advancedSearchBuilder,
+  });
+  const advancedSearchWorker = createAdvancedSearchIndexWorker({
+    repository: advancedSearchRepository,
+    builder: advancedSearchBuilder,
+    logger: logger.child('advanced-search-worker'),
+  });
   const app = createApp({
     config,
     logger,
@@ -105,6 +132,7 @@ export async function startServer(
       repository: createRevisionRepository(database.connection),
     }),
     searchService: createSearchService({ repository: createSearchRepository(database.connection) }),
+    advancedSearchService,
   });
   let server: ReturnType<typeof Bun.serve>;
   try {
@@ -129,6 +157,7 @@ export async function startServer(
   const schedulerLogger = logger.child('feed-refresh-scheduler');
   let scheduler: FeedRefreshScheduler;
   try {
+    advancedSearchWorker.start();
     scheduler = createFeedRefreshScheduler({
       repository: feedRepository,
       feedService,
@@ -144,6 +173,11 @@ export async function startServer(
     } catch (stopError) {
       logger.error('server_startup_listener_cleanup_failed', { error: stopError });
       cleanupErrors.push(stopError);
+    }
+    try {
+      await advancedSearchWorker.stop();
+    } catch (workerStopError) {
+      cleanupErrors.push(workerStopError);
     }
     try {
       database.close();
@@ -187,6 +221,12 @@ export async function startServer(
           await server.stop();
         } catch (error) {
           logger.error('server_listener_stop_failed', { error });
+          errors.push(error);
+        }
+        try {
+          await advancedSearchWorker.stop();
+        } catch (error) {
+          logger.error('advanced_search_worker_stop_failed', { error });
           errors.push(error);
         }
         try {

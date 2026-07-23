@@ -31,6 +31,7 @@ import {
   type ReadingScopePosition,
   type ReadingScopeUnreadCountResponse,
 } from '@agent-collab/contracts';
+import { bumpAdvancedSearchFactRevision } from '../advanced-search/generation-state';
 
 export type ReadingPage = {
   entries: ReadingEntry[];
@@ -200,11 +201,12 @@ export function createReadingRepository(connection: Database): ReadingRepository
       if (existingEntry === null) {
         throw new ReadingRepositoryError('ENTRY_NOT_FOUND', `Entry not found: ${entryId}`);
       }
-      requireState(connection, entryId);
+      const before = requireState(connection, entryId);
 
       applyReadingCommandMutation(connection, entryId, command, atMs);
-
-      return { state: requireState(connection, entryId), counts: getCounts(connection) };
+      const state = requireState(connection, entryId);
+      if (!isSameReadingState(before, state)) bumpAdvancedSearchFactRevision(connection, atMs);
+      return { state, counts: getCounts(connection) };
     },
   );
   const batchCommandTransaction = connection.transaction(
@@ -229,6 +231,7 @@ export function createReadingRepository(connection: Database): ReadingRepository
         (count, state, index) => count + (isSameReadingState(before[index], state) ? 0 : 1),
         0,
       );
+      if (affectedCount > 0) bumpAdvancedSearchFactRevision(connection, atMs);
       return { items, affectedCount, counts: getCounts(connection) };
     },
   );
@@ -258,6 +261,7 @@ export function createReadingRepository(connection: Database): ReadingRepository
         )
         .run({ ...bindings, $atMs: atMs });
 
+      if (result.changes > 0) bumpAdvancedSearchFactRevision(connection, atMs);
       return { affectedCount: result.changes, counts: getCounts(connection) };
     },
   );

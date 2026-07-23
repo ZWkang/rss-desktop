@@ -94,6 +94,7 @@ export type FeedWriteTransactionContext = {
   readonly connection: Database;
   readonly feedId: string;
   readonly changeSet: EntryChangeSet;
+  readonly feedTitleChanged: boolean;
 };
 
 export type FeedWriteTransactionConsumer = (context: FeedWriteTransactionContext) => void;
@@ -209,7 +210,7 @@ export function createFeedRepository(
           unchangedEntryIds: [],
         }),
       };
-      runFeedWriteTransactionConsumers(connection, repositoryOptions.transactionConsumers, result);
+      runFeedWriteTransactionConsumers(connection, repositoryOptions.transactionConsumers, result, true);
       return result;
     },
   );
@@ -329,7 +330,12 @@ export function createFeedRepository(
         feed: requireFeed(connection, parsedFeed.id),
         changeSet: freezeEntryChangeSet(changeSet),
       };
-      runFeedWriteTransactionConsumers(connection, repositoryOptions.transactionConsumers, result);
+      runFeedWriteTransactionConsumers(
+        connection,
+        repositoryOptions.transactionConsumers,
+        result,
+        previousFeed.title !== parsedFeed.title,
+      );
       return result;
     },
   );
@@ -429,12 +435,14 @@ function runFeedWriteTransactionConsumers(
   connection: Database,
   consumers: readonly FeedWriteTransactionConsumer[] | undefined,
   result: FeedWriteResult,
+  feedTitleChanged: boolean,
 ): void {
   if (consumers === undefined) return;
   const context = Object.freeze({
     connection,
     feedId: result.feed.id,
     changeSet: result.changeSet,
+    feedTitleChanged,
   });
   for (const consumer of consumers) {
     const outcome: unknown = consumer(context);

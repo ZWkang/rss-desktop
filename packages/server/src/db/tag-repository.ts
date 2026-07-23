@@ -18,6 +18,7 @@ import {
 } from '@agent-collab/contracts';
 
 import type { FeedWriteTransactionConsumer } from './feed-repository';
+import { markAdvancedSearchDocumentsDirty } from '../advanced-search/generation-state';
 
 type TagRow = {
   id: string;
@@ -166,6 +167,12 @@ export function createTagRepository(connection: Database): TagRepository {
     if (current.name === request.name && current.normalized_name === request.normalizedName) {
       return mapTagRow(current);
     }
+    const affectedEntryIds = connection
+      .query<{ entry_id: string }, string>(
+        'SELECT entry_id FROM entry_tag_assignments WHERE tag_id = ? ORDER BY entry_id ASC',
+      )
+      .all(request.tagId)
+      .map((row) => row.entry_id);
     const collision = selectTagByNormalizedName(connection, request.normalizedName);
     if (collision !== null && collision.id !== request.tagId) {
       throw new TagRepositoryError('TAG_NAME_CONFLICT', 'Tag name already exists', {
@@ -192,6 +199,7 @@ export function createTagRepository(connection: Database): TagRepository {
         currentVersion: latest.version,
       });
     }
+    markAdvancedSearchDocumentsDirty(connection, affectedEntryIds, 'tag-renamed', request.nowMs);
     return requireTag(connection, request.tagId);
   });
 
@@ -236,6 +244,7 @@ export function createTagRepository(connection: Database): TagRepository {
     requireEntries(connection, request.entryIds);
     requireTags(connection, request.tagIds);
     let affectedCount = 0;
+    const affectedEntryIds = new Set<string>();
     for (const entryId of request.entryIds) {
       for (const tagId of request.tagIds) {
         const result =
@@ -251,8 +260,10 @@ export function createTagRepository(connection: Database): TagRepository {
                 .query<unknown, [string, string]>('DELETE FROM entry_tag_assignments WHERE entry_id = ? AND tag_id = ?')
                 .run(entryId, tagId);
         affectedCount += result.changes;
+        if (result.changes === 1) affectedEntryIds.add(entryId);
       }
     }
+    markAdvancedSearchDocumentsDirty(connection, [...affectedEntryIds], 'tag-assignment-changed', request.nowMs);
     return entryTagCommandResponseSchema.shape.data.parse({
       entryIds: request.entryIds,
       tagIds: request.tagIds,
@@ -319,6 +330,7 @@ export function createTagRepository(connection: Database): TagRepository {
       ) {
         throw new Error(`Feed default tag backfill changed during transaction: ${feedId}`);
       }
+      markAdvancedSearchDocumentsDirty(connection, [...affectedEntries], 'tag-assignment-changed', nowMs);
       return feedDefaultTagBackfillResponseSchema.shape.data.parse({
         feedId,
         tagIds,

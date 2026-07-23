@@ -9,8 +9,11 @@ const readingClient = vi.hoisted(() => ({
   getEntryPosition: vi.fn(),
   getScopePosition: vi.fn(),
   getScopeUnreadCount: vi.fn(),
+  getSearchStatus: vi.fn(),
   listEntries: vi.fn(),
   previewScopeCommand: vi.fn(),
+  queryEntries: vi.fn(),
+  rebuildSearchIndex: vi.fn(),
   saveEntryPosition: vi.fn(),
   saveScopePosition: vi.fn(),
   searchEntries: vi.fn(),
@@ -27,8 +30,11 @@ import {
   getReadingAnchorWindow,
   getReadingScopePosition,
   getReadingScopeUnreadCount,
+  getSearchStatus,
   listReadingEntries,
   previewReadingScopeCommand,
+  queryEntries,
+  rebuildSearchIndex,
   ReadingActionError,
   saveEntryReadingPosition,
   saveReadingScopePosition,
@@ -64,6 +70,76 @@ function deferred<T>() {
 }
 
 describe('reading renderer actions', () => {
+  test('parses advanced query, status, rebuild, and request-scoped failures', async () => {
+    const query = {
+      queryVersion: 1 as const,
+      text: { value: 'Article', retrieval: 'lexical' as const },
+      filter: null,
+      sort: { kind: 'relevance' as const },
+      limit: 25,
+    };
+    const status = {
+      indexGeneration: 'generation-1',
+      dirtyEntryCount: 0,
+      lexical: { status: 'ready' as const, generation: 'generation-1', error: null },
+      semantic: { status: 'ready' as const, generation: 'generation-1', error: null },
+      hybrid: { status: 'ready' as const, generation: 'generation-1', error: null },
+    };
+    readingClient.queryEntries.mockResolvedValueOnce({
+      success: true,
+      data: {
+        query,
+        queryHash: 'd4f8288b4a8d2351f8b9efa6b8e1dbd2dd9780ed1266f0d59ea0d8387001a4ff',
+        filterHash: '74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b',
+        indexGeneration: 'generation-1',
+        hits: [],
+        nextCursor: null,
+      },
+    });
+    readingClient.getSearchStatus.mockResolvedValueOnce({ success: true, data: status });
+    readingClient.rebuildSearchIndex.mockResolvedValueOnce({ success: true, data: status });
+    await expect(queryEntries(query)).resolves.toMatchObject({ hits: [], nextCursor: null });
+    await expect(getSearchStatus()).resolves.toEqual(status);
+    await expect(rebuildSearchIndex()).resolves.toEqual(status);
+    expect(readingClient.queryEntries).toHaveBeenCalledWith(query);
+
+    readingClient.queryEntries.mockResolvedValueOnce({
+      success: false,
+      error: {
+        code: 'SEARCH_INDEX_BUILDING',
+        message: '索引构建中',
+        requestId: 'advanced-request',
+      },
+    });
+    await expect(queryEntries(query)).rejects.toMatchObject({
+      code: 'SEARCH_INDEX_BUILDING',
+      requestId: 'advanced-request',
+    });
+  });
+
+  test('rejects advanced responses whose canonical query identity does not match the request', async () => {
+    const query = {
+      queryVersion: 1 as const,
+      text: { value: 'Article', retrieval: 'lexical' as const },
+      filter: null,
+      sort: { kind: 'relevance' as const },
+      limit: 25,
+    };
+    readingClient.queryEntries.mockResolvedValueOnce({
+      success: true,
+      data: {
+        query,
+        queryHash: 'a'.repeat(64),
+        filterHash: '74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b',
+        indexGeneration: 'generation-1',
+        hits: [],
+        nextCursor: null,
+      },
+    });
+
+    await expect(queryEntries(query)).rejects.toThrow('query hash does not match');
+  });
+
   test('parses search pages after IPC and preserves request-scoped failures', async () => {
     const query = { query: 'Article', limit: 25 };
     readingClient.searchEntries.mockResolvedValueOnce({
