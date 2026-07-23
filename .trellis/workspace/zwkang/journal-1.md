@@ -651,3 +651,37 @@
 ### Next Steps
 
 - None - task complete
+
+
+## Session 18: 完成公网提交隐私清理
+
+**Date**: 2026-07-23
+**Task**: 完成公网提交隐私清理
+**Package**: desktop
+**Branch**: `main`
+
+### Summary
+
+重写本地 main 与 refactor/ui-framework 历史，清除原企业/个人邮箱和真实本机路径；新增当前树、提交身份、消息与历史内容的脱敏质量门及 AI 规范。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `6ecd87b` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
