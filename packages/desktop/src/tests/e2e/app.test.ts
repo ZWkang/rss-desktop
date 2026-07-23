@@ -11,6 +11,8 @@ import packageJson from '../../../package.json';
 
 const LIVE_FEED_URL = 'https://www.ruanyifeng.com/blog/atom.xml';
 const LIVE_FEED_TITLE = '阮一峰的网络日志';
+const SAVED_SEARCH_NAME = '阮一峰文章';
+const RULE_NAME = '保留收件箱文章';
 const CONTROLLED_REVISION_FEED_TITLE = '受控修订 Feed';
 const CONTROLLED_REVISION_ENTRY_TITLE = '受控修订文章';
 const controlledRevisionSeedSchema = z
@@ -165,6 +167,39 @@ test.describe.serial('packaged local application', () => {
     await searchResult.click();
     await expect(page.getByTestId('article-pane').getByRole('heading', { level: 1 })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('p3-advanced-search.png'), fullPage: true });
+
+    await page.getByRole('button', { name: '管理保存搜索' }).click();
+    const savedSearchManager = page.getByRole('dialog', { name: '保存搜索管理' });
+    await expect(savedSearchManager).toBeVisible();
+    await savedSearchManager.getByRole('button', { name: '新建', exact: true }).click();
+    const savedSearchEditor = page.getByRole('dialog', { name: '新建保存搜索' });
+    await savedSearchEditor.getByRole('textbox', { name: '名称' }).fill(SAVED_SEARCH_NAME);
+    await savedSearchEditor.getByRole('button', { name: '保存', exact: true }).click();
+    await expect(savedSearchManager.getByText(SAVED_SEARCH_NAME, { exact: true })).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('p3-saved-search-management.png'), fullPage: true });
+    await savedSearchManager.getByRole('button', { name: '打开结果' }).click();
+    await expect(page.getByRole('heading', { name: `保存搜索：${SAVED_SEARCH_NAME}` })).toBeVisible();
+    await expect(page.getByRole('button', { name: restoredEntryLabel })).toBeVisible({ timeout: 60_000 });
+
+    await page.getByRole('button', { name: '管理规则' }).click();
+    const ruleManager = page.getByRole('dialog', { name: '规则管理' });
+    await expect(ruleManager).toBeVisible();
+    await ruleManager.getByRole('button', { name: '创建第一条规则' }).click();
+    const ruleEditor = page.getByRole('dialog', { name: '新建规则' });
+    await ruleEditor.getByRole('textbox', { name: '名称' }).fill(RULE_NAME);
+    await ruleEditor.getByRole('button', { name: '保存', exact: true }).click();
+    await expect(ruleManager.getByText(new RegExp(`1\\. ${RULE_NAME}`))).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('p3-rule-management.png'), fullPage: true });
+    await ruleManager.getByRole('button', { name: '预览全部历史规则' }).click();
+    const rulePreview = page.getByRole('dialog', { name: '规则评估预览' });
+    await expect(rulePreview.getByText(/候选 \d+/)).toBeVisible({ timeout: 60_000 });
+    await page.screenshot({ path: testInfo.outputPath('p3-rule-preview.png'), fullPage: true });
+    await rulePreview.getByRole('button', { name: '关闭', exact: true }).first().click();
+    await ruleManager.getByRole('button', { name: '评估历史' }).click();
+    const ruleHistory = page.getByRole('dialog', { name: '规则评估历史' });
+    await expect(ruleHistory.getByText('Feed 变化').first()).toBeVisible();
+    await expect(ruleHistory.getByText('成功', { exact: true }).first()).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('p3-rule-history.png'), fullPage: true });
     expect(pageErrors).toEqual([]);
   });
 

@@ -240,7 +240,7 @@ function serializePositionWrite<T>(
   });
 }
 
-async function sha256Hex(value: string): Promise<string> {
+export async function sha256Hex(value: string): Promise<string> {
   const subtle = globalThis.crypto?.subtle;
   if (subtle === undefined) throw new Error('Web Crypto SHA-256 is unavailable');
   const digest = await subtle.digest('SHA-256', new TextEncoder().encode(value));

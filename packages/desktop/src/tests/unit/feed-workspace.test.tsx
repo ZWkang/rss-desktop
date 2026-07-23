@@ -3,6 +3,7 @@ import {
   type AdvancedSearchHit,
   type AdvancedSearchResponse,
   type AdvancedSearchStatus,
+  type CanonicalEntryQueryV1,
   type Entry,
   type EntryContentDetail,
   type EntrySearchRetrieval,
@@ -12,6 +13,8 @@ import {
   type ReadingEntry,
   type ReadingEntryCommand,
   type ReadingScope,
+  type RuleDecisionStatus,
+  type SavedSearch,
   type Tag,
 } from '@agent-collab/contracts';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -88,6 +91,25 @@ const tagActions = vi.hoisted(() => ({
   previewFeedDefaultTagBackfill: vi.fn(),
   renameTag: vi.fn(),
 }));
+const savedSearchActions = vi.hoisted(() => ({
+  createSavedSearch: vi.fn(),
+  deleteSavedSearch: vi.fn(),
+  executeSavedSearch: vi.fn(),
+  listSavedSearches: vi.fn(),
+  updateSavedSearch: vi.fn(),
+}));
+const ruleActions = vi.hoisted(() => ({
+  applyRuleEvaluation: vi.fn(),
+  createRule: vi.fn(),
+  deleteRule: vi.fn(),
+  getEntryRuleDecision: vi.fn(),
+  getRuleEvaluationRun: vi.fn(),
+  listRuleEvaluationRuns: vi.fn(),
+  listRules: vi.fn(),
+  previewRuleEvaluation: vi.fn(),
+  reorderRules: vi.fn(),
+  updateRule: vi.fn(),
+}));
 const toastActions = vi.hoisted(() => ({ info: vi.fn(), success: vi.fn() }));
 
 vi.mock('@/actions/feed', async (importOriginal) => {
@@ -122,6 +144,14 @@ vi.mock('@/actions/content', async (importOriginal) => {
 vi.mock('@/actions/tag', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/actions/tag')>();
   return { ...original, ...tagActions };
+});
+vi.mock('@/actions/saved-search', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/actions/saved-search')>();
+  return { ...original, ...savedSearchActions };
+});
+vi.mock('@/actions/rule', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/actions/rule')>();
+  return { ...original, ...ruleActions };
 });
 vi.mock('sonner', () => ({ toast: toastActions }));
 
@@ -243,6 +273,23 @@ const TAG: Tag = {
   id: 'tag-focus',
   name: '重点',
   version: 1,
+  createdAtMs: 1,
+  updatedAtMs: 1,
+};
+
+const SAVED_QUERY: CanonicalEntryQueryV1 = {
+  queryVersion: 1,
+  text: { value: 'article', retrieval: 'hybrid' },
+  filter: { type: 'tags-all', tagIds: [TAG.id] },
+  sort: { kind: 'relevance' },
+  limit: 50,
+};
+
+const SAVED_SEARCH: SavedSearch = {
+  id: 'saved-focus',
+  name: '重点订阅',
+  version: 1,
+  query: SAVED_QUERY,
   createdAtMs: 1,
   updatedAtMs: 1,
 };
@@ -417,6 +464,19 @@ function advancedSearchPage(
   };
 }
 
+function savedSearchPage(entries: ReadingEntry[], nextCursor: string | null = null) {
+  return {
+    savedSearchId: SAVED_SEARCH.id,
+    savedSearchVersion: SAVED_SEARCH.version,
+    queryVersion: 1 as const,
+    queryHash: 'a'.repeat(64),
+    filterHash: 'b'.repeat(64),
+    indexGeneration: 'generation-1',
+    hits: entries.map((entry, index) => advancedSearchHit(entry, index + 1)),
+    nextCursor,
+  };
+}
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (reason?: unknown) => void;
@@ -468,6 +528,21 @@ beforeEach(() => {
   tagActions.listTags.mockReset();
   tagActions.previewFeedDefaultTagBackfill.mockReset();
   tagActions.renameTag.mockReset();
+  savedSearchActions.createSavedSearch.mockReset();
+  savedSearchActions.deleteSavedSearch.mockReset();
+  savedSearchActions.executeSavedSearch.mockReset();
+  savedSearchActions.listSavedSearches.mockReset();
+  savedSearchActions.updateSavedSearch.mockReset();
+  ruleActions.applyRuleEvaluation.mockReset();
+  ruleActions.createRule.mockReset();
+  ruleActions.deleteRule.mockReset();
+  ruleActions.getEntryRuleDecision.mockReset();
+  ruleActions.getRuleEvaluationRun.mockReset();
+  ruleActions.listRuleEvaluationRuns.mockReset();
+  ruleActions.listRules.mockReset();
+  ruleActions.previewRuleEvaluation.mockReset();
+  ruleActions.reorderRules.mockReset();
+  ruleActions.updateRule.mockReset();
   localStorage.clear();
   feedActions.getLocalServiceStatus.mockResolvedValue({ status: 'ready' });
   feedActions.discoverFeed.mockResolvedValue({
@@ -515,6 +590,28 @@ beforeEach(() => {
   tagActions.listTags.mockResolvedValue([]);
   tagActions.listEntryTags.mockResolvedValue([]);
   tagActions.listFeedDefaultTags.mockResolvedValue([]);
+  savedSearchActions.listSavedSearches.mockResolvedValue([SAVED_SEARCH]);
+  savedSearchActions.executeSavedSearch.mockResolvedValue(savedSearchPage([]));
+  ruleActions.listRules.mockResolvedValue({ rules: [], ruleSet: { version: 1, updatedAtMs: 1 } });
+  ruleActions.previewRuleEvaluation.mockResolvedValue({
+    target: { kind: 'all-entries' },
+    candidateCount: 0,
+    matchedCount: 0,
+    keepCount: 0,
+    excludeCount: 0,
+    unmatchedCount: 0,
+    ruleSetVersion: 1,
+    queryVersions: [1],
+    indexGeneration: 'generation-1',
+    inputSnapshotHash: 'c'.repeat(64),
+    items: [],
+    nextCursor: null,
+  });
+  ruleActions.listRuleEvaluationRuns.mockResolvedValue({ runs: [], nextCursor: null });
+  ruleActions.getEntryRuleDecision.mockImplementation(async (entryId: string): Promise<RuleDecisionStatus> => ({
+    status: 'unevaluated',
+    entryId,
+  }));
   shellActions.openExternalLink.mockResolvedValue(undefined);
 });
 
@@ -584,6 +681,84 @@ describe('FeedWorkspace', () => {
     await user.clear(searchbox);
     expect(await screen.findByRole('heading', { name: '收件箱' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '选择一篇文章开始阅读' })).toBeInTheDocument();
+  });
+
+  test('opens a Saved Search from the Sidebar and renders it through the existing search result panes', async () => {
+    const user = userEvent.setup();
+    savedSearchActions.executeSavedSearch.mockResolvedValue(savedSearchPage([readingEntry(ENTRY)]));
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    expect(screen.getAllByRole('searchbox', { name: '搜索已保存文章' })).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: '管理保存搜索' }));
+    await user.click(await screen.findByRole('button', { name: '打开结果' }));
+
+    expect(await screen.findByRole('heading', { name: `保存搜索：${SAVED_SEARCH.name}` })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: `阅读条目 ${ENTRY.title}` })).toBeInTheDocument();
+    expect(screen.getByTestId('article-pane')).toHaveTextContent('选择一篇文章开始阅读');
+    expect(savedSearchActions.executeSavedSearch).toHaveBeenCalledWith(SAVED_SEARCH, { limit: 50 });
+    expect(readingActions.queryEntries).not.toHaveBeenCalled();
+    expect(readingActions.commandReadingEntry).not.toHaveBeenCalled();
+  });
+
+  test('previews selected Entries, exposes Rule history, and keeps a stale decision visible without hiding the article', async () => {
+    const user = userEvent.setup();
+    const staleDecision: RuleDecisionStatus = {
+      status: 'stale',
+      entryId: ENTRY.id,
+      decision: {
+        entryId: ENTRY.id,
+        evaluatedRevisionId: 'revision-old',
+        evaluatedIndexGeneration: 'generation-old',
+        evaluatedRuleSetVersion: 1,
+        ruleId: 'rule-keep',
+        ruleVersion: 1,
+        queryVersion: 1,
+        decision: 'exclude',
+        runId: 'run-old',
+        decidedAtMs: 1,
+      },
+    };
+    ruleActions.getEntryRuleDecision.mockResolvedValue(staleDecision);
+    ruleActions.previewRuleEvaluation.mockImplementation(async (request: { target: { kind: string } }) => ({
+      target: request.target,
+      candidateCount: request.target.kind === 'entry-ids' ? 1 : 0,
+      matchedCount: 0,
+      keepCount: 0,
+      excludeCount: 0,
+      unmatchedCount: request.target.kind === 'entry-ids' ? 1 : 0,
+      ruleSetVersion: 1,
+      queryVersions: [1],
+      indexGeneration: 'generation-1',
+      inputSnapshotHash: 'c'.repeat(64),
+      items: [],
+      nextCursor: null,
+    }));
+    readingActions.listReadingEntries.mockResolvedValue({ entries: [readingEntry(ENTRY)], nextCursor: null });
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` }));
+    expect(await screen.findByRole('button', { name: '查看规则状态：规则结论已过期' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: ENTRY.title })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '选择' }));
+    await user.click(screen.getByRole('checkbox', { name: `选择 ${ENTRY.title}` }));
+    await user.click(screen.getByRole('button', { name: '预览所选规则' }));
+    const previewDialog = await screen.findByRole('dialog', { name: '规则评估预览' });
+    expect(previewDialog).toHaveTextContent('候选 1');
+    expect(ruleActions.previewRuleEvaluation).toHaveBeenCalledWith({
+      target: { kind: 'entry-ids', entryIds: [ENTRY.id] },
+      limit: 20,
+    });
+    await user.click(
+      within(previewDialog)
+        .getAllByRole('button', { name: '关闭' })
+        .find((button) => button.textContent === '关闭')!,
+    );
+
+    await user.click(screen.getByRole('button', { name: '管理规则' }));
+    expect(await screen.findByRole('dialog', { name: '规则管理' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '预览全部历史规则' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '评估历史' })).toBeInTheDocument();
   });
 
   test('shows distinct search loading and empty states', async () => {
@@ -1789,6 +1964,31 @@ describe('FeedWorkspace', () => {
     expect(screen.queryByText('完成检查但没有新条目')).not.toBeInTheDocument();
     expect(readingActions.listReadingEntries).toHaveBeenCalledTimes(3);
     expect(screen.getByRole('heading', { level: 1, name: ENTRY.title })).toBeInTheDocument();
+  });
+
+  test('reports Feed success with a visible partial-success error when Rule evaluation cannot be enqueued', async () => {
+    const user = userEvent.setup();
+    readingActions.listReadingEntries.mockResolvedValue({ entries: [readingEntry(ENTRY)], nextCursor: null });
+    feedActions.refreshFeed.mockResolvedValue({
+      feed: FEED,
+      status: 'updated',
+      checkedAtMs: FEED.lastCheckedAtMs,
+      insertedEntryCount: 1,
+      revisedEntryCount: 0,
+      unchangedEntryCount: 0,
+      ruleEvaluationStatus: 'failed-to-enqueue',
+    });
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(screen.getByRole('button', { name: `阅读来源 ${FEED.title}` }));
+    await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` });
+    await user.click(screen.getByRole('button', { name: '刷新来源' }));
+
+    expect(await screen.findByText('内容已保存，但规则评估未入队')).toBeInTheDocument();
+    expect(screen.getByText(/文章内容已经提交/)).toBeInTheDocument();
+    expect(toastActions.success).toHaveBeenCalledWith('新增 1 篇条目', {
+      description: expect.stringContaining('规则评估未入队'),
+    });
   });
 
   test('keeps the opened article when the list reload after refresh fails', async () => {

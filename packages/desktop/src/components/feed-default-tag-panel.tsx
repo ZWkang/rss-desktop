@@ -117,13 +117,15 @@ export function FeedDefaultTagPanel({
         </h2>
         <p className="text-muted-foreground">默认标签只写入未来新增文章；移除默认项不会清理既有文章标签。</p>
       </div>
-      <div className="flex min-h-6 flex-wrap gap-1" aria-label="当前默认标签">
+      <div className="flex min-h-6 min-w-0 flex-wrap gap-1" aria-label="当前默认标签">
         {defaults.length === 0 ? (
           <span className="text-muted-foreground">当前未配置默认标签</span>
         ) : (
           defaults.map((item) => (
-            <Badge key={item.tag.id} variant="outline">
-              {item.tag.name}
+            <Badge className="max-w-full" key={item.tag.id} variant="outline">
+              <span className="min-w-0 truncate" title={item.tag.name}>
+                {item.tag.name}
+              </span>
             </Badge>
           ))
         )}

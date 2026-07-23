@@ -156,6 +156,7 @@ function persistFeed(
     insertedEntryCount: 0,
     revisedEntryCount: 0,
     unchangedEntryCount: 0,
+    ruleEvaluationStatus: 'not-needed',
   };
 }
 

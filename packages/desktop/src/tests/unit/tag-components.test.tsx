@@ -10,7 +10,7 @@ import { describe, expect, test, vi } from 'vitest';
 
 import { TagActionError } from '@/actions/tag';
 import { BatchTagDialog } from '@/components/batch-tag-dialog';
-import { EntryTagPicker } from '@/components/entry-tag-picker';
+import { EntryTagBadges, EntryTagPicker } from '@/components/entry-tag-picker';
 import { FeedDefaultTagBackfillDialog } from '@/components/feed-default-tag-backfill-dialog';
 import { FeedDefaultTagPanel } from '@/components/feed-default-tag-panel';
 import { TagManager } from '@/components/tag-manager';
@@ -65,6 +65,23 @@ function previewResult(
 }
 
 describe('Tag standalone components', () => {
+  test('keeps long assigned Tag names within the article column while preserving the full name', () => {
+    const longName = '这是一个非常非常非常非常非常非常非常非常长的文章标签名称';
+    render(
+      <EntryTagBadges
+        items={[
+          {
+            tag: { ...TAG, name: longName },
+            assignment: { entryId: 'entry-1', tagId: TAG.id, assignedAtMs: 20 },
+          },
+        ]}
+      />,
+    );
+
+    expect(screen.getByTitle(longName)).toHaveClass('truncate');
+    expect(screen.getByLabelText('文章标签').firstElementChild).toHaveClass('max-w-full');
+  });
+
   test('Tag manager exposes loading, request-scoped failure, retry, and empty states', async () => {
     const user = userEvent.setup();
     const loadTags = vi

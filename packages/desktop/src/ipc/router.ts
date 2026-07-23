@@ -7,6 +7,8 @@ import { opml } from './opml';
 import { reading } from './reading';
 import { readingData } from './reading-data';
 import { revision } from './revision';
+import { rule } from './rule';
+import { savedSearch } from './saved-search';
 import { shell } from './shell';
 import { tag } from './tag';
 import { theme } from './theme';
@@ -22,6 +24,8 @@ export const router = {
   reading,
   readingData,
   revision,
+  rule,
+  savedSearch,
   shell,
   tag,
   theme,

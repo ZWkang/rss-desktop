@@ -21,6 +21,9 @@ import type { RevisionService } from './revision/service';
 import type { SearchService } from './search/service';
 import type { AdvancedSearchService } from './advanced-search/service';
 import type { TagService } from './tag/service';
+import type { SavedSearchService } from './saved-search/service';
+import type { RuleService } from './rule/service';
+import type { RuleEvaluationService } from './rule/evaluation-service';
 import type { App, AppBindings, ServerConfig } from './types';
 
 export type CreateAppOptions = {
@@ -37,6 +40,9 @@ export type CreateAppOptions = {
   searchService: SearchService;
   advancedSearchService?: AdvancedSearchService;
   tagService?: TagService;
+  savedSearchService?: SavedSearchService;
+  ruleService?: RuleService;
+  ruleEvaluationService?: RuleEvaluationService;
   logger?: Logger;
 };
 
@@ -102,6 +108,24 @@ export function createApp(options: CreateAppOptions): App {
           ...(options.advancedSearchService === undefined
             ? []
             : ['/api/reading/search/status', '/api/reading/search/rebuild']),
+          ...(options.savedSearchService === undefined
+            ? []
+            : [
+                '/api/saved-searches',
+                '/api/saved-searches/:savedSearchId',
+                '/api/saved-searches/:savedSearchId/entries',
+              ]),
+          ...(options.ruleService === undefined || options.ruleEvaluationService === undefined
+            ? []
+            : [
+                '/api/rules',
+                '/api/rules/:ruleId',
+                '/api/rules/order',
+                '/api/rules/evaluations/preview',
+                '/api/rules/evaluations',
+                '/api/rules/evaluations/:runId',
+                '/api/entries/:entryId/rule-decision',
+              ]),
         ],
         requestId: context.get('requestId'),
       },
@@ -124,6 +148,9 @@ export function createApp(options: CreateAppOptions): App {
       options.searchService,
       options.advancedSearchService,
       options.tagService,
+      options.savedSearchService,
+      options.ruleService,
+      options.ruleEvaluationService,
     ),
   );
   app.notFound((context) =>

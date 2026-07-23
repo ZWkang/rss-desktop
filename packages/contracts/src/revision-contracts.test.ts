@@ -148,6 +148,7 @@ describe('entry revision contracts', () => {
         insertedEntryCount: 1,
         revisedEntryCount: 1,
         unchangedEntryCount: 1,
+        ruleEvaluationStatus: 'pending',
       },
     });
     expect(result.data).toMatchObject({
@@ -189,6 +190,7 @@ describe('entry revision contracts', () => {
           status: 'not-modified',
           insertedEntryCount: 0,
           revisedEntryCount: 0,
+          ruleEvaluationStatus: 'not-needed',
           feed: {
             ...result.data.feed,
             lastHttpStatus: 304,

@@ -25,13 +25,15 @@ import { tagErrorMessage } from '@/components/tag-component-utils';
 
 export function EntryTagBadges({ items }: { items: readonly EntryTagItem[] }): ReactElement {
   return (
-    <div aria-label="文章标签" className="flex flex-wrap gap-1">
+    <div aria-label="文章标签" className="flex min-w-0 flex-wrap gap-1">
       {items.length === 0 ? (
         <span className="text-muted-foreground">暂无标签</span>
       ) : (
         items.map((item) => (
-          <Badge key={item.tag.id} variant="outline">
-            {item.tag.name}
+          <Badge className="max-w-full" key={item.tag.id} variant="outline">
+            <span className="min-w-0 truncate" title={item.tag.name}>
+              {item.tag.name}
+            </span>
           </Badge>
         ))
       )}

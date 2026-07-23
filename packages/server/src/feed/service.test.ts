@@ -153,6 +153,50 @@ describe('feed service', () => {
     });
   });
 
+  test('preserves committed Feed and Entry changes when Rule evaluation enqueue fails', async () => {
+    const repository = createFeedRepository(database.connection);
+    const enqueueAttempts: Array<{ insertedEntryIds: string[]; revisedEntryIds: string[] }> = [];
+    const localService = createFeedService({
+      repository,
+      addressPolicy: allowFixtureAddress,
+      enqueueRuleEvaluation: (changeSet) => {
+        enqueueAttempts.push({
+          insertedEntryIds: [...changeSet.insertedEntryIds],
+          revisedEntryIds: [...changeSet.revisedEntryIds],
+        });
+        throw new Error('rule queue unavailable');
+      },
+    });
+
+    const created = await localService.createFeed({ url: `${baseUrl}/feed` });
+    expect(created).toMatchObject({
+      status: 'updated',
+      insertedEntryCount: 1,
+      ruleEvaluationStatus: 'failed-to-enqueue',
+      feed: {
+        entryCount: 1,
+        consecutiveFailureCount: 0,
+        lastError: null,
+      },
+    });
+    expect(repository.listEntries(created.feed.id, { limit: 10 }).entries).toHaveLength(1);
+
+    includeSecondEntry = true;
+    const refreshed = await localService.refreshFeed(created.feed.id);
+    expect(refreshed).toMatchObject({
+      status: 'updated',
+      insertedEntryCount: 1,
+      ruleEvaluationStatus: 'failed-to-enqueue',
+      feed: {
+        entryCount: 2,
+        consecutiveFailureCount: 0,
+        lastError: null,
+      },
+    });
+    expect(repository.listEntries(created.feed.id, { limit: 10 }).entries).toHaveLength(2);
+    expect(enqueueAttempts).toHaveLength(2);
+  });
+
   test('returns not-modified only for a real conditional 304 and preserves missing response validators', async () => {
     const created = await service.createFeed({ url: `${baseUrl}/feed` });
     respondNotModified = true;

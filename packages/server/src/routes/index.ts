@@ -14,6 +14,8 @@ import { createReadingDataRoutes } from './reading-data';
 import { createEntryRevisionRoutes } from './revisions';
 import { createSearchRoutes } from './search';
 import { createTagRoutes } from './tags';
+import { createSavedSearchRoutes } from './saved-searches';
+import { createRuleRoutes } from './rules';
 import type { FolderRepository } from '../db/folder-repository';
 import type { ContentService } from '../content/service';
 import type { FeedDiscoveryService } from '../feed/discovery-service';
@@ -27,6 +29,9 @@ import type { RevisionService } from '../revision/service';
 import type { SearchService } from '../search/service';
 import type { AdvancedSearchService } from '../advanced-search/service';
 import type { TagService } from '../tag/service';
+import type { SavedSearchService } from '../saved-search/service';
+import type { RuleService } from '../rule/service';
+import type { RuleEvaluationService } from '../rule/evaluation-service';
 import type { AppBindings, ServerConfig } from '../types';
 
 export function createApiRoutes(
@@ -43,6 +48,9 @@ export function createApiRoutes(
   searchService: SearchService,
   advancedSearchService?: AdvancedSearchService,
   tagService?: TagService,
+  savedSearchService?: SavedSearchService,
+  ruleService?: RuleService,
+  ruleEvaluationService?: RuleEvaluationService,
 ): Hono<AppBindings> {
   const routes = new Hono<AppBindings>();
   const folderService = createFolderService({ repository: folderRepository });
@@ -97,6 +105,24 @@ export function createApiRoutes(
           '/api/reading/anchor-window',
           '/api/reading/search',
           ...(advancedSearchService === undefined ? [] : ['/api/reading/search/status', '/api/reading/search/rebuild']),
+          ...(savedSearchService === undefined
+            ? []
+            : [
+                '/api/saved-searches',
+                '/api/saved-searches/:savedSearchId',
+                '/api/saved-searches/:savedSearchId/entries',
+              ]),
+          ...(ruleService === undefined || ruleEvaluationService === undefined
+            ? []
+            : [
+                '/api/rules',
+                '/api/rules/:ruleId',
+                '/api/rules/order',
+                '/api/rules/evaluations/preview',
+                '/api/rules/evaluations',
+                '/api/rules/evaluations/:runId',
+                '/api/entries/:entryId/rule-decision',
+              ]),
         ],
         requestId: context.get('requestId'),
       },
@@ -117,6 +143,12 @@ export function createApiRoutes(
   routes.route('/reading-data', createReadingDataRoutes(readingDataService));
   routes.route('/reading', createReadingRoutes(readingService));
   routes.route('/reading/search', createSearchRoutes(searchService, advancedSearchService));
+  if (savedSearchService !== undefined) {
+    routes.route('/saved-searches', createSavedSearchRoutes(savedSearchService));
+  }
+  if (ruleService !== undefined && ruleEvaluationService !== undefined) {
+    routes.route('/', createRuleRoutes(ruleService, ruleEvaluationService));
+  }
 
   return routes;
 }

@@ -5,6 +5,7 @@ import { createAdvancedSearchIndexBuilder } from './advanced-search/index-builde
 import { createAdvancedSearchFeedTransactionConsumer } from './advanced-search/feed-consumer';
 import { createAdvancedSearchIndexWorker } from './advanced-search/index-worker';
 import { createAdvancedSearchRepository } from './advanced-search/query-repository';
+import { createAdvancedSearchEntryEvaluator } from './advanced-search/query-repository';
 import { createAdvancedSearchService } from './advanced-search/service';
 import { createApp } from './app';
 import { loadServerConfig } from './config/env';
@@ -17,6 +18,8 @@ import { createReadingDataRepository } from './db/reading-data-repository';
 import { createRevisionRepository } from './db/revision-repository';
 import { createSearchRepository } from './db/search-repository';
 import { createTagFeedTransactionConsumer, createTagRepository } from './db/tag-repository';
+import { createSavedSearchRuleRepository } from './db/saved-search-rule-repository';
+import { createRuleEvaluationRepository } from './db/rule-evaluation-repository';
 import { createFeedDiscoveryService } from './feed/discovery-service';
 import { fetchContentDocument, type ContentAddressPolicy } from './content/fetcher';
 import { createContentService } from './content/service';
@@ -36,6 +39,9 @@ import { createReadingDataService } from './reading-data/service';
 import { createRevisionService } from './revision/service';
 import { createSearchService } from './search/service';
 import { createTagService } from './tag/service';
+import { createSavedSearchService } from './saved-search/service';
+import { createRuleService } from './rule/service';
+import { createRuleEvaluationService } from './rule/evaluation-service';
 import type { Logger } from './lib/logger';
 import type { RunningServer, ServerConfig } from './types';
 
@@ -83,15 +89,9 @@ export async function startServer(
     });
   }
 
-  const feedRepository = createFeedRepository(database.connection, {
-    transactionConsumers: [createTagFeedTransactionConsumer(), createAdvancedSearchFeedTransactionConsumer()],
-  });
-  const contentRepository = createContentRepository(database.connection);
-  const folderRepository = createFolderRepository(database.connection);
-  const feedDiscoveryService = createFeedDiscoveryService({ addressPolicy: options.feedAddressPolicy });
-  const feedService = createFeedService({ repository: feedRepository, addressPolicy: options.feedAddressPolicy });
-  const readingService = createReadingService({ repository: createReadingRepository(database.connection) });
   const searchResourceRoot = config.searchResourcesPath ?? resolve(import.meta.dir, '../resources/advanced-search');
+  const definitions = createSavedSearchRuleRepository(database.connection);
+  const evaluationRepository = createRuleEvaluationRepository(database.connection, definitions);
   const advancedSearchRepository = createAdvancedSearchRepository({
     connection: database.connection,
     resourceRoot: searchResourceRoot,
@@ -104,10 +104,36 @@ export async function startServer(
     repository: advancedSearchRepository,
     builder: advancedSearchBuilder,
   });
+  const ruleEvaluationService = createRuleEvaluationService({
+    repository: evaluationRepository,
+    definitions,
+    evaluator: createAdvancedSearchEntryEvaluator({
+      connection: database.connection,
+      resourceRoot: searchResourceRoot,
+    }),
+    advancedSearchService,
+  });
+  const feedRepository = createFeedRepository(database.connection, {
+    transactionConsumers: [createTagFeedTransactionConsumer(), createAdvancedSearchFeedTransactionConsumer()],
+  });
+  const contentRepository = createContentRepository(database.connection);
+  const folderRepository = createFolderRepository(database.connection);
+  const feedDiscoveryService = createFeedDiscoveryService({ addressPolicy: options.feedAddressPolicy });
+  const feedService = createFeedService({
+    repository: feedRepository,
+    addressPolicy: options.feedAddressPolicy,
+    enqueueRuleEvaluation: (changeSet) => {
+      ruleEvaluationService.enqueue(changeSet);
+    },
+  });
+  const readingService = createReadingService({ repository: createReadingRepository(database.connection) });
   const advancedSearchWorker = createAdvancedSearchIndexWorker({
     repository: advancedSearchRepository,
     builder: advancedSearchBuilder,
     logger: logger.child('advanced-search-worker'),
+    onCurrentIndexReady: () => {
+      ruleEvaluationService.evaluatePending();
+    },
   });
   const app = createApp({
     config,
@@ -135,6 +161,12 @@ export async function startServer(
     searchService: createSearchService({ repository: createSearchRepository(database.connection) }),
     advancedSearchService,
     tagService: createTagService({ repository: createTagRepository(database.connection) }),
+    savedSearchService: createSavedSearchService({
+      repository: definitions,
+      advancedSearchService,
+    }),
+    ruleService: createRuleService({ repository: definitions }),
+    ruleEvaluationService,
   });
   let server: ReturnType<typeof Bun.serve>;
   try {

@@ -37,6 +37,8 @@ export class TagActionError extends Error {
   readonly currentVersion: number | undefined;
   readonly entryAssignmentCount: number | undefined;
   readonly feedDefaultCount: number | undefined;
+  readonly savedSearchReferenceCount: number | undefined;
+  readonly ruleReferenceCount: number | undefined;
   readonly feedId: string | undefined;
   readonly tagIds: readonly string[] | undefined;
 
@@ -49,6 +51,8 @@ export class TagActionError extends Error {
       currentVersion?: number;
       entryAssignmentCount?: number;
       feedDefaultCount?: number;
+      savedSearchReferenceCount?: number;
+      ruleReferenceCount?: number;
       feedId?: string;
       tagIds?: readonly string[];
     } = {},
@@ -59,6 +63,8 @@ export class TagActionError extends Error {
     this.currentVersion = details.currentVersion;
     this.entryAssignmentCount = details.entryAssignmentCount;
     this.feedDefaultCount = details.feedDefaultCount;
+    this.savedSearchReferenceCount = details.savedSearchReferenceCount;
+    this.ruleReferenceCount = details.ruleReferenceCount;
     this.feedId = details.feedId;
     this.tagIds = details.tagIds;
   }
@@ -182,6 +188,8 @@ function throwActionError(result: {
     currentVersion?: unknown;
     entryAssignmentCount?: unknown;
     feedDefaultCount?: unknown;
+    savedSearchReferenceCount?: unknown;
+    ruleReferenceCount?: unknown;
     feedId?: unknown;
     tagIds?: unknown;
   };
@@ -192,6 +200,10 @@ function throwActionError(result: {
     entryAssignmentCount:
       typeof result.error.entryAssignmentCount === 'number' ? result.error.entryAssignmentCount : undefined,
     feedDefaultCount: typeof result.error.feedDefaultCount === 'number' ? result.error.feedDefaultCount : undefined,
+    savedSearchReferenceCount:
+      typeof result.error.savedSearchReferenceCount === 'number' ? result.error.savedSearchReferenceCount : undefined,
+    ruleReferenceCount:
+      typeof result.error.ruleReferenceCount === 'number' ? result.error.ruleReferenceCount : undefined,
     feedId: typeof result.error.feedId === 'string' ? result.error.feedId : undefined,
     tagIds:
       Array.isArray(result.error.tagIds) && result.error.tagIds.every((tagId) => typeof tagId === 'string')
@@ -207,6 +219,8 @@ type TagFailure = {
     currentVersion?: number;
     entryAssignmentCount?: number;
     feedDefaultCount?: number;
+    savedSearchReferenceCount?: number;
+    ruleReferenceCount?: number;
     feedId?: string;
     tagIds?: string[];
   };

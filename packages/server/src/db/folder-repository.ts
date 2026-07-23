@@ -19,6 +19,8 @@ import {
   type RenameFolderRequest,
 } from '@agent-collab/contracts';
 
+import { bumpAdvancedSearchFactRevision } from '../advanced-search/generation-state';
+
 type FolderRow = {
   id: string;
   parent_id: string | null;
@@ -101,7 +103,13 @@ export function createFolderRepository(connection: Database): FolderRepository {
   });
   const moveFolderTransaction = connection.transaction((request: MoveFolderRequest): Folder => {
     const parsed = moveFolderRequestSchema.parse(request);
-    return rekeySubtree(connection, parsed.folderId, { parentId: parsed.parentId });
+    const current = indexFolders(loadFolders(connection)).get(parsed.folderId);
+    if (current === undefined) {
+      throw new FolderRepositoryError('FOLDER_NOT_FOUND', `Folder not found: ${parsed.folderId}`);
+    }
+    const moved = rekeySubtree(connection, parsed.folderId, { parentId: parsed.parentId });
+    if (current.parentId !== moved.parentId) bumpAdvancedSearchFactRevision(connection, Date.now());
+    return moved;
   });
   const deleteFolderTransaction = connection.transaction((folderId: string): { folderId: string } => {
     const folder = indexFolders(loadFolders(connection)).get(folderId);
@@ -130,13 +138,16 @@ export function createFolderRepository(connection: Database): FolderRepository {
   });
   const moveFeedTransaction = connection.transaction((request: MoveFeedToFolderRequest): FeedFolderAssignment => {
     const parsed = moveFeedToFolderRequestSchema.parse(request);
-    const feed = connection.query<{ id: string }, [string]>('SELECT id FROM feeds WHERE id = ?').get(parsed.feedId);
+    const feed = connection
+      .query<{ folder_id: string | null; id: string }, [string]>('SELECT id, folder_id FROM feeds WHERE id = ?')
+      .get(parsed.feedId);
     if (feed === null) {
       throw new FolderRepositoryError('FEED_NOT_FOUND', `Feed not found: ${parsed.feedId}`);
     }
     if (parsed.folderId !== null && !indexFolders(loadFolders(connection)).has(parsed.folderId)) {
       throw new FolderRepositoryError('FOLDER_NOT_FOUND', `Folder not found: ${parsed.folderId}`);
     }
+    if (feed.folder_id === parsed.folderId) return feedFolderAssignmentSchema.parse(parsed);
 
     const result = connection
       .query<unknown, [string | null, string]>('UPDATE feeds SET folder_id = ? WHERE id = ?')
@@ -144,6 +155,7 @@ export function createFolderRepository(connection: Database): FolderRepository {
     if (result.changes !== 1) {
       throw new Error(`Feed disappeared during folder move: ${parsed.feedId}`);
     }
+    bumpAdvancedSearchFactRevision(connection, Date.now());
     return feedFolderAssignmentSchema.parse(parsed);
   });
 

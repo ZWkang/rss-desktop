@@ -4,8 +4,8 @@ import {
   type AppMetadata,
   type AdvancedSearchHit,
   type AdvancedSearchStatus,
+  type CanonicalEntryQueryV1,
   type EntryContentDetail,
-  type EntryQueryV1,
   type EntrySearchRetrieval,
   type Feed,
   type FeedDiscoveryCandidate,
@@ -21,6 +21,7 @@ import {
   type RefreshFeedResponse,
   type ReadingScope,
   type ReadingScopeCommandScope,
+  type SavedSearch,
   type SearchField,
 } from '@agent-collab/contracts';
 import {
@@ -123,6 +124,7 @@ import {
   selectReadingDataImportFile,
 } from '@/actions/reading-data';
 import { openExternalLink } from '@/actions/shell';
+import { executeSavedSearch } from '@/actions/saved-search';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -157,6 +159,11 @@ import { BatchTagDialog } from '@/components/batch-tag-dialog';
 import { EntryTagPicker } from '@/components/entry-tag-picker';
 import { FeedDefaultTagPanel } from '@/components/feed-default-tag-panel';
 import { RevisionHistoryDialog } from '@/components/revision-history-dialog';
+import { EntryRuleDecision } from '@/components/entry-rule-decision';
+import { RuleEvaluationHistoryDialog } from '@/components/rule-evaluation-history-dialog';
+import { RuleEvaluationPreviewDialog } from '@/components/rule-evaluation-preview-dialog';
+import { RuleManager } from '@/components/rule-manager';
+import { SavedSearchManager } from '@/components/saved-search-manager';
 import { SelectionActionBar } from '@/components/selection-action-bar';
 import { SourcesHeader } from '@/components/sources-header';
 import { TagWorkspaceDialog } from '@/components/tag-workspace-dialog';
@@ -188,6 +195,7 @@ type WorkspaceSelection =
   | { kind: 'later' }
   | { kind: 'archive' }
   | { kind: 'search'; query: string; retrieval: EntrySearchRetrieval }
+  | { kind: 'saved-search'; savedSearch: SavedSearch }
   | { kind: 'feed'; feedId: string }
   | { kind: 'all-sources'; feedId: string | null }
   | { kind: 'needs-attention'; feedId: string | null }
@@ -232,6 +240,8 @@ type ScopeCommandDialogState = {
   scope: ReadingScopeCommandScope;
 };
 
+type InformationManagementDialog = 'saved-searches' | 'rules';
+
 type WorkspaceFactsReloadResult = {
   feeds: boolean;
   feedUnreadCounts: boolean;
@@ -247,12 +257,36 @@ function advancedEntryQuery(
   value: string,
   retrieval: EntrySearchRetrieval,
   tagIds: readonly string[] = [],
-): EntryQueryV1 {
+): CanonicalEntryQueryV1 {
   return {
     queryVersion: 1,
     text: { value, retrieval },
     filter: tagIds.length === 0 ? null : { type: 'tags-all', tagIds: [...tagIds].sort() },
     sort: { kind: 'relevance' },
+    limit: ENTRY_PAGE_LIMIT,
+  };
+}
+
+function savedSearchDraftQuery(selection: WorkspaceSelection, activeTagIds: readonly string[]): CanonicalEntryQueryV1 {
+  if (selection.kind === 'saved-search') return selection.savedSearch.query;
+  if (selection.kind === 'search') return advancedEntryQuery(selection.query, selection.retrieval, activeTagIds);
+
+  const clauses = [];
+  if (isReadingSelection(selection)) clauses.push({ type: 'scope' as const, scope: readingScopeFor(selection) });
+  if (activeTagIds.length > 0) {
+    clauses.push({ type: 'tags-all' as const, tagIds: [...activeTagIds].sort() });
+  }
+  const filter =
+    clauses.length === 0
+      ? { type: 'scope' as const, scope: { kind: 'inbox' as const } }
+      : clauses.length === 1
+        ? clauses[0]!
+        : { type: 'all' as const, children: clauses };
+  return {
+    queryVersion: 1,
+    text: null,
+    filter,
+    sort: { kind: 'created-at', direction: 'desc' },
     limit: ENTRY_PAGE_LIMIT,
   };
 }
@@ -368,6 +402,9 @@ export default function FeedWorkspace({
   const [readingDataNotice, setReadingDataNotice] = useState<Notice | null>(null);
   const [isSelectingReadingData, setIsSelectingReadingData] = useState(false);
   const [isExportingReadingData, setIsExportingReadingData] = useState(false);
+  const [informationManagementDialog, setInformationManagementDialog] = useState<InformationManagementDialog | null>(
+    null,
+  );
   const inputRef = useRef<HTMLInputElement>(null);
   const readingContextVersion = useRef(0);
   const readingCountsRequestVersion = useRef(0);
@@ -717,11 +754,92 @@ export default function FeedWorkspace({
   ]);
 
   useEffect(() => {
-    if (serviceStatus.status !== 'ready' || selection.kind !== 'search') return;
+    if (serviceStatus.status !== 'ready' || selection.kind !== 'saved-search') return;
+    let cancelled = false;
+    const listVersion = ++readingListVersion.current;
+    const contextVersion = readingContextVersion.current;
+    const { savedSearch } = selection;
+    setIsLoadingEntries(true);
+    setIsLoadingMore(false);
+    setEntriesError(null);
+    setSearchRebuildError(null);
+    setTimelineHasNewerEntries(false);
+    setTimelineNotice(null);
+    setTimelineSaveFailure(null);
+    const queryRequest = executeSavedSearch(savedSearch, { limit: savedSearch.query.limit });
+    const statusRequestVersion = ++searchStatusRequestVersion.current;
+    const statusRequest = getSearchStatus();
+    void Promise.allSettled([queryRequest, statusRequest]).then(([queryResult, statusResult]) => {
+      if (cancelled || readingListVersion.current !== listVersion || readingContextVersion.current !== contextVersion) {
+        return;
+      }
+
+      const statusIsCurrent = searchStatusRequestVersion.current === statusRequestVersion;
+      if (statusResult.status === 'fulfilled' && statusIsCurrent) {
+        searchStatusRef.current = statusResult.value;
+        setSearchStatus(statusResult.value);
+        setSearchStatusError(null);
+      } else if (statusResult.status === 'rejected' && statusIsCurrent) {
+        setSearchStatusError(toErrorNotice(statusResult.reason, '读取搜索索引状态失败'));
+      }
+      const comparableStatus =
+        statusResult.status === 'fulfilled' && statusIsCurrent ? statusResult.value : searchStatusRef.current;
+
+      if (queryResult.status === 'fulfilled') {
+        if (queryResult.value.savedSearchVersion !== savedSearch.version) {
+          setEntries([]);
+          setSearchHits(new Map());
+          setNextCursor(null);
+          setEntriesError({
+            kind: 'error',
+            title: '保存搜索版本已变化',
+            description: '当前定义已被更新，请从保存搜索管理器重新打开。',
+          });
+        } else if (
+          comparableStatus !== null &&
+          comparableStatus.indexGeneration !== queryResult.value.indexGeneration
+        ) {
+          setEntriesVersion((current) => current + 1);
+          return;
+        } else {
+          setEntries(queryResult.value.hits.map((hit) => hit.entry));
+          setSearchHits(new Map(queryResult.value.hits.map((hit) => [hit.entry.entry.id, hit])));
+          setNextCursor(queryResult.value.nextCursor);
+          setEntriesError(null);
+        }
+      } else {
+        setEntries([]);
+        setSearchHits(new Map());
+        setNextCursor(null);
+        const retrieval = savedSearch.query.text?.retrieval ?? null;
+        const capability = retrieval === null ? null : (comparableStatus?.[retrieval] ?? null);
+        if (capability === null || capability.status === 'ready') {
+          setEntriesError({
+            ...toErrorNotice(queryResult.reason, '执行保存搜索失败'),
+            title: '执行保存搜索失败',
+          });
+        } else {
+          setEntriesError(null);
+        }
+      }
+      setIsLoadingEntries(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    entriesVersion,
+    selection.kind === 'saved-search' ? selection.savedSearch.id : null,
+    selection.kind === 'saved-search' ? selection.savedSearch.version : null,
+    serviceStatus.status,
+  ]);
+
+  useEffect(() => {
+    const retrieval = searchRetrievalForSelection(selection);
+    if (serviceStatus.status !== 'ready' || retrieval === null) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout>;
     const contextVersion = readingContextVersion.current;
-    const retrieval = selection.retrieval;
 
     const poll = async (): Promise<void> => {
       const requestVersion = ++searchStatusRequestVersion.current;
@@ -773,6 +891,8 @@ export default function FeedWorkspace({
   }, [
     selection.kind === 'search' ? selection.query : null,
     selection.kind === 'search' ? selection.retrieval : null,
+    selection.kind === 'saved-search' ? selection.savedSearch.id : null,
+    selection.kind === 'saved-search' ? selection.savedSearch.version : null,
     serviceStatus.status,
     activeTagIdsKey,
   ]);
@@ -900,9 +1020,11 @@ export default function FeedWorkspace({
       setConfirmedFeeds([result.feed, ...feedsRef.current.filter((feed) => feed.id !== result.feed.id)]);
       selectWorkspace({ kind: 'feed', feedId: result.feed.id });
       setEntriesVersion((current) => current + 1);
+      setNotice(ruleEvaluationPartialNotice(result));
+      const entryDescription =
+        result.insertedEntryCount > 0 ? `新增 ${result.insertedEntryCount} 篇条目` : '订阅成功，当前来源暂时没有条目';
       toast.success(`已订阅 ${result.feed.title}`, {
-        description:
-          result.insertedEntryCount > 0 ? `新增 ${result.insertedEntryCount} 篇条目` : '订阅成功，当前来源暂时没有条目',
+        description: appendRuleEvaluationStatus(entryDescription, result),
       });
       closeAddDialog();
     } catch (error) {
@@ -929,8 +1051,9 @@ export default function FeedWorkspace({
       setConfirmedFeeds(feedsRef.current.map((feed) => (feed.id === result.feed.id ? result.feed : feed)));
       void refreshFeedUnreadCounts(feedsRef.current);
       const title = refreshResultTitle(result);
+      setNotice(ruleEvaluationPartialNotice(result));
       const toastOptions = {
-        description: `检查完成于 ${formatTimestamp(result.checkedAtMs)}`,
+        description: appendRuleEvaluationStatus(`检查完成于 ${formatTimestamp(result.checkedAtMs)}`, result),
       };
       if (result.status === 'updated') toast.success(title, toastOptions);
       else toast.info(title, toastOptions);
@@ -968,6 +1091,31 @@ export default function FeedWorkspace({
           cursor: nextCursor,
         });
         if (readingContextVersion.current !== contextVersion || readingListVersion.current !== listVersion) return;
+        if (searchStatusRef.current !== null && searchStatusRef.current.indexGeneration !== page.indexGeneration) {
+          setEntriesVersion((current) => current + 1);
+          return;
+        }
+        setEntries((current) => {
+          const known = new Set(current.map((item) => item.entry.id));
+          return [...current, ...page.hits.map((hit) => hit.entry).filter((item) => !known.has(item.entry.id))];
+        });
+        setSearchHits((current) => {
+          const next = new Map(current);
+          for (const hit of page.hits) next.set(hit.entry.entry.id, hit);
+          return next;
+        });
+        setNextCursor(page.nextCursor);
+        return;
+      }
+      if (selection.kind === 'saved-search') {
+        const page = await executeSavedSearch(selection.savedSearch, {
+          limit: selection.savedSearch.query.limit,
+          cursor: nextCursor,
+        });
+        if (readingContextVersion.current !== contextVersion || readingListVersion.current !== listVersion) return;
+        if (page.savedSearchVersion !== selection.savedSearch.version) {
+          throw new Error('Saved Search definition changed while loading another page');
+        }
         if (searchStatusRef.current !== null && searchStatusRef.current.indexGeneration !== page.indexGeneration) {
           setEntriesVersion((current) => current + 1);
           return;
@@ -1047,11 +1195,17 @@ export default function FeedWorkspace({
     }
     searchStatusRequestVersion.current += 1;
     setIsRebuildingSearch(false);
-    if (nextSelection.kind === 'search') {
+    if (nextSelection.kind === 'search' || nextSelection.kind === 'saved-search') {
       searchStatusRef.current = null;
       setSearchStatus(null);
       setSearchStatusError(null);
       setSearchRebuildError(null);
+      if (nextSelection.kind === 'saved-search') {
+        setSearchInput(nextSelection.savedSearch.query.text?.value ?? '');
+        if (nextSelection.savedSearch.query.text !== null) {
+          setSearchMode(nextSelection.savedSearch.query.text.retrieval);
+        }
+      }
     } else {
       setSearchInput('');
       searchStatusRef.current = null;
@@ -1102,7 +1256,9 @@ export default function FeedWorkspace({
 
   const changeSearchInput = (value: string): void => {
     setSearchInput(value);
-    if (value.length === 0 && selection.kind === 'search') selectWorkspace({ kind: 'inbox' });
+    if (value.length === 0 && (selection.kind === 'search' || selection.kind === 'saved-search')) {
+      selectWorkspace({ kind: 'inbox' });
+    }
   };
 
   const changeSearchMode = (retrieval: EntrySearchRetrieval): void => {
@@ -1113,7 +1269,7 @@ export default function FeedWorkspace({
   };
 
   const handleRebuildSearch = async (): Promise<void> => {
-    if (selection.kind !== 'search' || isRebuildingSearch) return;
+    if (searchRetrievalForSelection(selection) === null || isRebuildingSearch) return;
     const contextVersion = readingContextVersion.current;
     setIsRebuildingSearch(true);
     setSearchRebuildError(null);
@@ -1678,6 +1834,8 @@ export default function FeedWorkspace({
               onFolderAction={openFolderDialog}
               onMoveFeed={(feedId, folderId) => void handleDropFeedIntoFolder(feedId, folderId)}
               onApplyTagFilter={applyTagFilter}
+              onOpenRules={() => setInformationManagementDialog('rules')}
+              onOpenSavedSearches={() => setInformationManagementDialog('saved-searches')}
               onOpenSettings={onOpenSettings}
               onSelectInbox={() => selectWorkspace({ kind: 'inbox' })}
               onSelectUnread={() => selectWorkspace({ kind: 'unread' })}
@@ -1741,30 +1899,40 @@ export default function FeedWorkspace({
                   onLoadMore={() => void handleLoadMore()}
                   onBatchCommand={(command) => void runReadingBatchCommand(command)}
                   tagAction={
-                    <BatchTagDialog
-                      entryIds={[...selectedEntryIds]}
-                      onConfirmed={(result) => {
-                        toast.success('批量标签已更新', {
-                          description: `已修改 ${result.affectedCount} 个文章标签关联。`,
-                        });
-                        setSelectedEntryIds(new Set());
-                        if (selection.kind === 'search' || activeTagIds.length > 0) {
-                          setEntriesVersion((current) => current + 1);
+                    <>
+                      <BatchTagDialog
+                        entryIds={[...selectedEntryIds]}
+                        onConfirmed={(result) => {
+                          toast.success('批量标签已更新', {
+                            description: `已修改 ${result.affectedCount} 个文章标签关联。`,
+                          });
+                          setSelectedEntryIds(new Set());
+                          if (
+                            selection.kind === 'search' ||
+                            selection.kind === 'saved-search' ||
+                            activeTagIds.length > 0
+                          ) {
+                            setEntriesVersion((current) => current + 1);
+                          }
+                        }}
+                        trigger={
+                          <Button
+                            aria-label="批量标签"
+                            className="h-7 gap-1.5 whitespace-nowrap rounded-full px-2.5 text-xs"
+                            disabled={isBatchCommandPending}
+                            size="sm"
+                            variant="ghost"
+                          >
+                            <TagsIcon />
+                            标签
+                          </Button>
                         }
-                      }}
-                      trigger={
-                        <Button
-                          aria-label="批量标签"
-                          className="h-7 gap-1.5 whitespace-nowrap rounded-full px-2.5 text-xs"
-                          disabled={isBatchCommandPending}
-                          size="sm"
-                          variant="ghost"
-                        >
-                          <TagsIcon />
-                          标签
-                        </Button>
-                      }
-                    />
+                      />
+                      <RuleEvaluationPreviewDialog
+                        target={{ kind: 'entry-ids', entryIds: [...selectedEntryIds].sort() }}
+                        triggerLabel="预览所选规则"
+                      />
+                    </>
                   }
                   onCommandEntry={(entry, command) => void runReadingCommand(entry, command)}
                   onMarkAllRead={
@@ -1788,7 +1956,7 @@ export default function FeedWorkspace({
                   selectedEntryIds={selectedEntryIds}
                   pendingEntryIds={pendingReadingEntryIds}
                   selection={selection}
-                  showAddFeed={selection.kind !== 'search' && feeds.length === 0}
+                  showAddFeed={selection.kind !== 'search' && selection.kind !== 'saved-search' && feeds.length === 0}
                 />
                 <ArticlePane
                   commandFailure={
@@ -1819,7 +1987,7 @@ export default function FeedWorkspace({
                   }}
                   onTagsChanged={() => {
                     toast.success('文章标签已更新');
-                    if (selection.kind === 'search' || activeTagIds.length > 0) {
+                    if (selection.kind === 'search' || selection.kind === 'saved-search' || activeTagIds.length > 0) {
                       setEntriesVersion((current) => current + 1);
                     }
                   }}
@@ -1976,6 +2144,52 @@ export default function FeedWorkspace({
           />
         )}
       </Dialog>
+
+      <Dialog
+        onOpenChange={(open) => {
+          if (!open) setInformationManagementDialog(null);
+        }}
+        open={informationManagementDialog !== null}
+      >
+        {informationManagementDialog === 'saved-searches' ? (
+          <DialogContent className="grid max-h-[min(760px,calc(100dvh-4rem))] grid-rows-[auto_minmax(0,1fr)] overscroll-contain sm:max-w-4xl">
+            <DialogHeader>
+              <DialogTitle>保存搜索管理</DialogTitle>
+              <DialogDescription>保存当前结构化查询，打开时继续使用阅读器唯一的搜索结果区。</DialogDescription>
+            </DialogHeader>
+            <ScrollArea className="min-h-0">
+              <div className="pr-4">
+                <SavedSearchManager
+                  initialQuery={savedSearchDraftQuery(selection, activeTagIds)}
+                  openSavedSearch={async (savedSearch) => {
+                    setInformationManagementDialog(null);
+                    setActiveTagIds([]);
+                    selectWorkspace({ kind: 'saved-search', savedSearch });
+                  }}
+                />
+              </div>
+            </ScrollArea>
+          </DialogContent>
+        ) : informationManagementDialog === 'rules' ? (
+          <DialogContent className="grid max-h-[min(760px,calc(100dvh-4rem))] grid-rows-[auto_auto_minmax(0,1fr)] overscroll-contain sm:max-w-5xl">
+            <DialogHeader>
+              <DialogTitle>规则管理</DialogTitle>
+              <DialogDescription>
+                规则只形成独立的保留或排除结论；默认阅读范围、搜索结果、标签和阅读状态都不会被改写。
+              </DialogDescription>
+            </DialogHeader>
+            <div className="flex flex-wrap gap-2">
+              <RuleEvaluationPreviewDialog target={{ kind: 'all-entries' }} triggerLabel="预览全部历史规则" />
+              <RuleEvaluationHistoryDialog />
+            </div>
+            <ScrollArea className="min-h-0">
+              <div className="pr-4">
+                <RuleManager />
+              </div>
+            </ScrollArea>
+          </DialogContent>
+        ) : null}
+      </Dialog>
     </>
   );
 }
@@ -2030,8 +2244,14 @@ function isReadingSelection(
 
 function isEntryListSelection(
   selection: WorkspaceSelection,
-): selection is Extract<WorkspaceSelection, { kind: 'search' }> | ReturnTypeNarrowedReadingSelection {
-  return selection.kind === 'search' || isReadingSelection(selection);
+): selection is Extract<WorkspaceSelection, { kind: 'search' | 'saved-search' }> | ReturnTypeNarrowedReadingSelection {
+  return selection.kind === 'search' || selection.kind === 'saved-search' || isReadingSelection(selection);
+}
+
+function searchRetrievalForSelection(selection: WorkspaceSelection): EntrySearchRetrieval | null {
+  if (selection.kind === 'search') return selection.retrieval;
+  if (selection.kind === 'saved-search') return selection.savedSearch.query.text?.retrieval ?? null;
+  return null;
 }
 
 type ReturnTypeNarrowedReadingSelection = Extract<
@@ -2057,6 +2277,12 @@ function workspaceSelectionsEqual(left: WorkspaceSelection, right: WorkspaceSele
       return true;
     case 'search':
       return right.kind === 'search' && left.query === right.query && left.retrieval === right.retrieval;
+    case 'saved-search':
+      return (
+        right.kind === 'saved-search' &&
+        left.savedSearch.id === right.savedSearch.id &&
+        left.savedSearch.version === right.savedSearch.version
+      );
     case 'feed':
       return right.kind === 'feed' && left.feedId === right.feedId;
     case 'all-sources':
@@ -2072,7 +2298,7 @@ function upsertReadingEntry(
   entry: ReadingEntry,
   selection: WorkspaceSelection,
 ): ReadingEntry[] {
-  if (selection.kind === 'search') {
+  if (selection.kind === 'search' || selection.kind === 'saved-search') {
     return entries.map((item) => (item.entry.id === entry.entry.id ? entry : item));
   }
   const next = entries.filter((item) => item.entry.id !== entry.entry.id);
@@ -2134,6 +2360,7 @@ function AppTitlebar({
   if (selection.kind === 'feed') context = feedsById.get(selection.feedId)?.title ?? '来源';
   if (selection.kind === 'folder') context = foldersById.get(selection.folderId)?.name ?? '文件夹';
   if (selection.kind === 'search') context = `搜索：${selection.query}`;
+  if (selection.kind === 'saved-search') context = `保存搜索：${selection.savedSearch.name}`;
 
   return (
     <header
@@ -2176,6 +2403,8 @@ type FeedSidebarProps = {
   onCreateRootFolder: () => void;
   onFolderAction: (state: FolderDialogState) => void;
   onMoveFeed: (feedId: string, folderId: string | null) => void;
+  onOpenRules: () => void;
+  onOpenSavedSearches: () => void;
   onOpenSettings: (() => void) | undefined;
   onSelectInbox: () => void;
   onSelectUnread: () => void;
@@ -2315,9 +2544,31 @@ function FeedSidebar(props: FeedSidebarProps): ReactElement {
         <div className="mt-2">
           <TagWorkspaceDialog
             activeTagIds={props.activeTagIds}
-            disabled={!props.canAddFeed}
+            disabled={!props.canAddFeed || props.selection.kind === 'saved-search'}
             onApply={props.onApplyTagFilter}
           />
+        </div>
+        <div className="mt-1 grid grid-cols-2 gap-1">
+          <Button
+            aria-label="管理保存搜索"
+            disabled={!props.canAddFeed}
+            onClick={props.onOpenSavedSearches}
+            size="sm"
+            variant="ghost"
+          >
+            <DatabaseIcon aria-hidden="true" data-icon="inline-start" />
+            保存搜索
+          </Button>
+          <Button
+            aria-label="管理规则"
+            disabled={!props.canAddFeed}
+            onClick={props.onOpenRules}
+            size="sm"
+            variant="ghost"
+          >
+            <CheckSquareIcon aria-hidden="true" data-icon="inline-start" />
+            规则
+          </Button>
         </div>
       </div>
 
@@ -2869,32 +3120,34 @@ type EntryListPaneProps = {
   onRetryTimelineSave: () => void;
   selection: Extract<
     WorkspaceSelection,
-    { kind: 'inbox' | 'unread' | 'favorite' | 'later' | 'archive' | 'feed' | 'folder' | 'search' }
+    {
+      kind: 'inbox' | 'unread' | 'favorite' | 'later' | 'archive' | 'feed' | 'folder' | 'search' | 'saved-search';
+    }
   >;
   showAddFeed: boolean;
 };
 
 function EntryListPane(props: EntryListPaneProps): ReactElement {
-  const searchCapability =
-    props.selection.kind === 'search' && props.searchStatus !== null
-      ? props.searchStatus[props.selection.retrieval]
-      : null;
+  const retrieval = searchRetrievalForSelection(props.selection);
+  const searchCapability = retrieval === null || props.searchStatus === null ? null : props.searchStatus[retrieval];
   const title =
     props.selection.kind === 'search'
       ? `搜索：${props.selection.query}`
-      : props.selection.kind === 'inbox'
-        ? '收件箱'
-        : props.selection.kind === 'unread'
-          ? '未读'
-          : props.selection.kind === 'favorite'
-            ? '收藏'
-            : props.selection.kind === 'later'
-              ? '稍后读'
-              : props.selection.kind === 'archive'
-                ? '归档'
-                : props.selection.kind === 'folder'
-                  ? (props.folder?.name ?? '文件夹')
-                  : (props.feed?.title ?? '来源条目');
+      : props.selection.kind === 'saved-search'
+        ? `保存搜索：${props.selection.savedSearch.name}`
+        : props.selection.kind === 'inbox'
+          ? '收件箱'
+          : props.selection.kind === 'unread'
+            ? '未读'
+            : props.selection.kind === 'favorite'
+              ? '收藏'
+              : props.selection.kind === 'later'
+                ? '稍后读'
+                : props.selection.kind === 'archive'
+                  ? '归档'
+                  : props.selection.kind === 'folder'
+                    ? (props.folder?.name ?? '文件夹')
+                    : (props.feed?.title ?? '来源条目');
 
   return (
     <section className="relative flex min-h-0 min-w-0 flex-col border-r bg-background" data-testid="entries-pane">
@@ -2905,6 +3158,11 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
             <h1 className="truncate font-serif text-xl font-semibold tracking-[-0.02em]">{title}</h1>
             {props.selection.kind === 'search' ? (
               <Badge variant="outline">{searchModeLabel(props.selection.retrieval)}</Badge>
+            ) : props.selection.kind === 'saved-search' ? (
+              <>
+                <Badge variant="outline">v{props.selection.savedSearch.version}</Badge>
+                {retrieval === null ? null : <Badge variant="outline">{searchModeLabel(retrieval)}</Badge>}
+              </>
             ) : null}
             {props.activeTagCount === 0 ? null : <Badge variant="secondary">标签 × {props.activeTagCount}</Badge>}
           </div>
@@ -2982,14 +3240,14 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
           <NoticeAlert notice={props.readingCountsError} />
         </div>
       )}
-      {props.selection.kind !== 'search' || searchCapability === null || searchCapability.status === 'ready' ? null : (
+      {retrieval === null || searchCapability === null || searchCapability.status === 'ready' ? null : (
         <div className="border-b p-3">
           <SearchCapabilityAlert
             capability={searchCapability}
             dirtyEntryCount={props.searchStatus?.dirtyEntryCount ?? 0}
             isRebuilding={props.isRebuildingSearch}
             onRebuild={props.onRebuildSearch}
-            retrieval={props.selection.retrieval}
+            retrieval={retrieval}
           />
         </div>
       )}
@@ -3004,7 +3262,7 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
         </div>
       )}
       {props.error === null ||
-      (props.selection.kind === 'search' && searchCapability !== null && searchCapability.status !== 'ready') ? null : (
+      (retrieval !== null && searchCapability !== null && searchCapability.status !== 'ready') ? null : (
         <div className="border-b p-3">
           <NoticeAlert notice={props.error} />
           <Button className="mt-2" onClick={props.onRetry} size="sm" variant="outline">
@@ -3015,7 +3273,7 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
       )}
 
       <ScrollArea className="min-h-0 flex-1" viewportRef={props.scrollContainerRef}>
-        {props.selection.kind === 'search' && searchCapability !== null && searchCapability.status !== 'ready' ? (
+        {retrieval !== null && searchCapability !== null && searchCapability.status !== 'ready' ? (
           <div className="flex min-h-full flex-col items-center justify-center px-8 py-12 text-center text-muted-foreground">
             {searchCapability.status === 'building' ? (
               <Spinner className="size-6" />
@@ -3029,10 +3287,16 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
             </p>
           </div>
         ) : props.isLoading ? (
-          <EntryListSkeleton isSearch={props.selection.kind === 'search'} />
+          <EntryListSkeleton isSearch={props.selection.kind === 'search' || props.selection.kind === 'saved-search'} />
         ) : props.entries.length === 0 ? (
           <EntryListEmpty
-            searchQuery={props.selection.kind === 'search' ? props.selection.query : null}
+            searchQuery={
+              props.selection.kind === 'search'
+                ? props.selection.query
+                : props.selection.kind === 'saved-search'
+                  ? props.selection.savedSearch.name
+                  : null
+            }
             showAddFeed={props.showAddFeed}
           />
         ) : (
@@ -3076,7 +3340,7 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
                     {entry.summary === null ? null : (
                       <p className="mt-1.5 line-clamp-2 text-xs leading-5 text-muted-foreground">{entry.summary}</p>
                     )}
-                    {props.selection.kind !== 'search' ? null : (
+                    {props.selection.kind !== 'search' && props.selection.kind !== 'saved-search' ? null : (
                       <SearchHitExplanation hit={props.searchHits.get(entry.id) ?? null} />
                     )}
                     <div className="mt-2.5 flex items-center gap-2 font-mono text-[10px] text-muted-foreground">
@@ -3624,6 +3888,9 @@ function ArticlePane(props: ArticlePaneProps): ReactElement {
               </div>
               <div className="mt-6">
                 <EntryTagPicker entryId={article.id} onConfirmed={props.onTagsChanged} />
+              </div>
+              <div className="mt-3">
+                <EntryRuleDecision entryId={article.id} />
               </div>
               {props.commandFailure === null ? null : (
                 <div className="mt-6">
@@ -4682,6 +4949,21 @@ function refreshResultTitle(result: RefreshFeedResponse['data']): string {
     return `修订 ${result.revisedEntryCount} 篇条目`;
   }
   return result.status === 'not-modified' ? '服务器确认没有更新' : '完成检查，没有内容变化';
+}
+
+function appendRuleEvaluationStatus(description: string, result: RefreshFeedResponse['data']): string {
+  if (result.ruleEvaluationStatus === 'pending') return `${description}；规则等待当前索引发布后评估`;
+  if (result.ruleEvaluationStatus === 'failed-to-enqueue') return `${description}；规则评估未入队`;
+  return description;
+}
+
+function ruleEvaluationPartialNotice(result: RefreshFeedResponse['data']): Notice | null {
+  if (result.ruleEvaluationStatus !== 'failed-to-enqueue') return null;
+  return {
+    kind: 'error',
+    title: '内容已保存，但规则评估未入队',
+    description: '文章内容已经提交；规则决策尚未产生，请在规则管理中预览、应用或查看失败历史。',
+  };
 }
 
 function formatTimestamp(value: number | null): string {

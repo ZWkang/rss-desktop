@@ -221,6 +221,7 @@ describe('shared contracts', () => {
           insertedEntryCount: 1,
           revisedEntryCount: 0,
           unchangedEntryCount: 0,
+          ruleEvaluationStatus: 'pending',
         },
       }).data.feed,
     ).toEqual(feed);
@@ -236,6 +237,7 @@ describe('shared contracts', () => {
           insertedEntryCount: 0,
           revisedEntryCount: 0,
           unchangedEntryCount: 1,
+          ruleEvaluationStatus: 'not-needed',
         },
       }).data.status,
     ).toBe('unchanged');
@@ -249,6 +251,7 @@ describe('shared contracts', () => {
           insertedEntryCount: 0,
           revisedEntryCount: 0,
           unchangedEntryCount: 0,
+          ruleEvaluationStatus: 'not-needed',
         },
       }).data.status,
     ).toBe('not-modified');

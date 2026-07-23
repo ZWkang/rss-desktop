@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 
 import { createDatabase, type AgentCollabDatabase } from './client';
 import { createFeedRepository } from './feed-repository';
+import { createSavedSearchRuleRepository } from './saved-search-rule-repository';
 import { createTagRepository, TagRepositoryError } from './tag-repository';
 
 const FEED: Feed = {
@@ -139,6 +140,24 @@ describe('tag repository', () => {
       command: 'add',
       nowMs: 22,
     });
+    const definitions = createSavedSearchRuleRepository(database!.connection);
+    const query = {
+      queryVersion: 1 as const,
+      text: null,
+      filter: { type: 'tags-all' as const, tagIds: [tag.id] },
+      sort: { kind: 'created-at' as const, direction: 'desc' as const },
+      limit: 50,
+    };
+    definitions.createSavedSearch({ id: 'saved-1', name: 'Tech search', query, nowMs: 22 });
+    definitions.createRule({
+      id: 'rule-1',
+      name: 'Tech rule',
+      priority: 1,
+      enabled: true,
+      decision: 'keep',
+      query,
+      nowMs: 22,
+    });
 
     try {
       repository.deleteTag(tag.id, tag.version);
@@ -148,20 +167,27 @@ describe('tag repository', () => {
         code: 'TAG_IN_USE',
         entryAssignmentCount: 2,
         feedDefaultCount: 1,
+        savedSearchReferenceCount: 1,
+        ruleReferenceCount: 1,
       });
     }
+    expect(definitions.getSavedSearch('saved-1')).not.toBeNull();
     repository.commandEntryTags({
       entryIds: [ENTRY_A.id, ENTRY_B.id],
       tagIds: [tag.id],
       command: 'remove',
       nowMs: 23,
     });
+    expect(definitions.getSavedSearch('saved-1')).not.toBeNull();
     repository.commandFeedDefaultTags({
       feedId: FEED.id,
       tagIds: [tag.id],
       command: 'remove',
       nowMs: 24,
     });
+    expect(definitions.getSavedSearch('saved-1')).not.toBeNull();
+    definitions.deleteSavedSearch('saved-1', 1);
+    definitions.deleteRule('rule-1', 1, 24);
     expect(() => repository.deleteTag(tag.id, 2)).toThrow(TagRepositoryError);
     expect(repository.deleteTag(tag.id, 1)).toEqual({ tagId: tag.id, expectedVersion: 1 });
   });

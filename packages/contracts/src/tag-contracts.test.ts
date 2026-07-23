@@ -278,6 +278,8 @@ describe('tag contracts', () => {
           requestId: 'request-2',
           entryAssignmentCount: 2,
           feedDefaultCount: 1,
+          savedSearchReferenceCount: 1,
+          ruleReferenceCount: 1,
         },
       }).error.feedDefaultCount,
     ).toBe(1);

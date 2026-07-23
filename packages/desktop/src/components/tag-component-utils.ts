@@ -5,7 +5,7 @@ export function tagErrorMessage(error: unknown): string {
     const references =
       error.entryAssignmentCount === undefined || error.feedDefaultCount === undefined
         ? ''
-        : `；文章引用 ${error.entryAssignmentCount}，默认标签引用 ${error.feedDefaultCount}`;
+        : `；文章引用 ${error.entryAssignmentCount}，默认标签引用 ${error.feedDefaultCount}，保存搜索引用 ${error.savedSearchReferenceCount ?? 0}，规则引用 ${error.ruleReferenceCount ?? 0}`;
     return `${error.message}${references}（请求 ID：${error.requestId}）`;
   }
   return error instanceof Error ? error.message : String(error);
