@@ -1,2 +1,11 @@
-{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `python3 .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
-{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"检查公网发布、提交身份、本机路径与 Git 历史卫生。"}
+{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"约束任务文档、实现和提交身份不包含真实邮箱或本机绝对路径。"}
+{"file":".trellis/spec/shared/index.md","reason":"遵守跨包边界、失败显式、P3 产品边界和全仓质量门。"}
+{"file":".trellis/spec/shared/local-search.md","reason":"复用确定性文本派生经验，并保持 group cursor 与 P2 Entry search cursor 分离。"}
+{"file":".trellis/spec/shared/reading-state.md","reason":"确保聚合不合并 Entry，也不共享或覆盖各成员阅读事实。"}
+{"file":".trellis/spec/server/backend/index.md","reason":"遵守 migration、真实 SQLite、route/service 分层与稳定错误约定。"}
+{"file":".trellis/spec/contracts/backend/index.md","reason":"为 HTTP 生产者定义严格 group/member/source/score/reason 契约。"}
+{"file":".trellis/spec/contracts/frontend/index.md","reason":"要求 Desktop action 在组件前解析并绑定跨边界身份。"}
+{"file":".trellis/spec/desktop/frontend/index.md","reason":"遵守类型化 IPC/action、共享 UI 热区和真实桌面验证边界。"}
+{"file":".trellis/spec/guides/code-reuse-thinking-guide.md","reason":"在新增契约、错误、IPC 和文本处理前复用既有唯一拥有者。"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"按 Contracts 到 Server、IPC、Desktop 的真实数据流实现和验收。"}
+{"file":".trellis/tasks/07-23-p3-near-duplicate-clustering/research/repository-and-algorithm-evidence.md","reason":"提供 revision-bound 正文选择、确定性算法、阈值、重建和手动纠正边界。"}

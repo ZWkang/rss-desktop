@@ -1,2 +1,10 @@
-{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `python3 .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
-{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"检查公网发布、提交身份、本机路径与 Git 历史卫生。"}
+{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"将当前内容、Git identity、历史和提交消息卫生作为阻断门。"}
+{"file":".trellis/spec/shared/index.md","reason":"复核包边界、显式失败、P3/P5 边界和全仓质量门。"}
+{"file":".trellis/spec/shared/local-search.md","reason":"复核聚合没有复用错误的 Entry cursor，也没有破坏本地搜索投影。"}
+{"file":".trellis/spec/shared/reading-state.md","reason":"复核各 member 的阅读、集合和位置事实完全独立。"}
+{"file":".trellis/spec/server/backend/index.md","reason":"复核真实 SQLite migration、事务重建、route 错误和重启行为。"}
+{"file":".trellis/spec/contracts/backend/index.md","reason":"复核 group/member/source/score/reason 的生产者契约与非法输入。"}
+{"file":".trellis/spec/contracts/frontend/index.md","reason":"复核 Desktop action 解析和请求/响应 generation 身份绑定。"}
+{"file":".trellis/spec/desktop/frontend/index.md","reason":"复核聚合界面的 IPC 边界、错误状态和真实 packaged Electron 验收。"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"复核 revision/content 到派生聚合再到 Desktop 的完整链路。"}
+{"file":".trellis/tasks/07-23-p3-near-duplicate-clustering/research/repository-and-algorithm-evidence.md","reason":"以已确认算法版本、阈值、complete-link、last-confirmed 和手动纠正边界检查实现。"}
