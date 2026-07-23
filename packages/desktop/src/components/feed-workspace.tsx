@@ -2644,7 +2644,7 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
                     <Checkbox
                       aria-label={`选择 ${entry.title}`}
                       checked={isChecked}
-                      className="ml-4 mt-4"
+                      className="ml-4 mt-4 size-4 border-foreground/45 bg-background shadow-sm"
                       onCheckedChange={() => props.onToggleEntrySelection(entry.id)}
                     />
                   ) : null}
@@ -3541,18 +3541,22 @@ function ScopeCommandDialogContent({
         <div className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
           <Spinner /> 正在预检未读文章数量
         </div>
-      ) : state.candidateCount === null ? null : (
+      ) : state.candidateCount === null ? null : state.candidateCount === 0 ? (
+        <p className="py-4 text-sm text-muted-foreground">当前范围内没有未读文章,无需标记。</p>
+      ) : (
         <p className="py-4 text-sm">将标记 {state.candidateCount} 篇未读文章</p>
       )}
       {state.notice === null ? null : <NoticeAlert notice={state.notice} />}
       <DialogFooter>
         <Button disabled={state.isCommitting} onClick={onCancel} type="button" variant="outline">
-          取消
+          {state.candidateCount === 0 ? '关闭' : '取消'}
         </Button>
-        <Button disabled={state.candidateCount === null || state.isCommitting} onClick={onConfirm} type="button">
-          {state.isCommitting ? <Spinner data-icon="inline-start" /> : null}
-          {state.candidateCount === null ? '等待预检' : `确认标记 ${state.candidateCount} 篇`}
-        </Button>
+        {state.candidateCount === 0 ? null : (
+          <Button disabled={state.candidateCount === null || state.isCommitting} onClick={onConfirm} type="button">
+            {state.isCommitting ? <Spinner data-icon="inline-start" /> : null}
+            {state.candidateCount === null ? '等待预检' : `确认标记 ${state.candidateCount} 篇`}
+          </Button>
+        )}
       </DialogFooter>
     </DialogContent>
   );
