@@ -51,6 +51,7 @@
 - `007_folder_editing` 补齐 Folder 层级约束。rename/move 必须在一个 transaction 内先给受影响子树写入临时唯一 key，再按 parent -> child 写入最终 `path_key`；同级重名、缺父级和移动成环显式失败，不能留下半搬迁子树。
 - `008_reading_positions` 在 007 后创建 `entry_reading_positions` 与 `reading_scope_positions`。正文 progress 必须受 `0..1` check 约束；scope kind/ref 必须一致；Entry 删除级联正文位置并将 scope anchor 置空。迁移测试从真实只到 007 的文件库升级，验证旧 reading facts、幂等 initialize 与 close/reopen。
 - `009_entry_search_documents` 在 008 后创建六列 NOT NULL 的 Entry projection。initialize 在 migration 后用真实 transaction 补齐旧 Entry，并逐行重新派生、校验缺失/篡改/孤儿 projection；失败按 migration stage 阻止 sidecar ready、关闭连接。真实 008 文件升级测试必须保留 reading/position facts 并验证幂等重开。
+- `010_entry_revisions` 的旧 Entry 首版回填必须与 migration 010 schema 和 migration 记录处于同一 transaction；010 已记录后 initialize 只做完整性校验，缺失 revision 必须阻断启动，不能把已丢失历史静默重建为 sequence 1。
 - OPML 确认导入先用一个 transaction 批量 get-or-create 全部显式 `folderPaths`，再逐项处理 Feed。任一路径创建失败时整批 Folder 回滚；后续 Feed 失败不删除已经确认的空文件夹层级。
 - Folder 阅读范围使用同一个 recursive CTE predicate 覆盖目标 Folder 与全部后代，并复用于 page、scope unread count、mark-read preview 与 commit。不得为四条路径分别实现层级遍历。
 - inbox/unread/feed/folder 查询统一排除 archived；favorite 包含已归档收藏，later 要求 saved-for-later 且未归档，archive 只含归档。前三个集合范围按各自 timestamp DESC、entry_id DESC 排序，其余范围按 Entry created time DESC、id DESC；游标必须绑定完整 scope，不能跨范围复用。

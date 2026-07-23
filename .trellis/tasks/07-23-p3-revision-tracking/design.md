@@ -59,10 +59,11 @@ Checkpoint A 的唯一扩展点是 `createFeedRepository(connection, { transacti
 - revision ID 由 `entry.id + sequenceNo + contentHash` 的长度明确序列化结果计算 SHA-256；相同已提交版本跨重开不变化，事务重试也不会产生另一 identity。
 - Feed/Entry 删除沿现有外键级联删除 revision；P3 不提供单独删除 revision 的公共接口。
 
-迁移语句只建表和索引。`initializeDatabase()` 在全部 schema migration 后先运行
-`materializeEntryRevisions()`，再运行现有 `materializeEntrySearchDocuments()`：
+迁移语句只建表和索引。首次应用 migration 010 时，`initializeDatabase()` 在记录
+010 已应用前于同一 transaction 运行 `materializeEntryRevisions()`；010 已记录后的启动只运行
+revision 完整性校验，再运行现有 `materializeEntrySearchDocuments()`：
 
-1. 对没有 revision 的旧 Entry 以当前快照回填 sequence 1、`source_kind=feed`、`discovered_at_ms=created_at_ms`。
+1. 只在首次 009 → 010 升级中，对没有 revision 的旧 Entry 以当前快照回填 sequence 1、`source_kind=feed`、`discovered_at_ms=created_at_ms`；010 已完成后缺失 revision 属于损坏，不能自动重建。
 2. 逐 Entry 重新计算 hash，断言恰有一个 current、sequence 连续、current snapshot 与 `entries` 完全一致。
 3. 拒绝缺失、损坏、孤儿、多 current、sequence gap 或 identity/hash 不一致；整个 materializer 使用真实 transaction，失败阻止 sidecar ready 并关闭连接。
 
