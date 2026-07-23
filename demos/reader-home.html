@@ -460,10 +460,18 @@
         background: var(--muted-soft);
         flex-shrink: 0;
       }
-      .r-source-row.ok .r-source-dot { background: var(--success); }
-      .r-source-row.warn .r-source-dot { background: var(--warning); }
-      .r-source-row.err .r-source-dot { background: var(--error); }
-      .r-source-row.idle .r-source-dot { background: var(--hairline); }
+      .r-source-row.ok .r-source-dot {
+        background: var(--success);
+      }
+      .r-source-row.warn .r-source-dot {
+        background: var(--warning);
+      }
+      .r-source-row.err .r-source-dot {
+        background: var(--error);
+      }
+      .r-source-row.idle .r-source-dot {
+        background: var(--hairline);
+      }
       .r-source-row .r-source-name {
         flex: 1;
         overflow: hidden;
@@ -1173,8 +1181,12 @@
         background: var(--hover);
         color: var(--ink);
       }
-      .r-ctx-item.is-danger { color: var(--error); }
-      .r-ctx-item.is-danger i { color: var(--error); }
+      .r-ctx-item.is-danger {
+        color: var(--error);
+      }
+      .r-ctx-item.is-danger i {
+        color: var(--error);
+      }
       .r-ctx-item .r-ctx-kbd {
         margin-left: auto;
         font-family: var(--font-mono);
@@ -1353,8 +1365,8 @@
   <body>
     <div class="r-grain-overlay" aria-hidden="true"></div>
     <div class="r-fixture-note">
-      <strong>Reader home v2</strong> · 设计 fixture · 不进入产品运行时 · dial: variance 4, motion 2, density 5 · palette
-      tuned (warm-paper 家族, 位移离 AI 默认)
+      <strong>Reader home v2</strong> · 设计 fixture · 不进入产品运行时 · dial: variance 4, motion 2, density 5 ·
+      palette tuned (warm-paper 家族, 位移离 AI 默认)
     </div>
 
     <div class="r-shell">
@@ -1446,12 +1458,7 @@
             </button>
 
             <!-- Tech: expanded, contains a nested folder + rows, aggregate count -->
-            <button
-              class="r-tree-row r-folder-row"
-              data-depth="0"
-              style="--depth: 0"
-              aria-expanded="true"
-            >
+            <button class="r-tree-row r-folder-row" data-depth="0" style="--depth: 0" aria-expanded="true">
               <i class="ph ph-caret-down r-tree-caret" aria-hidden="true"></i>
               <i class="ph ph-folder-open r-folder-icon" aria-hidden="true"></i>
               <span class="r-folder-name">Tech</span>
@@ -1459,12 +1466,7 @@
             </button>
 
             <!-- Nested AI folder, expanded -->
-            <button
-              class="r-tree-row r-folder-row"
-              data-depth="1"
-              style="--depth: 1"
-              aria-expanded="true"
-            >
+            <button class="r-tree-row r-folder-row" data-depth="1" style="--depth: 1" aria-expanded="true">
               <i class="ph ph-caret-down r-tree-caret" aria-hidden="true"></i>
               <i class="ph ph-folder-open r-folder-icon" aria-hidden="true"></i>
               <span class="r-folder-name">AI</span>
@@ -1486,13 +1488,7 @@
             <!-- drop indicator: showing a drop between AI and The Verge -->
             <div class="r-drop-indicator" style="--depth: 1" aria-hidden="true"></div>
 
-            <button
-              class="r-source-row ok active"
-              data-depth="1"
-              style="--depth: 1"
-              role="option"
-              aria-selected="true"
-            >
+            <button class="r-source-row ok active" data-depth="1" style="--depth: 1" role="option" aria-selected="true">
               <i class="ph ph-dots-six-vertical r-drag-handle" aria-hidden="true"></i>
               <span class="r-source-dot" aria-hidden="true"></span>
               <span class="r-source-name">The Verge</span>
@@ -1519,12 +1515,7 @@
             </button>
 
             <!-- Standards: collapsed folder -->
-            <button
-              class="r-tree-row r-folder-row"
-              data-depth="0"
-              style="--depth: 0"
-              aria-expanded="false"
-            >
+            <button class="r-tree-row r-folder-row" data-depth="0" style="--depth: 0" aria-expanded="false">
               <i class="ph ph-caret-down r-tree-caret" aria-hidden="true"></i>
               <i class="ph ph-folder r-folder-icon" aria-hidden="true"></i>
               <span class="r-folder-name">Standards</span>
@@ -1795,8 +1786,9 @@
       <div class="r-state-card">
         <h4>Context menu · Folder</h4>
         <p class="desc">
-          在文件夹行上右键或点击 <i class="ph ph-dots-three" style="font-size: 13px; vertical-align: -2px"></i> 触发。系统文件夹
-          Uncategorized 不展示"重命名 / 删除 / 移动"。
+          在文件夹行上右键或点击
+          <i class="ph ph-dots-three" style="font-size: 13px; vertical-align: -2px"></i> 触发。系统文件夹 Uncategorized
+          不展示"重命名 / 删除 / 移动"。
         </p>
         <div class="r-state-preview plain" style="justify-content: center; align-items: flex-start; padding-top: 8px">
           <div class="r-ctx-menu" role="menu" aria-label="文件夹操作">
@@ -1841,9 +1833,7 @@
         </p>
         <div class="r-state-preview plain" style="gap: 12px; padding: 12px">
           <div class="r-delete-confirm" style="align-self: stretch">
-            <p class="r-delete-body">
-              删除文件夹 <strong>Tech</strong>?
-            </p>
+            <p class="r-delete-body">删除文件夹 <strong>Tech</strong>?</p>
             <div class="r-delete-cascade">
               <i class="ph ph-warning"></i>
               <span>包含 1 个子文件夹 · 5 个订阅，将移动到 <strong>Uncategorized</strong></span>
@@ -1902,7 +1892,9 @@
             </li>
             <li>
               <i class="ph ph-warning-circle"></i>
-              <span>删除文件夹为级联移动而非级联删除：内容上浮到父级 (顶层文件夹上浮到 <code>Uncategorized</code>)。</span>
+              <span
+                >删除文件夹为级联移动而非级联删除：内容上浮到父级 (顶层文件夹上浮到 <code>Uncategorized</code>)。</span
+              >
             </li>
           </ul>
         </div>
@@ -1911,8 +1903,8 @@
 
     <div class="r-fixture-note is-footer">
       <strong>设计说明 · 设计 fixture · 不进入产品运行时。</strong>
-      Sidebar 新增文件夹模型: 系统 <em>Uncategorized</em> 顶置 · 多层嵌套 (缩进 14px/级 + hairline 引导线) · 聚合未读数 ·
-      拖拽两种落位 (drop-into 文件夹高亮 vs. 兄弟排序蓝色指示线) · inline 新建/重命名同一控件 · 空文件夹提示 ·
+      Sidebar 新增文件夹模型: 系统 <em>Uncategorized</em> 顶置 · 多层嵌套 (缩进 14px/级 + hairline 引导线) · 聚合未读数
+      · 拖拽两种落位 (drop-into 文件夹高亮 vs. 兄弟排序蓝色指示线) · inline 新建/重命名同一控件 · 空文件夹提示 ·
       折叠通过 caret 旋转 + <code style="font-family: var(--font-mono); font-size: 10px">aria-expanded</code>. State
       gallery 展示浮层 (右键菜单 / 删除确认) 与规则速查, 主 shell 内所有可静态呈现的态已就位.
     </div>
