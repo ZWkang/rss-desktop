@@ -3,7 +3,7 @@
   "name": "p3-advanced-search",
   "title": "P3 进阶检索",
   "description": "在 P2 基础搜索上增加全文、分词、向量与相关度融合检索。",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": "server",
