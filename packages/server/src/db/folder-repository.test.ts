@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import { describe, expect, test } from 'bun:test';
 
+import { readAdvancedSearchIndexState } from '../advanced-search/generation-state';
 import { createDatabase } from './client';
 import { createFeedRepository } from './feed-repository';
 import { createFolderRepository, FolderRepositoryError, getOrCreateFolderPath } from './folder-repository';
@@ -292,6 +293,55 @@ describe('folder repository', () => {
         [child.id]: ['Target', 'Renamed', 'Child'],
         [leaf.id]: ['Target', 'Renamed', 'Child', 'Leaf'],
       });
+    } finally {
+      database.close();
+    }
+  });
+
+  test('bumps search facts only when feed or folder membership really changes', () => {
+    const database = createDatabase({ path: ':memory:' });
+    database.initialize();
+    const repository = createFolderRepository(database.connection);
+
+    try {
+      const source = repository.createFolder({ parentId: null, name: 'Source' }, 1);
+      const child = repository.createFolder({ parentId: source.id, name: 'Child' }, 2);
+      const target = repository.createFolder({ parentId: null, name: 'Target' }, 3);
+      database.connection
+        .query(
+          `INSERT INTO feeds (
+            id, url, site_url, title, description, format, folder_id,
+            last_checked_at_ms, last_successful_at_ms,
+            last_error_code, last_error_message, last_error_at_ms, created_at_ms
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          'moving-feed',
+          'https://moving.example/feed.xml',
+          null,
+          'Moving Feed',
+          null,
+          'rss',
+          null,
+          1,
+          1,
+          null,
+          null,
+          null,
+          1,
+        );
+
+      expect(readAdvancedSearchIndexState(database.connection).fact_revision).toBe(0);
+      repository.moveFolder({ folderId: child.id, parentId: target.id });
+      expect(readAdvancedSearchIndexState(database.connection).fact_revision).toBe(1);
+      repository.moveFolder({ folderId: child.id, parentId: target.id });
+      expect(readAdvancedSearchIndexState(database.connection).fact_revision).toBe(1);
+
+      repository.moveFeedToFolder({ feedId: 'moving-feed', folderId: child.id });
+      expect(readAdvancedSearchIndexState(database.connection).fact_revision).toBe(2);
+      repository.moveFeedToFolder({ feedId: 'moving-feed', folderId: child.id });
+      expect(readAdvancedSearchIndexState(database.connection).fact_revision).toBe(2);
+      expect(readAdvancedSearchIndexState(database.connection).document_revision).toBe(0);
     } finally {
       database.close();
     }

@@ -1,0 +1,9 @@
+{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"复核源码、模型资源、任务记录、提交与历史卫生。"}
+{"file":".trellis/spec/shared/index.md","reason":"复核包边界、显式失败、真实质量门与零模拟成功。"}
+{"file":".trellis/spec/shared/local-search.md","reason":"复核 P2 GET/migration 009 未改变且高级失败没有 contains fallback。"}
+{"file":".trellis/spec/contracts/backend/index.md","reason":"复核 query/hit/status/error schema 的合法与关键非法行为。"}
+{"file":".trellis/spec/contracts/frontend/index.md","reason":"复核 HTTP/IPC/Renderer 的 schema 与请求身份绑定。"}
+{"file":".trellis/spec/server/backend/index.md","reason":"复核真实 migration、FTS5、generation、事务、路由和零网络。"}
+{"file":".trellis/spec/desktop/frontend/index.md","reason":"复核唯一搜索入口、并发状态、错误展示与 packaged Electron。"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"复核 source facts 到索引、HTTP、IPC、UI 的完整链路。"}
+{"file":".trellis/tasks/07-23-p3-advanced-search/research/search-runtime-selection.md","reason":"复核依赖版本、模型 hash、维度、分块、存储、RRF 与 unavailable 门。"}

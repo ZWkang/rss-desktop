@@ -1,6 +1,7 @@
 import { accessSync, constants } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { spawn, type ChildProcessByStdio } from 'node:child_process';
+import { dirname, resolve } from 'node:path';
 import type { Readable } from 'node:stream';
 
 import {
@@ -92,6 +93,7 @@ export function createLocalServiceManager(options: CreateLocalServiceManagerOpti
           ...process.env,
           DATABASE_PATH: options.databasePath,
           MEDIA_CACHE_PATH: options.mediaCachePath,
+          SEARCH_RESOURCES_PATH: resolve(dirname(options.entrypointPath), 'search-resources'),
           LOCAL_API_TOKEN: localApiToken,
           NODE_ENV: 'production',
           SERVER_HOST: '127.0.0.1',

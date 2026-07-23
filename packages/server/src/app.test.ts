@@ -1,13 +1,22 @@
-import { apiErrorResponseSchema, healthResponseSchema, serviceIndexResponseSchema } from '@agent-collab/contracts';
+import {
+  apiErrorResponseSchema,
+  healthResponseSchema,
+  serviceIndexResponseSchema,
+  tagListResponseSchema,
+} from '@agent-collab/contracts';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
 import { createApp } from './app';
+import { createContentService } from './content/service';
 import { createDatabase, type AgentCollabDatabase } from './db/client';
+import { createContentRepository } from './db/content-repository';
 import { createFeedRepository } from './db/feed-repository';
 import { createFolderRepository, type FolderRepository } from './db/folder-repository';
 import { createReadingRepository } from './db/reading-repository';
 import { createReadingDataRepository } from './db/reading-data-repository';
+import { createRevisionRepository } from './db/revision-repository';
 import { createSearchRepository } from './db/search-repository';
+import { createTagRepository } from './db/tag-repository';
 import { createFeedDiscoveryService } from './feed/discovery-service';
 import { createFeedService, type FeedService } from './feed/service';
 import { normalizeFeedUrl } from './feed/fetcher';
@@ -16,7 +25,11 @@ import type { MediaService } from './media/service';
 import { createOpmlService, type OpmlService } from './opml/service';
 import { createReadingService, type ReadingService } from './reading/service';
 import { createReadingDataService } from './reading-data/service';
+import { createRevisionService } from './revision/service';
 import { createSearchService } from './search/service';
+import { createTagService } from './tag/service';
+import type { AdvancedSearchService } from './advanced-search/service';
+import { createDuplicateGroupService, type DuplicateGroupService } from './duplicate/service';
 import type { ServerConfig } from './types';
 
 const testConfig: ServerConfig = {
@@ -63,10 +76,15 @@ beforeAll(() => {
 
 afterAll(() => database.close());
 
-function createTestApp(config: ServerConfig = testConfig) {
+function createTestApp(
+  config: ServerConfig = testConfig,
+  advancedSearchService?: AdvancedSearchService,
+  duplicateGroupService?: DuplicateGroupService,
+) {
   return createApp({
     config,
     logger: noopLogger,
+    contentService: createContentService({ repository: createContentRepository(database.connection) }),
     feedDiscoveryService: createFeedDiscoveryService(),
     feedService,
     folderRepository,
@@ -77,7 +95,13 @@ function createTestApp(config: ServerConfig = testConfig) {
       normalizeFeedUrl,
     }),
     readingService,
+    revisionService: createRevisionService({
+      repository: createRevisionRepository(database.connection),
+    }),
     searchService: createSearchService({ repository: createSearchRepository(database.connection) }),
+    advancedSearchService,
+    tagService: createTagService({ repository: createTagRepository(database.connection) }),
+    duplicateGroupService,
   });
 }
 
@@ -95,6 +119,19 @@ describe('createApp', () => {
       '/api/feed-discovery',
       '/api/feeds',
       '/api/entries',
+      '/api/entries/:entryId/content',
+      '/api/entries/:entryId/content/extraction',
+      '/api/entries/:entryId/revisions',
+      '/api/entries/:entryId/revisions/:revisionId',
+      '/api/tags',
+      '/api/tags/:tagId',
+      '/api/entries/:entryId/tags',
+      '/api/entries/:entryId/tags/commands',
+      '/api/entries/tags/batch-commands',
+      '/api/feeds/:feedId/default-tags',
+      '/api/feeds/:feedId/default-tags/commands',
+      '/api/feeds/:feedId/default-tags/backfill/preview',
+      '/api/feeds/:feedId/default-tags/backfill',
       '/api/folders',
       '/api/folders/:folderId',
       '/api/feeds/:feedId/folder',
@@ -130,6 +167,19 @@ describe('createApp', () => {
       '/api/feed-discovery',
       '/api/feeds',
       '/api/entries',
+      '/api/entries/:entryId/content',
+      '/api/entries/:entryId/content/extraction',
+      '/api/entries/:entryId/revisions',
+      '/api/entries/:entryId/revisions/:revisionId',
+      '/api/tags',
+      '/api/tags/:tagId',
+      '/api/entries/:entryId/tags',
+      '/api/entries/:entryId/tags/commands',
+      '/api/entries/tags/batch-commands',
+      '/api/feeds/:feedId/default-tags',
+      '/api/feeds/:feedId/default-tags/commands',
+      '/api/feeds/:feedId/default-tags/backfill/preview',
+      '/api/feeds/:feedId/default-tags/backfill',
       '/api/folders',
       '/api/folders/:folderId',
       '/api/feeds/:feedId/folder',
@@ -152,6 +202,54 @@ describe('createApp', () => {
       '/api/reading/anchor-window',
       '/api/reading/search',
     ]);
+  });
+
+  test('mounts the Tag service on the production API route tree', async () => {
+    const response = await createTestApp().request('/api/tags');
+    const parsed = tagListResponseSchema.parse(await response.json());
+
+    expect(response.status).toBe(200);
+    expect(parsed.data.tags).toEqual([]);
+  });
+
+  test('registers advanced search status and rebuild only when the advanced service is mounted', async () => {
+    const advancedSearchService: AdvancedSearchService = {
+      queryEntries: async () => {
+        throw new Error('Advanced query is not requested by the service index test');
+      },
+      getStatus: () => {
+        throw new Error('Advanced status is not requested by the service index test');
+      },
+      rebuild: async () => {
+        throw new Error('Advanced rebuild is not requested by the service index test');
+      },
+    };
+    const root = serviceIndexResponseSchema.parse(
+      await (await createTestApp(testConfig, advancedSearchService).request('/')).json(),
+    );
+    const api = serviceIndexResponseSchema.parse(
+      await (await createTestApp(testConfig, advancedSearchService).request('/api')).json(),
+    );
+
+    expect(root.data.endpoints).toContain('/api/reading/search/status');
+    expect(root.data.endpoints).toContain('/api/reading/search/rebuild');
+    expect(api.data.endpoints).toContain('/api/reading/search/status');
+    expect(api.data.endpoints).toContain('/api/reading/search/rebuild');
+  });
+
+  test('registers duplicate group list, status, and rebuild only when the service is mounted', async () => {
+    const duplicateGroupService = createDuplicateGroupService({ connection: database.connection });
+    const root = serviceIndexResponseSchema.parse(
+      await (await createTestApp(testConfig, undefined, duplicateGroupService).request('/')).json(),
+    );
+    const api = serviceIndexResponseSchema.parse(
+      await (await createTestApp(testConfig, undefined, duplicateGroupService).request('/api')).json(),
+    );
+
+    for (const endpoint of ['/api/duplicate-groups', '/api/duplicate-groups/status', '/api/duplicate-groups/rebuild']) {
+      expect(root.data.endpoints).toContain(endpoint);
+      expect(api.data.endpoints).toContain(endpoint);
+    }
   });
 
   test('responds to health checks with real configuration and request context', async () => {

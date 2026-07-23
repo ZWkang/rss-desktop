@@ -1,0 +1,4 @@
+{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"检查公网发布、提交身份、本机路径与 Git 历史卫生。"}
+{"file":".trellis/spec/shared/index.md","reason":"复核 P3 子任务的包边界、产品事实与全仓质量门。"}
+{"file":".trellis/spec/shared/local-search.md","reason":"复核 P3 没有重复或破坏 P2 基础搜索闭环。"}
+{"file":".trellis/spec/shared/reading-state.md","reason":"复核派生正文、标签、修订和聚合不改变阅读事实。"}

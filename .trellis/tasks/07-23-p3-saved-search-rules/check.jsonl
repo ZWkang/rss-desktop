@@ -1,0 +1,12 @@
+{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"阻断真实路径、非批准身份、敏感内容和历史残留。"}
+{"file":".trellis/spec/shared/index.md","reason":"检查跨包契约唯一来源、失败暴露和全仓质量门。"}
+{"file":".trellis/spec/contracts/backend/index.md","reason":"检查 strict schemas、非法输入和无平行类型。"}
+{"file":".trellis/spec/contracts/frontend/index.md","reason":"检查 Desktop response parse 与请求身份绑定。"}
+{"file":".trellis/spec/server/backend/index.md","reason":"检查 migration、真实 SQLite、事务、路由和 request ID。"}
+{"file":".trellis/spec/server/index.md","reason":"检查 search/reading 复用、完整性、错误映射和测试边界。"}
+{"file":".trellis/spec/desktop/frontend/index.md","reason":"检查 standalone UI、失败状态、打包验证和共享热区边界。"}
+{"file":".trellis/spec/desktop/index.md","reason":"检查 IPC/action/Renderer 隔离、无不可用入口和 E2E 合同。"}
+{"file":".trellis/spec/shared/local-search.md","reason":"检查查询纯读取、稳定分页、无网络和旧响应失效。"}
+{"file":".trellis/spec/shared/reading-state.md","reason":"证明 RuleDecision 不改 reading facts、默认范围或命令语义。"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"审查 schema、producer、consumer 与真实边界端到端一致。"}
+{"file":".trellis/tasks/07-23-p3-saved-search-rules/research/repository-evidence.md","reason":"按冻结决策和依赖门审查实现，无临时 AST、迁移或 fallback。"}

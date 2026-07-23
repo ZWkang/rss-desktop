@@ -5,11 +5,27 @@ import path from 'node:path';
 
 import { chromium, expect, type Browser, type Page, test } from '@playwright/test';
 import { findLatestBuild, parseElectronApp } from 'electron-playwright-helpers';
+import { z } from 'zod';
 
 import packageJson from '../../../package.json';
 
 const LIVE_FEED_URL = 'https://www.ruanyifeng.com/blog/atom.xml';
 const LIVE_FEED_TITLE = '阮一峰的网络日志';
+const SAVED_SEARCH_NAME = '阮一峰文章';
+const RULE_NAME = '保留收件箱文章';
+const CONTROLLED_REVISION_FEED_TITLE = '受控修订 Feed';
+const CONTROLLED_REVISION_ENTRY_TITLE = '受控修订文章';
+const CONTROLLED_DUPLICATE_FEED_TITLE = '受控重复 Feed';
+const controlledRevisionSeedSchema = z
+  .object({
+    duplicateFeedTitle: z.string(),
+    duplicateGroupCount: z.number().int().positive(),
+    duplicateMemberCount: z.number().int().positive(),
+    entryTitle: z.string(),
+    feedTitle: z.string(),
+    sequenceNumbers: z.array(z.number().int().positive()),
+  })
+  .strict();
 const userDataDirectory = mkdtempSync(path.join(tmpdir(), 'agent-collab-packaged-e2e-'));
 const pageErrors: string[] = [];
 
@@ -60,6 +76,10 @@ test.describe.serial('packaged local application', () => {
     expect(sidebarBrandBox?.y).toBeGreaterThanOrEqual(36);
     expect(titlebarContentBox?.x).toBeGreaterThanOrEqual(84);
     await expect(page.getByRole('heading', { level: 2, name: '还没有可阅读的条目' })).toBeVisible();
+    await page.getByRole('button', { name: '标签筛选' }).click();
+    const tagDialog = page.getByRole('dialog', { name: '标签筛选与管理' });
+    await expect(tagDialog.getByText('暂无标签。创建第一个标签后即可整理文章。')).toBeVisible();
+    await page.keyboard.press('Escape');
     await page.getByRole('button', { name: '设置' }).click();
     await expect(page.getByRole('heading', { level: 1, name: '设置' })).toBeVisible();
     await expect(page.getByTestId('app-version')).toHaveText(`v${packageJson.version}`);
@@ -100,6 +120,13 @@ test.describe.serial('packaged local application', () => {
     await expect(subscriptionToast.getByText(/新增 \d+ 篇条目/)).toBeVisible();
     await subscriptionToast.getByRole('button', { name: '关闭提醒' }).click();
     await expect(subscriptionToast).not.toBeVisible();
+    await expect(page.getByTestId('article-pane').getByRole('button', { name: '管理文章标签' })).toBeVisible();
+    await expect(
+      page
+        .getByTestId('article-pane')
+        .getByText(/Feed HTML|Feed 文本|Feed 摘要|无正文/)
+        .first(),
+    ).toBeVisible({ timeout: 30_000 });
 
     await page.getByTestId('sidebar-add-feed').click();
     const duplicateDialog = page.getByRole('dialog', { name: '添加订阅' });
@@ -107,14 +134,16 @@ test.describe.serial('packaged local application', () => {
     await duplicateInput.fill(LIVE_FEED_URL);
     await expect(duplicateInput).toHaveValue(LIVE_FEED_URL);
     await duplicateDialog.getByRole('button', { name: '查找订阅' }).click();
-    await expect(page.getByText('这个来源已经在订阅列表中')).toBeVisible();
+    await expect(page.getByText('这个来源已经在订阅列表中')).toBeVisible({ timeout: 30_000 });
 
     await page.getByRole('button', { name: '刷新来源' }).click();
     const refreshNotice = page
       .locator('[data-sonner-toast] [data-title]')
-      .filter({ hasText: /服务器确认没有更新|完成检查但没有新条目|新增 \d+ 篇条目/ });
+      .filter({ hasText: /服务器确认没有更新|完成检查，没有内容变化|新增 \d+ 篇条目/ });
     await expect(refreshNotice).toBeVisible({ timeout: 30_000 });
     await expect(refreshNotice).not.toBeVisible({ timeout: 5_000 });
+    await page.getByRole('button', { name: '全部来源 1' }).click();
+    await expect(page.getByRole('heading', { name: 'Feed 默认标签' })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('p1-feed-subscription.png'), fullPage: true });
 
     await closePackagedApp(browser, packagedApp);
@@ -131,17 +160,161 @@ test.describe.serial('packaged local application', () => {
     }
     const restoredEntryTitle = restoredEntryLabel.slice('阅读条目 '.length);
     const searchbox = page.getByRole('searchbox', { name: '搜索已保存文章' });
+    await expect(page.getByRole('combobox', { name: '搜索模式' })).toHaveText('混合');
     await searchbox.fill(restoredEntryTitle);
     await searchbox.press('Enter');
     await expect(page.getByRole('heading', { name: `搜索：${restoredEntryTitle}` })).toBeVisible();
     const searchResult = page.getByRole('button', { name: restoredEntryLabel });
-    await expect(searchResult).toBeVisible();
+    await expect(searchResult).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByLabel(/搜索解释 排名 \d+/).first()).toContainText(/词法|语义/);
     await expect(page.getByRole('heading', { name: '选择一篇文章开始阅读' })).toBeVisible();
     await searchResult.click();
     await expect(page.getByTestId('article-pane').getByRole('heading', { level: 1 })).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('p3-advanced-search.png'), fullPage: true });
+
+    await page.getByRole('button', { name: '管理保存搜索' }).click();
+    const savedSearchManager = page.getByRole('dialog', { name: '保存搜索管理' });
+    await expect(savedSearchManager).toBeVisible();
+    await savedSearchManager.getByRole('button', { name: '新建', exact: true }).click();
+    const savedSearchEditor = page.getByRole('dialog', { name: '新建保存搜索' });
+    await savedSearchEditor.getByRole('textbox', { name: '名称' }).fill(SAVED_SEARCH_NAME);
+    await savedSearchEditor.getByRole('button', { name: '保存', exact: true }).click();
+    await expect(savedSearchManager.getByText(SAVED_SEARCH_NAME, { exact: true })).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('p3-saved-search-management.png'), fullPage: true });
+    await savedSearchManager.getByRole('button', { name: '打开结果' }).click();
+    await expect(page.getByRole('heading', { name: `保存搜索：${SAVED_SEARCH_NAME}` })).toBeVisible();
+    await expect(page.getByRole('button', { name: restoredEntryLabel })).toBeVisible({ timeout: 60_000 });
+
+    await page.getByRole('button', { name: '管理规则' }).click();
+    const ruleManager = page.getByRole('dialog', { name: '规则管理' });
+    await expect(ruleManager).toBeVisible();
+    await ruleManager.getByRole('button', { name: '创建第一条规则' }).click();
+    const ruleEditor = page.getByRole('dialog', { name: '新建规则' });
+    await ruleEditor.getByRole('textbox', { name: '名称' }).fill(RULE_NAME);
+    await ruleEditor.getByRole('button', { name: '保存', exact: true }).click();
+    await expect(ruleManager.getByText(new RegExp(`1\\. ${RULE_NAME}`))).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('p3-rule-management.png'), fullPage: true });
+    await ruleManager.getByRole('button', { name: '预览全部历史规则' }).click();
+    const rulePreview = page.getByRole('dialog', { name: '规则评估预览' });
+    await expect(rulePreview.getByText(/候选 \d+/)).toBeVisible({ timeout: 60_000 });
+    await page.screenshot({ path: testInfo.outputPath('p3-rule-preview.png'), fullPage: true });
+    await rulePreview.getByRole('button', { name: '关闭', exact: true }).first().click();
+    await ruleManager.getByRole('button', { name: '评估历史' }).click();
+    const ruleHistory = page.getByRole('dialog', { name: '规则评估历史' });
+    await expect(ruleHistory.getByText('Feed 变化').first()).toBeVisible();
+    await expect(ruleHistory.getByText('成功', { exact: true }).first()).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('p3-rule-history.png'), fullPage: true });
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('reads controlled revision history and independent duplicate members from app.asar after restart', async () => {
+    await closePackagedApp(browser, packagedApp);
+    const seeded = await seedControlledRevisionHistory(path.join(userDataDirectory, 'agent-collab.sqlite'));
+    expect(seeded.feedTitle).toBe(CONTROLLED_REVISION_FEED_TITLE);
+    expect(seeded.entryTitle).toBe(CONTROLLED_REVISION_ENTRY_TITLE);
+    expect(seeded.sequenceNumbers).toEqual([3, 2, 1]);
+    expect(seeded.duplicateFeedTitle).toBe(CONTROLLED_DUPLICATE_FEED_TITLE);
+    expect(seeded.duplicateGroupCount).toBe(1);
+    expect(seeded.duplicateMemberCount).toBe(2);
+
+    ({ browser, packagedApp, page } = await launchPackagedApp(userDataDirectory));
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+    await openControlledRevisionHistory();
+    await assertControlledRevisionHistory();
+    await page.screenshot({ path: test.info().outputPath('p3-revision-history.png'), fullPage: true });
+    await assertControlledDuplicateGroups({ expectedReadCount: 1, expectedUnreadCount: 1 });
+    await page.screenshot({ path: test.info().outputPath('p3-near-duplicate-groups.png'), fullPage: true });
+    const duplicateMember = page
+      .getByRole('list', { name: `${CONTROLLED_REVISION_ENTRY_TITLE} 的全部成员` })
+      .locator('article')
+      .filter({ hasText: CONTROLLED_DUPLICATE_FEED_TITLE });
+    await duplicateMember.getByRole('button', { name: '打开文章' }).click();
+    await expect(duplicateMember.getByText('已读', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('article-pane').getByRole('heading', { level: 1 })).toHaveText(
+      CONTROLLED_REVISION_ENTRY_TITLE,
+    );
+
+    await closePackagedApp(browser, packagedApp);
+    ({ browser, packagedApp, page } = await launchPackagedApp(userDataDirectory));
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+    await openControlledRevisionHistory();
+    await assertControlledRevisionHistory();
+    await assertControlledDuplicateGroups({ expectedReadCount: 2, expectedUnreadCount: 0 });
     expect(pageErrors).toEqual([]);
   });
 });
+
+type ControlledRevisionSeed = z.infer<typeof controlledRevisionSeedSchema>;
+
+async function seedControlledRevisionHistory(databasePath: string): Promise<ControlledRevisionSeed> {
+  const repositoryRoot = path.resolve(process.cwd(), '../..');
+  const seedScript = path.join(repositoryRoot, 'packages/server/src/testing/seed-controlled-revision-history.ts');
+  const child = spawn('bun', [seedScript, databasePath], {
+    cwd: repositoryRoot,
+    env: process.env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const output = await collectChildOutput(child, 'Controlled revision seed');
+  const lines = output.stdout.trim().split('\n');
+  const serialized = lines.at(-1);
+  if (serialized === undefined || serialized.length === 0) {
+    throw new Error(`Controlled revision seed returned no result: ${output.stderr}`);
+  }
+  return controlledRevisionSeedSchema.parse(JSON.parse(serialized));
+}
+
+async function openControlledRevisionHistory(): Promise<void> {
+  await expect(page.getByRole('button', { name: `阅读来源 ${CONTROLLED_REVISION_FEED_TITLE}` })).toBeVisible({
+    timeout: 15_000,
+  });
+  await page.getByRole('button', { name: `阅读来源 ${CONTROLLED_REVISION_FEED_TITLE}` }).click();
+  const entry = page.getByRole('button', { name: `阅读条目 ${CONTROLLED_REVISION_ENTRY_TITLE}` });
+  await expect(entry).toBeVisible({ timeout: 15_000 });
+  await entry.click();
+  await expect(page.getByTestId('article-pane').getByRole('heading', { level: 1 })).toHaveText(
+    CONTROLLED_REVISION_ENTRY_TITLE,
+  );
+  await page.getByRole('button', { name: '查看修订历史' }).click();
+  await expect(page.getByRole('dialog', { name: '修订历史' })).toBeVisible();
+}
+
+async function assertControlledRevisionHistory(): Promise<void> {
+  const dialog = page.getByRole('dialog', { name: '修订历史' });
+  const revisionList = dialog.getByRole('list', { name: '版本列表' });
+  await expect(revisionList.getByRole('button', { name: '查看版本 3' })).toContainText('当前');
+  await expect(revisionList.getByRole('button', { name: '查看版本 2' })).toBeVisible();
+  await expect(revisionList.getByRole('button', { name: '查看版本 1' })).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: CONTROLLED_REVISION_ENTRY_TITLE })).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: '与前一版本的差异' })).toBeVisible();
+  await expect(dialog.locator('del')).toHaveText('Bet');
+  await expect(dialog.locator('ins')).toHaveText('Alph');
+  await expect(
+    dialog.getByRole('region', { name: CONTROLLED_REVISION_ENTRY_TITLE }).getByText(/^Alpha /),
+  ).toBeVisible();
+}
+
+async function assertControlledDuplicateGroups(options: {
+  expectedReadCount: number;
+  expectedUnreadCount: number;
+}): Promise<void> {
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: '近重复' }).click();
+  const region = page.getByRole('region', { name: '重复文章聚合' });
+  await expect(region).toBeVisible();
+  await expect(region.getByText('最新世代', { exact: true })).toBeVisible();
+  await expect(region.getByText('精确重复', { exact: true })).toBeVisible();
+  await expect(region.getByText('2 个来源', { exact: true })).toBeVisible();
+  await region.getByRole('button', { name: `展开或收起重复组：${CONTROLLED_REVISION_ENTRY_TITLE}` }).click();
+  const members = region.getByRole('list', { name: `${CONTROLLED_REVISION_ENTRY_TITLE} 的全部成员` });
+  await expect(members.locator('article')).toHaveCount(2);
+  await expect(members.getByText('代表项', { exact: true })).toHaveCount(1);
+  await expect(members.getByText('已读', { exact: true })).toHaveCount(options.expectedReadCount);
+  await expect(members.getByText('未读', { exact: true })).toHaveCount(options.expectedUnreadCount);
+  await expect(members.getByText(CONTROLLED_REVISION_FEED_TITLE, { exact: false }).first()).toBeVisible();
+  await expect(members.getByText(CONTROLLED_DUPLICATE_FEED_TITLE, { exact: false }).first()).toBeVisible();
+  await expect(members.getByText(/^正文摘要 /)).toHaveCount(2);
+  await expect(members.getByText('匹配分数 100%', { exact: false })).toHaveCount(2);
+}
 
 async function launchPackagedApp(userDataPath: string): Promise<{
   browser: Browser;
@@ -154,6 +327,14 @@ async function launchPackagedApp(userDataPath: string): Promise<{
   }
   accessSync(path.join(appInfo.resourcesDir, 'agent-collab-bun'), constants.X_OK);
   accessSync(path.join(appInfo.resourcesDir, 'agent-collab-server.js'), constants.R_OK);
+  accessSync(
+    path.join(appInfo.resourcesDir, 'search-resources', 'model', 'onnx', 'model_quantized.onnx'),
+    constants.R_OK,
+  );
+  accessSync(
+    path.join(appInfo.resourcesDir, 'search-resources', 'wasm', 'ort-wasm-simd-threaded.asyncify.wasm'),
+    constants.R_OK,
+  );
 
   const packagedApp = spawn(appInfo.executable, [`--user-data-dir=${userDataPath}`, '--remote-debugging-port=0'], {
     env: { ...process.env, PATH: '/usr/bin:/bin' },
@@ -250,5 +431,26 @@ function waitForProcessExit(child: ChildProcess, timeoutMs: number): Promise<boo
       resolve(true);
     };
     child.once('exit', onExit);
+  });
+}
+
+function collectChildOutput(child: ChildProcess, label: string): Promise<{ stderr: string; stdout: string }> {
+  return new Promise((resolve, reject) => {
+    let stdout = '';
+    let stderr = '';
+    child.stdout?.on('data', (chunk: Buffer) => {
+      stdout += chunk.toString('utf8');
+    });
+    child.stderr?.on('data', (chunk: Buffer) => {
+      stderr += chunk.toString('utf8');
+    });
+    child.once('error', reject);
+    child.once('exit', (code, signal) => {
+      if (code !== 0) {
+        reject(new Error(`${label} failed (code=${String(code)}, signal=${String(signal)}): ${stderr}`));
+        return;
+      }
+      resolve({ stderr, stdout });
+    });
   });
 }

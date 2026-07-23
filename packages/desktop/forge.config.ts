@@ -13,6 +13,8 @@ const require = createRequire(import.meta.url);
 const electronExecutablePath = require('electron') as string;
 const sidecarRuntimePath = resolve(import.meta.dirname, '../server/dist/sidecar/agent-collab-bun');
 const sidecarEntrypointPath = resolve(import.meta.dirname, '../server/dist/sidecar/agent-collab-server.js');
+const advancedSearchPocPath = resolve(import.meta.dirname, '../server/dist/sidecar/advanced-search-runtime-poc.js');
+const searchResourcesPath = resolve(import.meta.dirname, '../server/dist/sidecar/search-resources');
 
 const rootElectronStartPlugin: IForgePlugin = {
   __isElectronForgePlugin: true,
@@ -26,7 +28,7 @@ const rootElectronStartPlugin: IForgePlugin = {
 const config: ForgeConfig = {
   packagerConfig: {
     asar: true,
-    extraResource: [sidecarRuntimePath, sidecarEntrypointPath],
+    extraResource: [sidecarRuntimePath, sidecarEntrypointPath, advancedSearchPocPath, searchResourcesPath],
   },
   rebuildConfig: {},
   makers: [new MakerSquirrel({}), new MakerZIP({}, ['darwin']), new MakerRpm({}), new MakerDeb({})],

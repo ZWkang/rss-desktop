@@ -9,6 +9,7 @@ import { requestContext } from './middleware/request-context';
 import { createRequestLogger } from './middleware/request-logger';
 import { createApiRoutes } from './routes';
 import type { Logger } from './lib/logger';
+import type { ContentService } from './content/service';
 import type { FolderRepository } from './db/folder-repository';
 import type { FeedDiscoveryService } from './feed/discovery-service';
 import type { FeedService } from './feed/service';
@@ -16,11 +17,19 @@ import type { MediaService } from './media/service';
 import type { OpmlService } from './opml/service';
 import type { ReadingDataService } from './reading-data/service';
 import type { ReadingService } from './reading/service';
+import type { RevisionService } from './revision/service';
 import type { SearchService } from './search/service';
+import type { AdvancedSearchService } from './advanced-search/service';
+import type { TagService } from './tag/service';
+import type { SavedSearchService } from './saved-search/service';
+import type { RuleService } from './rule/service';
+import type { RuleEvaluationService } from './rule/evaluation-service';
+import type { DuplicateGroupService } from './duplicate/service';
 import type { App, AppBindings, ServerConfig } from './types';
 
 export type CreateAppOptions = {
   config: ServerConfig;
+  contentService: ContentService;
   feedDiscoveryService: FeedDiscoveryService;
   feedService: FeedService;
   folderRepository: FolderRepository;
@@ -28,7 +37,14 @@ export type CreateAppOptions = {
   opmlService: OpmlService;
   readingDataService: ReadingDataService;
   readingService: ReadingService;
+  revisionService: RevisionService;
   searchService: SearchService;
+  advancedSearchService?: AdvancedSearchService;
+  tagService?: TagService;
+  duplicateGroupService?: DuplicateGroupService;
+  savedSearchService?: SavedSearchService;
+  ruleService?: RuleService;
+  ruleEvaluationService?: RuleEvaluationService;
   logger?: Logger;
 };
 
@@ -53,6 +69,23 @@ export function createApp(options: CreateAppOptions): App {
           '/api/feed-discovery',
           '/api/feeds',
           '/api/entries',
+          '/api/entries/:entryId/content',
+          '/api/entries/:entryId/content/extraction',
+          '/api/entries/:entryId/revisions',
+          '/api/entries/:entryId/revisions/:revisionId',
+          ...(options.tagService === undefined
+            ? []
+            : [
+                '/api/tags',
+                '/api/tags/:tagId',
+                '/api/entries/:entryId/tags',
+                '/api/entries/:entryId/tags/commands',
+                '/api/entries/tags/batch-commands',
+                '/api/feeds/:feedId/default-tags',
+                '/api/feeds/:feedId/default-tags/commands',
+                '/api/feeds/:feedId/default-tags/backfill/preview',
+                '/api/feeds/:feedId/default-tags/backfill',
+              ]),
           '/api/folders',
           '/api/folders/:folderId',
           '/api/feeds/:feedId/folder',
@@ -74,6 +107,30 @@ export function createApp(options: CreateAppOptions): App {
           '/api/reading/scope-position',
           '/api/reading/anchor-window',
           '/api/reading/search',
+          ...(options.advancedSearchService === undefined
+            ? []
+            : ['/api/reading/search/status', '/api/reading/search/rebuild']),
+          ...(options.duplicateGroupService === undefined
+            ? []
+            : ['/api/duplicate-groups', '/api/duplicate-groups/status', '/api/duplicate-groups/rebuild']),
+          ...(options.savedSearchService === undefined
+            ? []
+            : [
+                '/api/saved-searches',
+                '/api/saved-searches/:savedSearchId',
+                '/api/saved-searches/:savedSearchId/entries',
+              ]),
+          ...(options.ruleService === undefined || options.ruleEvaluationService === undefined
+            ? []
+            : [
+                '/api/rules',
+                '/api/rules/:ruleId',
+                '/api/rules/order',
+                '/api/rules/evaluations/preview',
+                '/api/rules/evaluations',
+                '/api/rules/evaluations/:runId',
+                '/api/entries/:entryId/rule-decision',
+              ]),
         ],
         requestId: context.get('requestId'),
       },
@@ -84,6 +141,7 @@ export function createApp(options: CreateAppOptions): App {
     '/api',
     createApiRoutes(
       options.config,
+      options.contentService,
       options.feedDiscoveryService,
       options.feedService,
       options.folderRepository,
@@ -91,7 +149,14 @@ export function createApp(options: CreateAppOptions): App {
       options.opmlService,
       options.readingDataService,
       options.readingService,
+      options.revisionService,
       options.searchService,
+      options.advancedSearchService,
+      options.tagService,
+      options.duplicateGroupService,
+      options.savedSearchService,
+      options.ruleService,
+      options.ruleEvaluationService,
     ),
   );
   app.notFound((context) =>

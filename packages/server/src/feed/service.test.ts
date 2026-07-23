@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 import { createDatabase, type AgentCollabDatabase } from '../db/client';
 import { createFeedRepository } from '../db/feed-repository';
+import { createRevisionRepository } from '../db/revision-repository';
 import type { FeedAddressPolicy } from './fetcher';
 import { createFeedService, FeedServiceError, type FeedService } from './service';
 
@@ -22,6 +23,9 @@ let feedRequestCount: number;
 let responseGate: Promise<void> | null;
 let releaseResponseGate: (() => void) | null;
 let receivedConditionalHeaders: Array<{ etag: string | null; lastModified: string | null }>;
+let revisionFeedBody: string;
+let revisionFeedModifiedAt: string;
+let revisionFeedStatus: number;
 
 beforeEach(() => {
   includeSecondEntry = false;
@@ -32,6 +36,9 @@ beforeEach(() => {
   responseGate = null;
   releaseResponseGate = null;
   receivedConditionalHeaders = [];
+  revisionFeedBody = '<p>Alpha</p>';
+  revisionFeedModifiedAt = '2025-07-16T00:00:00.000Z';
+  revisionFeedStatus = 200;
   database = createDatabase({ path: ':memory:' });
   database.initialize();
   server = Bun.serve({
@@ -41,6 +48,27 @@ beforeEach(() => {
       const url = new URL(request.url);
       if (url.pathname === '/invalid') {
         return new Response('<html>not a feed</html>');
+      }
+      if (url.pathname === '/revision-feed') {
+        feedRequestCount += 1;
+        if (responseGate !== null) await responseGate;
+        if (revisionFeedStatus !== 200) {
+          return new Response('unavailable', { status: revisionFeedStatus });
+        }
+        return Response.json({
+          version: 'https://jsonfeed.org/version/1.1',
+          title: 'Revision Feed',
+          home_page_url: url.origin,
+          items: [
+            {
+              id: 'revision-entry',
+              url: `${url.origin}/posts/revision-entry`,
+              title: 'Tracked Entry',
+              content_html: revisionFeedBody,
+              date_modified: revisionFeedModifiedAt,
+            },
+          ],
+        });
       }
       if (url.pathname !== '/feed') {
         return new Response('not found', { status: 404 });
@@ -123,6 +151,50 @@ describe('feed service', () => {
       entries: [expect.objectContaining({ feedId: created.feed.id, title: 'Second' })],
       nextCursor: expect.any(String),
     });
+  });
+
+  test('preserves committed Feed and Entry changes when Rule evaluation enqueue fails', async () => {
+    const repository = createFeedRepository(database.connection);
+    const enqueueAttempts: Array<{ insertedEntryIds: string[]; revisedEntryIds: string[] }> = [];
+    const localService = createFeedService({
+      repository,
+      addressPolicy: allowFixtureAddress,
+      enqueueRuleEvaluation: (changeSet) => {
+        enqueueAttempts.push({
+          insertedEntryIds: [...changeSet.insertedEntryIds],
+          revisedEntryIds: [...changeSet.revisedEntryIds],
+        });
+        throw new Error('rule queue unavailable');
+      },
+    });
+
+    const created = await localService.createFeed({ url: `${baseUrl}/feed` });
+    expect(created).toMatchObject({
+      status: 'updated',
+      insertedEntryCount: 1,
+      ruleEvaluationStatus: 'failed-to-enqueue',
+      feed: {
+        entryCount: 1,
+        consecutiveFailureCount: 0,
+        lastError: null,
+      },
+    });
+    expect(repository.listEntries(created.feed.id, { limit: 10 }).entries).toHaveLength(1);
+
+    includeSecondEntry = true;
+    const refreshed = await localService.refreshFeed(created.feed.id);
+    expect(refreshed).toMatchObject({
+      status: 'updated',
+      insertedEntryCount: 1,
+      ruleEvaluationStatus: 'failed-to-enqueue',
+      feed: {
+        entryCount: 2,
+        consecutiveFailureCount: 0,
+        lastError: null,
+      },
+    });
+    expect(repository.listEntries(created.feed.id, { limit: 10 }).entries).toHaveLength(2);
+    expect(enqueueAttempts).toHaveLength(2);
   });
 
   test('returns not-modified only for a real conditional 304 and preserves missing response validators', async () => {
@@ -291,6 +363,106 @@ describe('feed service', () => {
       });
       reopenedDatabase.close();
     } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  test('tracks a real HTTP entry through A, timestamp-only A, B, failure, and A after reopening', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'agent-collab-feed-revision-service-'));
+    const databasePath = join(directory, 'revision.sqlite');
+    let firstDatabase: AgentCollabDatabase | null = null;
+    let reopenedDatabase: AgentCollabDatabase | null = null;
+
+    try {
+      firstDatabase = createDatabase({ path: databasePath });
+      firstDatabase.initialize();
+      const firstFeedRepository = createFeedRepository(firstDatabase.connection);
+      const firstService = createFeedService({
+        repository: firstFeedRepository,
+        addressPolicy: allowFixtureAddress,
+      });
+
+      const created = await firstService.createFeed({ url: `${baseUrl}/revision-feed` });
+      const stableEntry = firstFeedRepository.listEntries(created.feed.id, { limit: 10 }).entries[0];
+      expect(stableEntry).toBeDefined();
+      expect(created).toMatchObject({
+        status: 'updated',
+        insertedEntryCount: 1,
+        revisedEntryCount: 0,
+        unchangedEntryCount: 0,
+      });
+
+      revisionFeedModifiedAt = '2025-07-17T00:00:00.000Z';
+      const timestampOnly = await firstService.refreshFeed(created.feed.id);
+      expect(timestampOnly).toMatchObject({
+        status: 'unchanged',
+        insertedEntryCount: 0,
+        revisedEntryCount: 0,
+        unchangedEntryCount: 1,
+      });
+      expect(firstFeedRepository.listEntries(created.feed.id, { limit: 10 }).entries[0]?.updatedAtMs).toBe(
+        Date.parse('2025-07-16T00:00:00.000Z'),
+      );
+
+      revisionFeedBody = '<p>Beta</p>';
+      responseGate = new Promise<void>((resolve) => {
+        releaseResponseGate = resolve;
+      });
+      const firstRefresh = firstService.refreshFeed(created.feed.id);
+      const duplicateRefresh = firstService.refreshFeed(created.feed.id);
+      expect(duplicateRefresh).toBe(firstRefresh);
+      releaseResponseGate?.();
+      responseGate = null;
+      const revised = await firstRefresh;
+      expect(revised).toMatchObject({
+        status: 'updated',
+        insertedEntryCount: 0,
+        revisedEntryCount: 1,
+        unchangedEntryCount: 0,
+      });
+
+      revisionFeedStatus = 503;
+      await expect(firstService.refreshFeed(created.feed.id)).rejects.toMatchObject({
+        code: 'FEED_HTTP_ERROR',
+      });
+      expect(
+        createRevisionRepository(firstDatabase.connection).listRevisions(stableEntry!.id, { limit: 20 })?.revisions,
+      ).toHaveLength(2);
+
+      revisionFeedStatus = 200;
+      revisionFeedBody = '<article data-layout="changed"> Alpha </article>';
+      const reverted = await firstService.refreshFeed(created.feed.id);
+      expect(reverted).toMatchObject({
+        status: 'updated',
+        insertedEntryCount: 0,
+        revisedEntryCount: 1,
+        unchangedEntryCount: 0,
+      });
+      const beforeReopen = createRevisionRepository(firstDatabase.connection).listRevisions(stableEntry!.id, {
+        limit: 20,
+      });
+      expect(beforeReopen?.revisions.map((item) => [item.sequenceNo, item.isCurrent])).toEqual([
+        [3, true],
+        [2, false],
+        [1, false],
+      ]);
+      const revisionIds = beforeReopen?.revisions.map((item) => item.id);
+
+      firstDatabase.close();
+      firstDatabase = null;
+      reopenedDatabase = createDatabase({ path: databasePath });
+      reopenedDatabase.initialize();
+      const reopenedFeedRepository = createFeedRepository(reopenedDatabase.connection);
+      const reopenedEntry = reopenedFeedRepository.listEntries(created.feed.id, { limit: 10 }).entries[0];
+      expect(reopenedEntry?.id).toBe(stableEntry!.id);
+      expect(
+        createRevisionRepository(reopenedDatabase.connection)
+          .listRevisions(stableEntry!.id, { limit: 20 })
+          ?.revisions.map((item) => item.id),
+      ).toEqual(revisionIds);
+    } finally {
+      firstDatabase?.close();
+      reopenedDatabase?.close();
       rmSync(directory, { recursive: true, force: true });
     }
   });

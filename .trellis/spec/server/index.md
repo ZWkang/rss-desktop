@@ -51,6 +51,7 @@
 - `007_folder_editing` 补齐 Folder 层级约束。rename/move 必须在一个 transaction 内先给受影响子树写入临时唯一 key，再按 parent -> child 写入最终 `path_key`；同级重名、缺父级和移动成环显式失败，不能留下半搬迁子树。
 - `008_reading_positions` 在 007 后创建 `entry_reading_positions` 与 `reading_scope_positions`。正文 progress 必须受 `0..1` check 约束；scope kind/ref 必须一致；Entry 删除级联正文位置并将 scope anchor 置空。迁移测试从真实只到 007 的文件库升级，验证旧 reading facts、幂等 initialize 与 close/reopen。
 - `009_entry_search_documents` 在 008 后创建六列 NOT NULL 的 Entry projection。initialize 在 migration 后用真实 transaction 补齐旧 Entry，并逐行重新派生、校验缺失/篡改/孤儿 projection；失败按 migration stage 阻止 sidecar ready、关闭连接。真实 008 文件升级测试必须保留 reading/position facts 并验证幂等重开。
+- `010_entry_revisions` 的旧 Entry 首版回填必须与 migration 010 schema 和 migration 记录处于同一 transaction；010 已记录后 initialize 只做完整性校验，缺失 revision 必须阻断启动，不能把已丢失历史静默重建为 sequence 1。
 - OPML 确认导入先用一个 transaction 批量 get-or-create 全部显式 `folderPaths`，再逐项处理 Feed。任一路径创建失败时整批 Folder 回滚；后续 Feed 失败不删除已经确认的空文件夹层级。
 - Folder 阅读范围使用同一个 recursive CTE predicate 覆盖目标 Folder 与全部后代，并复用于 page、scope unread count、mark-read preview 与 commit。不得为四条路径分别实现层级遍历。
 - inbox/unread/feed/folder 查询统一排除 archived；favorite 包含已归档收藏，later 要求 saved-for-later 且未归档，archive 只含归档。前三个集合范围按各自 timestamp DESC、entry_id DESC 排序，其余范围按 Entry created time DESC、id DESC；游标必须绑定完整 scope，不能跨范围复用。
@@ -59,6 +60,7 @@
 - anchor window 必须复用普通阅读页的 scope membership、过滤、排序列与游标编码；available 从 anchor 开始向旧条目读取并报告 `hasNewerEntries`，anchor 不属于当前 filter 时返回 unavailable。Feed/folder scope 先验证真实 ID，不能把不存在范围当空窗口。
 - 每个 position/anchor HTTP success 都在生产路由边界解析共享 response schema；服务索引同步公开三个位置端点。
 - 新 Entry、默认 reading state 与 search projection 共用 FeedRepository transaction；Feed 标题变化时更新全部既有 projection，并校验更新行数等于该 Feed 的 Entry 数。projection insert/update/覆盖不一致必须整笔回滚，不能提交部分 Feed facts。
+- P3 `FeedRepository` 在构造边界接收有序的同步 transaction consumers；它们只在 Entry 分类、revision/current Entry、reading state 与 search projection 全部确认后、transaction commit 前运行，并获得同一 `Database`、`feedId` 和冻结的 `EntryChangeSet`。返回 Promise 或任一 consumer 失败都必须显式拒绝，并让 Feed metadata、validators 与全部 Entry 事实整笔回滚；后续任务不得改成 post-commit repair 或平行侵入 Entry insert/update。
 - 搜索只对六个独立规范化列执行 `instr` 包含，包含 archived，并按 Entry createdAt/id 稳定分页。查询前严格验证全库 projection 与 reading state，坏 cursor 要先映射为 400；任何完整性错误返回 500，而不是 partial/empty success。搜索路径不得调用 fetch 或其他网络边界。
 - 阅读数据 export/preview/restore 不读取或写入搜索 projection，且不得调用网络。Entry 以生产 Feed URL normalization + sourceKey 匹配，Folder scope 以 path key 匹配；preview 只建立计划，restore 在一个真实 SQLite transaction 内重新建立计划并应用。文档中的 `false/null` 是权威清除值，文档外本地事实不变，无法匹配项显式报告但不创建 Feed/Folder/Entry。
 

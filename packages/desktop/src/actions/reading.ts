@@ -1,4 +1,8 @@
 import {
+  advancedSearchActionResultSchema,
+  advancedSearchRebuildActionResultSchema,
+  advancedSearchStatusActionResultSchema,
+  canonicalizeEntryQueryV1,
   canonicalizeReadingScope,
   entryReadingPositionActionResultSchema,
   readingAnchorWindowActionResultSchema,
@@ -12,7 +16,10 @@ import {
   readingScopeUnreadCountActionResultSchema,
   searchEntriesActionResultSchema,
   type ApiErrorResponse,
+  type AdvancedSearchResponse,
+  type AdvancedSearchStatus,
   type EntryReadingPosition,
+  type EntryQueryV1,
   type ReadingAnchorWindow,
   type ReadingAnchorWindowQuery,
   type ReadingCounts,
@@ -57,6 +64,41 @@ export async function getReadingCounts(): Promise<ReadingCounts> {
 
 export async function searchEntries(query: SearchEntriesQuery): Promise<SearchEntriesResponse['data']> {
   return unwrap(searchEntriesActionResultSchema.parse(await ipc.client.reading.searchEntries(query)));
+}
+
+export async function queryEntries(query: EntryQueryV1): Promise<AdvancedSearchResponse['data']> {
+  const canonical = canonicalizeEntryQueryV1(query);
+  const data = unwrap(advancedSearchActionResultSchema.parse(await ipc.client.reading.queryEntries(query)));
+  if (JSON.stringify(data.query) !== JSON.stringify(canonical)) {
+    throw new Error('Advanced search response query does not match the request');
+  }
+  const expectedQueryHash = await sha256Hex(
+    JSON.stringify({
+      queryVersion: canonical.queryVersion,
+      text: canonical.text,
+      sort: canonical.sort,
+      limit: canonical.limit,
+    }),
+  );
+  if (data.queryHash !== expectedQueryHash) {
+    throw new Error('Advanced search response query hash does not match the request');
+  }
+  const expectedFilterHash = await sha256Hex(JSON.stringify(canonical.filter));
+  if (data.filterHash !== expectedFilterHash) {
+    throw new Error('Advanced search response filter hash does not match the request');
+  }
+  if (data.hits.some((hit) => hit.indexedSource.indexGeneration !== data.indexGeneration)) {
+    throw new Error('Advanced search response contains a mismatched index generation');
+  }
+  return data;
+}
+
+export async function getSearchStatus(): Promise<AdvancedSearchStatus> {
+  return unwrap(advancedSearchStatusActionResultSchema.parse(await ipc.client.reading.getSearchStatus()));
+}
+
+export async function rebuildSearchIndex(): Promise<AdvancedSearchStatus> {
+  return unwrap(advancedSearchRebuildActionResultSchema.parse(await ipc.client.reading.rebuildSearchIndex()));
 }
 
 export async function commandReadingEntry(
@@ -196,6 +238,13 @@ function serializePositionWrite<T>(
   return current.finally(() => {
     if (queues.get(key) === barrier) queues.delete(key);
   });
+}
+
+export async function sha256Hex(value: string): Promise<string> {
+  const subtle = globalThis.crypto?.subtle;
+  if (subtle === undefined) throw new Error('Web Crypto SHA-256 is unavailable');
+  const digest = await subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
 function unwrap<T>(result: { success: true; data: T } | { success: false; error: ApiErrorResponse['error'] }): T {

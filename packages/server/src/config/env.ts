@@ -27,6 +27,7 @@ const rawServerConfigSchema = z.object({
   npm_package_version: optionalTextSchema,
   DATABASE_PATH: optionalTextSchema,
   MEDIA_CACHE_PATH: optionalTextSchema,
+  SEARCH_RESOURCES_PATH: optionalTextSchema,
   LOCAL_API_TOKEN: optionalTextSchema,
 });
 
@@ -54,6 +55,7 @@ function toServerConfig(rawConfig: RawServerConfig): ServerConfig {
     serviceVersion: rawConfig.SERVICE_VERSION ?? rawConfig.npm_package_version ?? DEFAULT_SERVICE_VERSION,
     databasePath: resolveDatabasePath(rawConfig.NODE_ENV, rawConfig.DATABASE_PATH),
     mediaCachePath: resolveMediaCachePath(rawConfig.NODE_ENV, rawConfig.MEDIA_CACHE_PATH),
+    searchResourcesPath: rawConfig.SEARCH_RESOURCES_PATH,
     localApiToken: resolveLocalApiToken(rawConfig.NODE_ENV, rawConfig.LOCAL_API_TOKEN),
   };
 }

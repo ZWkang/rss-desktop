@@ -14,6 +14,7 @@ import {
   type ReadingDataScopePosition,
   type ReadingScope,
 } from '@agent-collab/contracts';
+import { bumpAdvancedSearchFactRevision } from '../advanced-search/generation-state';
 
 type EntryFactRow = {
   id: string;
@@ -45,7 +46,7 @@ type PortableScopePositionRow = ScopePositionRow & {
 
 type LocalEntryFact = { id: string; entry: ReadingDataEntry };
 type LocalScopeTarget = { key: string; kind: ReadingScope['kind']; refId: string | null };
-type EntryRestorePlan = { entryId: string; value: ReadingDataEntry };
+type EntryRestorePlan = { entryId: string; value: ReadingDataEntry; affectsSearchFacts: boolean };
 type ScopeRestorePlan = LocalScopeTarget & { anchorEntryId: string | null };
 type RestorePlan = {
   preview: ReadingDataPreview;
@@ -73,6 +74,9 @@ export function createReadingDataRepository(
       const plan = buildRestorePlan(connection, document, options.normalizeFeedUrl);
       for (const item of plan.entries) restoreEntry(connection, item, restoredAtMs);
       for (const item of plan.scopes) restoreScopePosition(connection, item, restoredAtMs);
+      if (plan.entries.some((item) => item.affectsSearchFacts)) {
+        bumpAdvancedSearchFactRevision(connection, restoredAtMs);
+      }
       return plan.preview;
     },
   );
@@ -210,7 +214,11 @@ function buildRestorePlan(
       continue;
     }
     entryItems.push({ identity: candidate.identity, status: 'changed' });
-    entryPlans.push({ entryId: local.id, value: candidate });
+    entryPlans.push({
+      entryId: local.id,
+      value: candidate,
+      affectsSearchFacts: !sameEntrySearchFacts(local.entry, candidate),
+    });
   }
 
   const scopeItems: ReadingDataPreview['scopePositions'] = [];
@@ -333,6 +341,15 @@ function sameEntryFacts(left: ReadingDataEntry, right: ReadingDataEntry): boolea
     left.state.savedForLaterAtMs === right.state.savedForLaterAtMs &&
     left.state.archivedAtMs === right.state.archivedAtMs &&
     left.articleProgress === right.articleProgress
+  );
+}
+
+function sameEntrySearchFacts(left: ReadingDataEntry, right: ReadingDataEntry): boolean {
+  return (
+    left.state.readAtMs === right.state.readAtMs &&
+    left.state.starredAtMs === right.state.starredAtMs &&
+    left.state.savedForLaterAtMs === right.state.savedForLaterAtMs &&
+    left.state.archivedAtMs === right.state.archivedAtMs
   );
 }
 

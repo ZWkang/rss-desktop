@@ -3,9 +3,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import {
+  advancedSearchStatusResponseSchema,
   createFeedResponseSchema,
+  duplicateGroupStatusResponseSchema,
   healthResponseSchema,
+  ruleListResponseSchema,
+  savedSearchListResponseSchema,
+  serviceIndexResponseSchema,
   sidecarReadyEventSchema,
+  tagListResponseSchema,
   type Entry,
   type Feed,
 } from '@agent-collab/contracts';
@@ -111,7 +117,98 @@ describe('startServer', () => {
     }
   });
 
-  test('serves a health response through a real listening socket', async () => {
+  test('blocks readiness when duplicate rebuild failure diagnostics cannot be persisted', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'agent-collab-server-duplicate-diagnostic-failure-'));
+    const config = testConfig(directory);
+    const logEntries: Array<{ message: string; fields?: LogFields }> = [];
+    const duplicateBody = Array.from(
+      { length: 90 },
+      (_, index) => `重复正文第${index}段包含稳定事实${index * 23}`,
+    ).join(' ');
+
+    try {
+      const seeded = createDatabase({ path: config.databasePath });
+      seeded.initialize();
+      const feeds = createFeedRepository(seeded.connection);
+      for (const suffix of ['a', 'b']) {
+        const feedId = `feed-duplicate-${suffix}`;
+        feeds.createFeed(
+          {
+            id: feedId,
+            url: `https://${feedId}.example.com/feed.xml`,
+            siteUrl: null,
+            title: `重复来源 ${suffix}`,
+            description: null,
+            format: 'rss',
+            folderId: null,
+            lastCheckedAtMs: 10,
+            lastSuccessfulAtMs: 10,
+            lastHttpStatus: 200,
+            consecutiveFailureCount: 0,
+            lastError: null,
+            entryCount: 1,
+            createdAtMs: 10,
+          },
+          [
+            {
+              id: `entry-duplicate-${suffix}`,
+              feedId,
+              sourceKey: `source-duplicate-${suffix}`,
+              url: `https://${feedId}.example.com/article`,
+              title: '同一篇稳定标题',
+              author: null,
+              summary: null,
+              contentHtml: null,
+              contentText: duplicateBody,
+              publishedAtMs: 10,
+              updatedAtMs: 10,
+              createdAtMs: 10,
+            },
+          ],
+          { validators: { etag: null, lastModified: null } },
+        );
+      }
+      seeded.connection.run(`
+        CREATE TRIGGER reject_startup_duplicate_member
+        BEFORE INSERT ON duplicate_group_members
+        BEGIN
+          SELECT RAISE(ABORT, 'startup duplicate member rejected');
+        END
+      `);
+      seeded.connection.run(`
+        CREATE TRIGGER reject_startup_duplicate_failure_diagnostic
+        BEFORE UPDATE OF status ON duplicate_group_generations
+        WHEN NEW.status = 'failed'
+        BEGIN
+          SELECT RAISE(ABORT, 'startup duplicate failure diagnostic rejected');
+        END
+      `);
+      seeded.close();
+
+      await expect(startServer(config, { logger: testLogger(logEntries) })).rejects.toMatchObject({
+        stage: 'migration',
+        message: expect.stringContaining('Failed to initialize duplicate groups'),
+      });
+      expect(logEntries.some((logEntry) => logEntry.message === 'sidecar_ready')).toBe(false);
+
+      const probe = createDatabase({ path: config.databasePath });
+      expect(
+        probe.connection
+          .query<{ status: string; active: number }, []>(
+            `SELECT status, is_active AS active
+             FROM duplicate_group_generations
+             ORDER BY build_number DESC
+             LIMIT 1`,
+          )
+          .get(),
+      ).toEqual({ status: 'staging', active: 0 });
+      probe.close();
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  test('serves every production P3 route through a real listening socket', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'agent-collab-server-smoke-'));
     const config: ServerConfig = {
       host: '127.0.0.1',
@@ -125,12 +222,61 @@ describe('startServer', () => {
     const runningServer = await startServer(config);
 
     try {
-      const response = await fetch(new URL('/api/health', runningServer.server.url));
-      const parsed = healthResponseSchema.parse(await response.json());
+      const [
+        rootResponse,
+        apiResponse,
+        healthResponse,
+        tagResponse,
+        searchResponse,
+        duplicateResponse,
+        savedResponse,
+        ruleResponse,
+      ] = await Promise.all([
+        fetch(new URL('/', runningServer.server.url)),
+        fetch(new URL('/api', runningServer.server.url)),
+        fetch(new URL('/api/health', runningServer.server.url)),
+        fetch(new URL('/api/tags', runningServer.server.url)),
+        fetch(new URL('/api/reading/search/status', runningServer.server.url)),
+        fetch(new URL('/api/duplicate-groups/status', runningServer.server.url)),
+        fetch(new URL('/api/saved-searches', runningServer.server.url)),
+        fetch(new URL('/api/rules', runningServer.server.url)),
+      ]);
+      const rootIndex = serviceIndexResponseSchema.parse(await rootResponse.json());
+      const apiIndex = serviceIndexResponseSchema.parse(await apiResponse.json());
+      const health = healthResponseSchema.parse(await healthResponse.json());
+      tagListResponseSchema.parse(await tagResponse.json());
+      advancedSearchStatusResponseSchema.parse(await searchResponse.json());
+      duplicateGroupStatusResponseSchema.parse(await duplicateResponse.json());
+      savedSearchListResponseSchema.parse(await savedResponse.json());
+      ruleListResponseSchema.parse(await ruleResponse.json());
+      const p3Endpoints = [
+        '/api/tags',
+        '/api/reading/search/status',
+        '/api/reading/search/rebuild',
+        '/api/duplicate-groups',
+        '/api/duplicate-groups/status',
+        '/api/duplicate-groups/rebuild',
+        '/api/saved-searches',
+        '/api/saved-searches/:savedSearchId/entries',
+        '/api/rules',
+        '/api/rules/evaluations',
+        '/api/entries/:entryId/rule-decision',
+      ];
 
-      expect(response.status).toBe(200);
-      expect(parsed.data.status).toBe('ok');
-      expect(parsed.data.serviceName).toBe('@agent-collab/server');
+      expect([
+        rootResponse.status,
+        apiResponse.status,
+        healthResponse.status,
+        tagResponse.status,
+        searchResponse.status,
+        duplicateResponse.status,
+        savedResponse.status,
+        ruleResponse.status,
+      ]).toEqual([200, 200, 200, 200, 200, 200, 200, 200]);
+      expect(rootIndex.data.endpoints).toEqual(expect.arrayContaining(['/api', ...p3Endpoints]));
+      expect(apiIndex.data.endpoints).toEqual(expect.arrayContaining(p3Endpoints));
+      expect(health.data.status).toBe('ok');
+      expect(health.data.serviceName).toBe('@agent-collab/server');
     } finally {
       await runningServer.close();
       rmSync(directory, { recursive: true, force: true });

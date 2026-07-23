@@ -1,0 +1,9 @@
+{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"把 residue、Git identity、提交消息与历史卫生作为阻断检查。"}
+{"file":".trellis/spec/shared/index.md","reason":"核对包边界、显式失败、质量门和真实边界测试。"}
+{"file":".trellis/spec/server/backend/index.md","reason":"核对 migration、事务、route success/error 与真实 SQLite 覆盖。"}
+{"file":".trellis/spec/server/index.md","reason":"核对 revision、reading state、position 与 search projection 的原子一致性。"}
+{"file":".trellis/spec/contracts/backend/index.md","reason":"核对 revision/refresh schema 合法和关键非法输入。"}
+{"file":".trellis/spec/contracts/frontend/index.md","reason":"核对 IPC/action 没有平行接口或未经解析的 unknown。"}
+{"file":".trellis/spec/desktop/frontend/index.md","reason":"核对 Dialog 状态、现有 shadcn 复用、打包与真实 app.asar 验收。"}
+{"file":".trellis/spec/shared/local-search.md","reason":"核对 current Entry 改变后 projection 覆盖、重建与错误阻断。"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"核对生产者、消费者、失败和测试沿跨层链路同步更新。"}

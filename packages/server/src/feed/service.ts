@@ -16,7 +16,7 @@ import {
   type RefreshFeedResponse,
 } from '@agent-collab/contracts';
 
-import type { FeedRepository } from '../db/feed-repository';
+import type { EntryChangeSet, FeedRepository } from '../db/feed-repository';
 import { FeedFetchError, fetchFeedDocument, normalizeFeedUrl, type FeedAddressPolicy } from './fetcher';
 import { FeedDocumentError, parseFeedDocument, type NormalizedFeedDocument } from './parser';
 
@@ -50,10 +50,11 @@ export type FeedService = {
 export type CreateFeedServiceOptions = {
   repository: FeedRepository;
   addressPolicy?: FeedAddressPolicy;
+  enqueueRuleEvaluation?: (changeSet: EntryChangeSet) => void;
 };
 
 export function createFeedService(options: CreateFeedServiceOptions): FeedService {
-  const { repository, addressPolicy } = options;
+  const { repository, addressPolicy, enqueueRuleEvaluation } = options;
   const refreshes = new Map<string, Promise<RefreshFeedResponse['data']>>();
 
   return {
@@ -96,23 +97,26 @@ export function createFeedService(options: CreateFeedServiceOptions): FeedServic
       const feedId = randomUUID();
       const feed = buildFeed(document, canonicalUrl, feedId, checkedAtMs, checkedAtMs, fetched.httpStatus);
       const entries = buildEntries(document, feedId, checkedAtMs);
-      const createdFeed = repository.createFeed(feed, entries, {
+      const result = repository.createFeed(feed, entries, {
         folderPath: createOptions?.folderPath,
         validators: fetched.validators,
       });
 
       return {
-        feed: createdFeed,
-        status: entries.length > 0 ? 'updated' : 'unchanged',
+        feed: result.feed,
+        status: result.changeSet.insertedEntryIds.length > 0 ? 'updated' : 'unchanged',
         checkedAtMs,
-        insertedEntryCount: entries.length,
+        insertedEntryCount: result.changeSet.insertedEntryIds.length,
+        revisedEntryCount: 0,
+        unchangedEntryCount: 0,
+        ruleEvaluationStatus: enqueueChangedEntries(result.changeSet, enqueueRuleEvaluation),
       };
     },
     refreshFeed: (feedId) => {
       const activeRefresh = refreshes.get(feedId);
       if (activeRefresh !== undefined) return activeRefresh;
 
-      const refresh = refreshFeedOnce(repository, addressPolicy, feedId);
+      const refresh = refreshFeedOnce(repository, addressPolicy, enqueueRuleEvaluation, feedId);
       refreshes.set(feedId, refresh);
       const clearRefresh = (): void => {
         if (refreshes.get(feedId) === refresh) refreshes.delete(feedId);
@@ -167,6 +171,7 @@ function buildFeed(
 async function refreshFeedOnce(
   repository: FeedRepository,
   addressPolicy: FeedAddressPolicy | undefined,
+  enqueueRuleEvaluation: ((changeSet: EntryChangeSet) => void) | undefined,
   feedId: string,
 ): Promise<RefreshFeedResponse['data']> {
   const state = repository.getFeedFetchState(feedId);
@@ -188,6 +193,9 @@ async function refreshFeedOnce(
         status: 'not-modified',
         checkedAtMs,
         insertedEntryCount: 0,
+        revisedEntryCount: 0,
+        unchangedEntryCount: 0,
+        ruleEvaluationStatus: 'not-needed',
       };
     }
 
@@ -204,9 +212,15 @@ async function refreshFeedOnce(
     const result = repository.recordSuccessfulFetch(refreshedFeed, entries, fetched.validators);
     return {
       feed: result.feed,
-      status: result.insertedEntryCount > 0 ? 'updated' : 'unchanged',
+      status:
+        result.changeSet.insertedEntryIds.length > 0 || result.changeSet.revisedEntryIds.length > 0
+          ? 'updated'
+          : 'unchanged',
       checkedAtMs,
-      insertedEntryCount: result.insertedEntryCount,
+      insertedEntryCount: result.changeSet.insertedEntryIds.length,
+      revisedEntryCount: result.changeSet.revisedEntryIds.length,
+      unchangedEntryCount: result.changeSet.unchangedEntryIds.length,
+      ruleEvaluationStatus: enqueueChangedEntries(result.changeSet, enqueueRuleEvaluation),
     };
   } catch (error) {
     const serviceError = asFeedServiceError(error);
@@ -222,6 +236,22 @@ async function refreshFeedOnce(
       );
     }
     throw serviceError;
+  }
+}
+
+function enqueueChangedEntries(
+  changeSet: EntryChangeSet,
+  enqueueRuleEvaluation: ((changeSet: EntryChangeSet) => void) | undefined,
+): 'not-needed' | 'pending' | 'failed-to-enqueue' {
+  if (changeSet.insertedEntryIds.length === 0 && changeSet.revisedEntryIds.length === 0) {
+    return 'not-needed';
+  }
+  if (enqueueRuleEvaluation === undefined) return 'failed-to-enqueue';
+  try {
+    enqueueRuleEvaluation(changeSet);
+    return 'pending';
+  } catch {
+    return 'failed-to-enqueue';
   }
 }
 

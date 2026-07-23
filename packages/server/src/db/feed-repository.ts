@@ -11,8 +11,15 @@ import {
 
 import { getOrCreateFolderPath } from './folder-repository';
 import type { FeedValidators } from '../feed/types';
+import {
+  assertEntryRevisionIntegrity,
+  createStoredEntryRevision,
+  getCurrentEntryRevision,
+  insertEntryRevision,
+} from '../revision/materializer';
+import { hashEntryRevision } from '../revision/semantic';
 import { buildEntrySearchDocument, normalizeSearchText, type EntrySearchDocument } from '../search/document';
-import { insertEntrySearchDocument } from '../search/materializer';
+import { insertEntrySearchDocument, replaceEntrySearchDocument } from '../search/materializer';
 
 export type { FeedValidators } from '../feed/types';
 
@@ -72,19 +79,39 @@ export type FeedFetchState = {
   validators: FeedValidators;
 };
 
+export type EntryChangeSet = {
+  insertedEntryIds: readonly string[];
+  revisedEntryIds: readonly string[];
+  unchangedEntryIds: readonly string[];
+};
+
+export type FeedWriteResult = {
+  feed: Feed;
+  changeSet: EntryChangeSet;
+};
+
+export type FeedWriteTransactionContext = {
+  readonly connection: Database;
+  readonly feedId: string;
+  readonly changeSet: EntryChangeSet;
+  readonly feedTitleChanged: boolean;
+};
+
+export type FeedWriteTransactionConsumer = (context: FeedWriteTransactionContext) => void;
+
+export type FeedRepositoryOptions = {
+  transactionConsumers?: readonly FeedWriteTransactionConsumer[];
+};
+
 export type FeedRepository = {
-  createFeed: (feed: Feed, entries: Entry[], options: CreateFeedOptions) => Feed;
+  createFeed: (feed: Feed, entries: Entry[], options: CreateFeedOptions) => FeedWriteResult;
   getFeed: (id: string) => Feed | null;
   getFeedFetchState: (id: string) => FeedFetchState | null;
   getFeedByUrl: (url: string) => Feed | null;
   listFeeds: () => Feed[];
   listAllEntries: (options: { limit: number; cursor?: string }) => EntryPage;
   listEntries: (feedId: string, options: { limit: number; cursor?: string }) => EntryPage;
-  recordSuccessfulFetch: (
-    feed: Feed,
-    entries: Entry[],
-    validators: FeedValidators,
-  ) => { feed: Feed; insertedEntryCount: number };
+  recordSuccessfulFetch: (feed: Feed, entries: Entry[], validators: FeedValidators) => FeedWriteResult;
   recordNotModified: (feedId: string, checkedAtMs: number, validators: FeedValidators) => Feed;
   recordFetchFailure: (feedId: string, error: FeedLastError, httpStatus: number | null) => Feed;
 };
@@ -139,34 +166,60 @@ INSERT INTO entries (
 )
 `;
 
-const INSERT_NEW_ENTRY_SQL = INSERT_ENTRY_SQL.replace('INSERT INTO entries', 'INSERT OR IGNORE INTO entries');
 const INSERT_ENTRY_READING_STATE_SQL = `
 INSERT INTO entry_reading_states (entry_id, read_at_ms) VALUES (?, NULL)
 `;
 
-export function createFeedRepository(connection: Database): FeedRepository {
+const UPDATE_ENTRY_SQL = `
+UPDATE entries SET
+  url = $url,
+  title = $title,
+  author = $author,
+  summary = $summary,
+  content_html = $contentHtml,
+  content_text = $contentText,
+  published_at_ms = $publishedAtMs,
+  updated_at_ms = $updatedAtMs
+WHERE id = $id
+`;
+
+export function createFeedRepository(
+  connection: Database,
+  repositoryOptions: FeedRepositoryOptions = {},
+): FeedRepository {
   const createFeedTransaction = connection.transaction(
-    (feed: Feed, entries: Entry[], options: CreateFeedOptions): Feed => {
+    (feed: Feed, entries: Entry[], options: CreateFeedOptions): FeedWriteResult => {
       const folderId =
         options.folderPath !== undefined && options.folderPath.length > 0
           ? getOrCreateFolderPath(connection, options.folderPath, Date.now())
           : feed.folderId;
       const parsedFeed = feedSchema.parse({ ...feed, folderId });
       const parsedEntries = entries.map((entry) => entrySchema.parse(entry));
+      assertUniqueInputEntries(parsedFeed.id, parsedEntries);
       const searchDocuments = parsedEntries.map((entry) => buildEntrySearchDocument(entry, parsedFeed.title));
       insertFeed(connection, parsedFeed, options.validators);
       for (const [index, entry] of parsedEntries.entries()) {
-        insertEntry(connection, entry, searchDocuments[index]!, false);
+        insertEntryWithFacts(connection, entry, searchDocuments[index]!);
       }
 
-      return requireFeed(connection, parsedFeed.id);
+      const result = {
+        feed: requireFeed(connection, parsedFeed.id),
+        changeSet: freezeEntryChangeSet({
+          insertedEntryIds: parsedEntries.map((entry) => entry.id),
+          revisedEntryIds: [],
+          unchangedEntryIds: [],
+        }),
+      };
+      runFeedWriteTransactionConsumers(connection, repositoryOptions.transactionConsumers, result, true);
+      return result;
     },
   );
 
   const successfulFetchTransaction = connection.transaction(
-    (feed: Feed, entries: Entry[], validators: FeedValidators): { feed: Feed; insertedEntryCount: number } => {
+    (feed: Feed, entries: Entry[], validators: FeedValidators): FeedWriteResult => {
       const parsedFeed = feedSchema.parse(feed);
       const parsedEntries = entries.map((entry) => entrySchema.parse(entry));
+      assertUniqueInputEntries(parsedFeed.id, parsedEntries);
       const searchDocuments = parsedEntries.map((entry) => buildEntrySearchDocument(entry, parsedFeed.title));
       const previousFeed = connection
         .query<{ title: string; entry_count: number }, string>(
@@ -216,12 +269,74 @@ export function createFeedRepository(connection: Database): FeedRepository {
         }
       }
 
-      let insertedEntryCount = 0;
+      const changeSet: MutableEntryChangeSet = {
+        insertedEntryIds: [],
+        revisedEntryIds: [],
+        unchangedEntryIds: [],
+      };
       for (const [index, entry] of parsedEntries.entries()) {
-        insertedEntryCount += insertEntry(connection, entry, searchDocuments[index]!, true);
+        const existing = selectEntryBySourceKey(connection, parsedFeed.id, entry.sourceKey);
+        if (existing === null) {
+          insertEntryWithFacts(connection, entry, searchDocuments[index]!);
+          changeSet.insertedEntryIds.push(entry.id);
+          continue;
+        }
+
+        assertEntryRevisionIntegrity(connection, existing.id);
+        const currentRevision = getCurrentEntryRevision(connection, existing.id);
+        if (currentRevision === null) {
+          throw new Error(`Current revision missing for entry: ${existing.id}`);
+        }
+        const incomingHash = hashEntryRevision(entry);
+        if (incomingHash === currentRevision.contentHash) {
+          changeSet.unchangedEntryIds.push(existing.id);
+          continue;
+        }
+
+        const revisedEntry: Entry = {
+          ...entry,
+          id: existing.id,
+          feedId: existing.feedId,
+          sourceKey: existing.sourceKey,
+          createdAtMs: existing.createdAtMs,
+        };
+        const currentUpdate = connection
+          .query<unknown, string>('UPDATE entry_revisions SET is_current = 0 WHERE id = ? AND is_current = 1')
+          .run(currentRevision.id);
+        if (currentUpdate.changes !== 1) {
+          throw new Error(`Current revision coverage mismatch for entry: ${existing.id}`);
+        }
+        insertEntryRevision(
+          connection,
+          createStoredEntryRevision(
+            revisedEntry,
+            currentRevision.sequenceNo + 1,
+            parsedFeed.lastSuccessfulAtMs ?? parsedFeed.lastCheckedAtMs,
+            true,
+          ),
+        );
+        const entryUpdate = connection
+          .query<unknown, ReturnType<typeof entryBindings>>(UPDATE_ENTRY_SQL)
+          .run(entryBindings(revisedEntry));
+        if (entryUpdate.changes !== 1) {
+          throw new Error(`Entry update coverage mismatch: ${existing.id}`);
+        }
+        replaceEntrySearchDocument(connection, buildEntrySearchDocument(revisedEntry, parsedFeed.title));
+        assertEntryRevisionIntegrity(connection, existing.id);
+        changeSet.revisedEntryIds.push(existing.id);
       }
 
-      return { feed: requireFeed(connection, parsedFeed.id), insertedEntryCount };
+      const result = {
+        feed: requireFeed(connection, parsedFeed.id),
+        changeSet: freezeEntryChangeSet(changeSet),
+      };
+      runFeedWriteTransactionConsumers(
+        connection,
+        repositoryOptions.transactionConsumers,
+        result,
+        previousFeed.title !== parsedFeed.title,
+      );
+      return result;
     },
   );
 
@@ -302,6 +417,50 @@ export function createFeedRepository(connection: Database): FeedRepository {
   };
 }
 
+type MutableEntryChangeSet = {
+  insertedEntryIds: string[];
+  revisedEntryIds: string[];
+  unchangedEntryIds: string[];
+};
+
+function freezeEntryChangeSet(changeSet: MutableEntryChangeSet): EntryChangeSet {
+  return Object.freeze({
+    insertedEntryIds: Object.freeze([...changeSet.insertedEntryIds]),
+    revisedEntryIds: Object.freeze([...changeSet.revisedEntryIds]),
+    unchangedEntryIds: Object.freeze([...changeSet.unchangedEntryIds]),
+  });
+}
+
+function runFeedWriteTransactionConsumers(
+  connection: Database,
+  consumers: readonly FeedWriteTransactionConsumer[] | undefined,
+  result: FeedWriteResult,
+  feedTitleChanged: boolean,
+): void {
+  if (consumers === undefined) return;
+  const context = Object.freeze({
+    connection,
+    feedId: result.feed.id,
+    changeSet: result.changeSet,
+    feedTitleChanged,
+  });
+  for (const consumer of consumers) {
+    const outcome: unknown = consumer(context);
+    if (isPromiseLike(outcome)) {
+      throw new Error('Feed write transaction consumers must complete synchronously');
+    }
+  }
+}
+
+function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
+  return (
+    (typeof value === 'object' || typeof value === 'function') &&
+    value !== null &&
+    'then' in value &&
+    typeof value.then === 'function'
+  );
+}
+
 type FeedUpdateBindings = ReturnType<typeof feedBindings>;
 type FeedSuccessfulUpdateBindings = FeedUpdateBindings & {
   $etag: string | null;
@@ -355,20 +514,12 @@ function insertFeed(connection: Database, feed: Feed, validators: FeedValidators
   });
 }
 
-function insertEntry(
-  connection: Database,
-  entry: Entry,
-  searchDocument: EntrySearchDocument,
-  ignoreDuplicate: boolean,
-): number {
-  const result = connection
-    .query<unknown, ReturnType<typeof entryBindings>>(ignoreDuplicate ? INSERT_NEW_ENTRY_SQL : INSERT_ENTRY_SQL)
-    .run(entryBindings(entry));
-  if (result.changes === 1) {
-    connection.query<unknown, string>(INSERT_ENTRY_READING_STATE_SQL).run(entry.id);
-    insertEntrySearchDocument(connection, searchDocument);
-  }
-  return result.changes;
+function insertEntryWithFacts(connection: Database, entry: Entry, searchDocument: EntrySearchDocument): void {
+  connection.query<unknown, ReturnType<typeof entryBindings>>(INSERT_ENTRY_SQL).run(entryBindings(entry));
+  insertEntryRevision(connection, createStoredEntryRevision(entry, 1, entry.createdAtMs, true));
+  connection.query<unknown, string>(INSERT_ENTRY_READING_STATE_SQL).run(entry.id);
+  insertEntrySearchDocument(connection, searchDocument);
+  assertEntryRevisionIntegrity(connection, entry.id);
 }
 
 function entryBindings(entry: Entry) {
@@ -386,6 +537,26 @@ function entryBindings(entry: Entry) {
     $updatedAtMs: entry.updatedAtMs,
     $createdAtMs: entry.createdAtMs,
   };
+}
+
+function selectEntryBySourceKey(connection: Database, feedId: string, sourceKey: string): Entry | null {
+  const row = connection
+    .query<EntryRow, [string, string]>('SELECT * FROM entries WHERE feed_id = ? AND source_key = ?')
+    .get(feedId, sourceKey);
+  return row === null ? null : mapEntryRow(row);
+}
+
+function assertUniqueInputEntries(feedId: string, entries: readonly Entry[]): void {
+  const sourceKeys = new Set<string>();
+  for (const entry of entries) {
+    if (entry.feedId !== feedId) {
+      throw new Error(`Entry feed identity mismatch: ${entry.id}`);
+    }
+    if (sourceKeys.has(entry.sourceKey)) {
+      throw new Error(`Duplicate Entry source key in feed result: ${entry.sourceKey}`);
+    }
+    sourceKeys.add(entry.sourceKey);
+  }
 }
 
 function selectFeed(connection: Database, where: string, value: string): Feed | null {

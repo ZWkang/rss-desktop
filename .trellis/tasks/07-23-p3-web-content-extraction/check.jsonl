@@ -1,0 +1,9 @@
+{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"阻断源码、任务、提交身份、路径和 Git 历史残留。"}
+{"file":".trellis/spec/shared/index.md","reason":"检查包边界、显式错误、远程正文与 Renderer 安全链路。"}
+{"file":".trellis/spec/shared/conditional-fetch-diagnostics.md","reason":"检查每跳公网校验、诊断持久化与安全错误消息。"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"检查 revision 到 SQLite、HTTP、IPC、action 的跨层归属和失败传播。"}
+{"file":".trellis/spec/contracts/backend/index.md","reason":"检查 content 跨边界 schema、非法输入和生产响应解析。"}
+{"file":".trellis/spec/contracts/frontend/index.md","reason":"检查 Desktop 消费端二次解析与请求/响应身份一致性。"}
+{"file":".trellis/spec/server/backend/index.md","reason":"检查 migration 010 到 011、短事务、路由和真实 SQLite/HTTP 证据。"}
+{"file":".trellis/spec/desktop/frontend/index.md","reason":"检查 content IPC/action 隔离与打包 sidecar 回归。"}
+{"file":".trellis/tasks/07-23-p3-web-content-extraction/research/extractor-and-security-boundary.md","reason":"核验提取器没有执行脚本、加载子资源或绕过受控 fetcher。"}
