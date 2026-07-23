@@ -19,15 +19,17 @@ import {
 import {
   BookOpenIcon,
   ArchiveIcon,
+  CheckSquareIcon,
   ChevronRightIcon,
   CircleCheckIcon,
   Clock3Icon,
   DatabaseIcon,
-  DownloadIcon,
   ExternalLinkIcon,
   FileTextIcon,
   FolderIcon,
+  FolderOpenIcon,
   FolderPlusIcon,
+  GripVerticalIcon,
   InboxIcon,
   Layers3Icon,
   MailIcon,
@@ -52,6 +54,7 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type DragEvent,
   type MouseEvent,
   type ReactElement,
   type RefObject,
@@ -135,6 +138,9 @@ import { Separator } from '@/components/ui/separator';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
+import { ArticleTopbar } from '@/components/article-topbar';
+import { SelectionActionBar } from '@/components/selection-action-bar';
+import { SourcesHeader } from '@/components/sources-header';
 import ToggleTheme from '@/components/toggle-theme';
 import WindowControls from '@/components/window-controls';
 import { sanitizeEntryContent } from '@/lib/entry-content';
@@ -241,17 +247,6 @@ const compactDateFormatter = new Intl.DateTimeFormat('zh-CN', {
   day: 'numeric',
 });
 
-const READING_BATCH_COMMANDS: Array<{ command: ReadingEntryCommand['command']; label: string }> = [
-  { command: 'mark-read', label: '批量标记已读' },
-  { command: 'mark-unread', label: '批量标记未读' },
-  { command: 'star', label: '批量收藏' },
-  { command: 'unstar', label: '批量取消收藏' },
-  { command: 'save-for-later', label: '批量稍后读' },
-  { command: 'remove-from-later', label: '批量移出稍后读' },
-  { command: 'archive', label: '批量归档' },
-  { command: 'unarchive', label: '批量取消归档' },
-];
-
 export default function FeedWorkspace({
   metadata,
   initialFeeds,
@@ -273,6 +268,7 @@ export default function FeedWorkspace({
   const [readingCommandFailure, setReadingCommandFailure] = useState<ReadingCommandFailure | null>(null);
   const [pendingReadingEntryIds, setPendingReadingEntryIds] = useState<Set<string>>(() => new Set());
   const [selectedEntryIds, setSelectedEntryIds] = useState<Set<string>>(() => new Set());
+  const [isSelectionMode, setIsSelectionMode] = useState(false);
   const [batchCommandNotice, setBatchCommandNotice] = useState<Notice | null>(null);
   const [isBatchCommandPending, setIsBatchCommandPending] = useState(false);
   const [feedUnreadCounts, setFeedUnreadCounts] = useState<Map<string, number>>(() => new Map());
@@ -286,6 +282,7 @@ export default function FeedWorkspace({
     null,
   );
   const [isFolderSubmitting, setIsFolderSubmitting] = useState(false);
+  const [movingFeedId, setMovingFeedId] = useState<string | null>(null);
   const [scopeCommandDialog, setScopeCommandDialog] = useState<ScopeCommandDialogState | null>(null);
   const [entriesVersion, setEntriesVersion] = useState(0);
   const [isLoadingEntries, setIsLoadingEntries] = useState(initialStatus.status === 'ready');
@@ -346,6 +343,18 @@ export default function FeedWorkspace({
     managementFeeds[0] ??
     null;
   const isReadingMode = isEntryListSelection(selection);
+  const selectionStateFlags = useMemo(() => {
+    const selectedItems = entries.filter((item) => selectedEntryIds.has(item.entry.id));
+    if (selectedItems.length === 0) {
+      return { allRead: false, allStarred: false, allSaved: false, allArchived: false };
+    }
+    return {
+      allRead: selectedItems.every((item) => item.state.isRead),
+      allStarred: selectedItems.every((item) => item.state.isStarred),
+      allSaved: selectedItems.every((item) => item.state.isSavedForLater),
+      allArchived: selectedItems.every((item) => item.state.isArchived),
+    };
+  }, [entries, selectedEntryIds]);
   const scopeCommandScope = readingScopeCommandScopeFor(selection);
   const managementTitle = selection.kind === 'needs-attention' ? '需要处理' : '全部来源';
   const feedIdsKey = feeds.map((feed) => feed.id).join('\u0000');
@@ -880,6 +889,34 @@ export default function FeedWorkspace({
     });
   };
 
+  const exitSelectionMode = (): void => {
+    setSelectedEntryIds(new Set());
+    setIsSelectionMode(false);
+  };
+
+  const toggleSelectionMode = (): void => {
+    setIsSelectionMode((current) => {
+      const next = !current;
+      if (!next) setSelectedEntryIds(new Set());
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    if (!isSelectionMode) return;
+    const handler = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return;
+      const target = event.target;
+      if (target instanceof HTMLElement) {
+        const tag = target.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || target.isContentEditable) return;
+      }
+      exitSelectionMode();
+    };
+    document.addEventListener('keydown', handler);
+    return () => document.removeEventListener('keydown', handler);
+  }, [isSelectionMode]);
+
   const runReadingBatchCommand = async (command: ReadingEntryCommand['command']): Promise<void> => {
     if (selectedEntryIds.size === 0 || isBatchCommandPending) return;
     const entryIds = [...selectedEntryIds];
@@ -1069,6 +1106,36 @@ export default function FeedWorkspace({
       folderUnreadCounts: folderUnreadCountsReloaded,
       readingCounts: countsResult.status === 'fulfilled',
     };
+  };
+
+  const handleDropFeedIntoFolder = async (feedId: string, folderId: string | null): Promise<void> => {
+    if (movingFeedId !== null) return;
+    const feed = feedsRef.current.find((candidate) => candidate.id === feedId);
+    if (feed === undefined || feed.folderId === folderId) return;
+    setMovingFeedId(feedId);
+    setNotice(null);
+    try {
+      await moveFeedToFolder({ feedId, folderId });
+      const reloadResult = await reloadWorkspaceFacts();
+      const targetName =
+        folderId === null
+          ? '未分类'
+          : (foldersRef.current.find((folder) => folder.id === folderId)?.name ?? '目标文件夹');
+      if (Object.values(reloadResult).every(Boolean)) {
+        toast.success('来源已移动', { description: `${feed.title} 已移入“${targetName}”。` });
+      } else {
+        toast.info('来源已移动，部分数据刷新失败', {
+          description: '移动已由本地服务确认；界面保留最后确认的数据，并显示刷新错误。',
+        });
+      }
+    } catch (error) {
+      setFolderDialog({ kind: 'move-feed', feed });
+      setFolderDialogParentId(folderId ?? ROOT_FOLDER_VALUE);
+      setFolderDialogNotice(toErrorNotice(error, '移动来源失败'));
+      setFolderDeleteBlock(null);
+    } finally {
+      setMovingFeedId(null);
+    }
   };
 
   const openFolderDialog = (state: FolderDialogState): void => {
@@ -1348,11 +1415,13 @@ export default function FeedWorkspace({
               feeds={feeds}
               folders={folders}
               metadata={metadata}
+              movingFeedId={movingFeedId}
               searchInput={searchInput}
               onSearchInputChange={changeSearchInput}
               onSearchSubmit={submitSearch}
               onCreateRootFolder={() => openFolderDialog({ kind: 'create', parentId: null, parentName: null })}
               onFolderAction={openFolderDialog}
+              onMoveFeed={(feedId, folderId) => void handleDropFeedIntoFolder(feedId, folderId)}
               onSelectInbox={() => selectWorkspace({ kind: 'inbox' })}
               onSelectUnread={() => selectWorkspace({ kind: 'unread' })}
               onSelectFavorite={() => selectWorkspace({ kind: 'favorite' })}
@@ -1375,6 +1444,10 @@ export default function FeedWorkspace({
             ) : isReadingMode ? (
               <>
                 <EntryListPane
+                  allSelectedRead={selectionStateFlags.allRead}
+                  allSelectedStarred={selectionStateFlags.allStarred}
+                  allSelectedSaved={selectionStateFlags.allSaved}
+                  allSelectedArchived={selectionStateFlags.allArchived}
                   entries={entries}
                   batchCommandNotice={batchCommandNotice}
                   commandFailure={
@@ -1418,6 +1491,9 @@ export default function FeedWorkspace({
                   }}
                   onSelectEntry={handleOpenEntry}
                   onToggleEntrySelection={toggleEntrySelection}
+                  onToggleSelectionMode={toggleSelectionMode}
+                  onExitSelectionMode={exitSelectionMode}
+                  isSelectionMode={isSelectionMode}
                   selectedEntryId={openedEntry?.entry.id ?? null}
                   selectedEntryIds={selectedEntryIds}
                   pendingEntryIds={pendingReadingEntryIds}
@@ -1430,11 +1506,26 @@ export default function FeedWorkspace({
                   }
                   entry={openedEntry}
                   feed={openedEntry === null ? null : (feedsById.get(openedEntry.entry.feedId) ?? null)}
+                  hasNextEntry={(() => {
+                    if (openedEntry === null) return false;
+                    const index = entries.findIndex((item) => item.entry.id === openedEntry.entry.id);
+                    return index >= 0 && index < entries.length - 1;
+                  })()}
                   isCommandPending={openedEntry !== null && pendingReadingEntryIds.has(openedEntry.entry.id)}
                   key={openedEntry?.entry.id ?? 'empty-article'}
                   onPositionFlushFailure={setBackgroundPositionFailure}
                   onCommand={(command) => {
                     if (openedEntry !== null) void runReadingCommand(openedEntry, command);
+                  }}
+                  onOpenNext={() => {
+                    if (openedEntry === null) return;
+                    const index = entries.findIndex((item) => item.entry.id === openedEntry.entry.id);
+                    const nextEntry = index >= 0 && index < entries.length - 1 ? entries[index + 1] : null;
+                    if (nextEntry !== undefined && nextEntry !== null) {
+                      handleOpenEntry(nextEntry);
+                    } else if (!openedEntry.state.isRead) {
+                      void runReadingCommand(openedEntry, 'mark-read');
+                    }
                   }}
                 />
               </>
@@ -1448,6 +1539,7 @@ export default function FeedWorkspace({
                   isSelectingReadingData={isSelectingReadingData}
                   mode={selection.kind}
                   notice={readingDataNotice ?? opmlNotice}
+                  onAddFeed={serviceStatus.status === 'ready' ? () => setAddDialogOpen(true) : undefined}
                   onExportOpml={() => void handleExportOpml()}
                   onExportReadingData={() => void handleExportReadingData()}
                   onSelectFeed={(feedId) => {
@@ -1768,11 +1860,13 @@ type FeedSidebarProps = {
   folderUnreadCounts: Map<string, number>;
   folders: Folder[];
   metadata: AppMetadata;
+  movingFeedId: string | null;
   searchInput: string;
   onSearchInputChange: (value: string) => void;
   onSearchSubmit: (event: FormEvent<HTMLFormElement>) => void;
   onCreateRootFolder: () => void;
   onFolderAction: (state: FolderDialogState) => void;
+  onMoveFeed: (feedId: string, folderId: string | null) => void;
   onSelectInbox: () => void;
   onSelectUnread: () => void;
   onSelectFavorite: () => void;
@@ -1788,6 +1882,9 @@ type FeedSidebarProps = {
 };
 
 function FeedSidebar(props: FeedSidebarProps): ReactElement {
+  const [isUncategorizedOpen, setIsUncategorizedOpen] = useState(true);
+  const [draggedFeedId, setDraggedFeedId] = useState<string | null>(null);
+  const [dropTargetFolderId, setDropTargetFolderId] = useState<string | null | undefined>(undefined);
   const folderTree = useMemo(() => buildFolderTree(props.folders), [props.folders]);
   const feedsByFolderId = useMemo(() => {
     const grouped = new Map<string | null, Feed[]>();
@@ -1798,6 +1895,27 @@ function FeedSidebar(props: FeedSidebarProps): ReactElement {
     }
     return grouped;
   }, [props.feeds]);
+  const rootFeeds = feedsByFolderId.get(null) ?? [];
+  const draggedFeed = draggedFeedId === null ? null : props.feeds.find((feed) => feed.id === draggedFeedId);
+  const canDropInto = (folderId: string | null): boolean =>
+    draggedFeed !== undefined && draggedFeed !== null && draggedFeed.folderId !== folderId;
+  const handleDragOverFolder = (event: DragEvent<HTMLElement>, folderId: string | null): void => {
+    if (!canDropInto(folderId)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    setDropTargetFolderId(folderId);
+  };
+  const handleDropIntoFolder = (event: DragEvent<HTMLElement>, folderId: string | null): void => {
+    if (!canDropInto(folderId) || draggedFeedId === null) return;
+    event.preventDefault();
+    props.onMoveFeed(draggedFeedId, folderId);
+    setDraggedFeedId(null);
+    setDropTargetFolderId(undefined);
+  };
+  const clearDragState = (): void => {
+    setDraggedFeedId(null);
+    setDropTargetFolderId(undefined);
+  };
 
   return (
     <aside aria-label="订阅导航" className="flex min-h-0 flex-col border-r bg-secondary" data-testid="app-sidebar">
@@ -1815,7 +1933,7 @@ function FeedSidebar(props: FeedSidebarProps): ReactElement {
         ) : null}
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3 [scrollbar-gutter:stable]">
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
         <form className="flex items-center gap-1 px-1 pb-1" onSubmit={props.onSearchSubmit} role="search">
           <label className="sr-only" htmlFor="saved-entry-search">
             搜索已保存文章
@@ -1907,9 +2025,11 @@ function FeedSidebar(props: FeedSidebarProps): ReactElement {
         />
 
         <Separator className="my-2" />
-        <div className="flex items-center pr-1">
+        <div className="flex items-center px-2 pb-1 pt-3">
           <div className="min-w-0 flex-1">
-            <SidebarLabel>Sources</SidebarLabel>
+            <div className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+              Folders
+            </div>
           </div>
           {props.canAddFeed ? (
             <Button aria-label="新建根文件夹" onClick={props.onCreateRootFolder} size="icon-sm" variant="ghost">
@@ -1917,28 +2037,69 @@ function FeedSidebar(props: FeedSidebarProps): ReactElement {
             </Button>
           ) : null}
         </div>
-        <div className="flex flex-col gap-0.5" data-testid="app-sidebar-sources">
+        <div className="flex flex-col gap-0.5" data-testid="source-tree">
           {props.feeds.length === 0 && folderTree.length === 0 ? (
             <p className="px-2 py-3 text-xs leading-5 text-muted-foreground">添加订阅后，来源会在这里持续更新。</p>
           ) : (
             <>
-              {(feedsByFolderId.get(null) ?? []).map((feed) => (
-                <SidebarFeedButton
-                  active={props.selection.kind === 'feed' && props.selection.feedId === feed.id}
-                  depth={0}
-                  feed={feed}
-                  key={feed.id}
-                  onSelect={props.onSelectFeed}
-                  unreadCount={props.feedUnreadCounts.get(feed.id) ?? null}
-                />
-              ))}
+              <Collapsible onOpenChange={setIsUncategorizedOpen} open={isUncategorizedOpen}>
+                <div
+                  className={cn(
+                    'rounded-md transition-colors',
+                    dropTargetFolderId === null && 'bg-primary/10 ring-1 ring-inset ring-primary',
+                  )}
+                  data-drop-target={dropTargetFolderId === null ? 'true' : undefined}
+                  onDragOver={(event) => handleDragOverFolder(event, null)}
+                  onDrop={(event) => handleDropIntoFolder(event, null)}
+                >
+                  <CollapsibleTrigger asChild>
+                    <button
+                      aria-label={`${isUncategorizedOpen ? '收起' : '展开'}未分类来源`}
+                      className="flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] text-muted-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-[-2px]"
+                      type="button"
+                    >
+                      <ChevronRightIcon
+                        aria-hidden="true"
+                        className={cn('size-3 transition-transform', isUncategorizedOpen && 'rotate-90')}
+                      />
+                      <InboxIcon aria-hidden="true" className="size-3.5" />
+                      <span className="min-w-0 flex-1 truncate italic">未分类</span>
+                      <span className="font-mono text-[10px]">{rootFeeds.length}</span>
+                    </button>
+                  </CollapsibleTrigger>
+                </div>
+                <CollapsibleContent className="relative" data-testid="uncategorized-tree-children">
+                  {rootFeeds.map((feed) => (
+                    <SidebarFeedButton
+                      active={props.selection.kind === 'feed' && props.selection.feedId === feed.id}
+                      depth={1}
+                      feed={feed}
+                      isDragging={draggedFeedId === feed.id}
+                      isMoving={props.movingFeedId === feed.id}
+                      key={feed.id}
+                      onDragEnd={clearDragState}
+                      onDragStart={setDraggedFeedId}
+                      onSelect={props.onSelectFeed}
+                      unreadCount={props.feedUnreadCounts.get(feed.id) ?? null}
+                    />
+                  ))}
+                  {rootFeeds.length === 0 ? <SidebarFolderEmpty depth={1} /> : null}
+                </CollapsibleContent>
+              </Collapsible>
               {folderTree.map((folder) => (
                 <SidebarFolderNode
+                  draggedFeedId={draggedFeedId}
+                  dropTargetFolderId={dropTargetFolderId}
                   feedsByFolderId={feedsByFolderId}
                   feedUnreadCounts={props.feedUnreadCounts}
                   folderUnreadCounts={props.folderUnreadCounts}
                   folder={folder}
+                  isMovingFeedId={props.movingFeedId}
                   key={folder.id}
+                  onDragEnd={clearDragState}
+                  onDragOverFolder={handleDragOverFolder}
+                  onDragStart={setDraggedFeedId}
+                  onDropIntoFolder={handleDropIntoFolder}
                   onFolderAction={props.onFolderAction}
                   onSelectFeed={props.onSelectFeed}
                   onSelectFolder={props.onSelectFolder}
@@ -2013,20 +2174,34 @@ function folderPathLabel(folderId: string, folders: Folder[]): string {
 
 function SidebarFolderNode({
   depth = 0,
+  draggedFeedId,
+  dropTargetFolderId,
   feedsByFolderId,
   feedUnreadCounts,
   folderUnreadCounts,
   folder,
+  isMovingFeedId,
+  onDragEnd,
+  onDragOverFolder,
+  onDragStart,
+  onDropIntoFolder,
   onFolderAction,
   onSelectFeed,
   onSelectFolder,
   selection,
 }: {
   depth?: number;
+  draggedFeedId: string | null;
+  dropTargetFolderId: string | null | undefined;
   feedsByFolderId: Map<string | null, Feed[]>;
   feedUnreadCounts: Map<string, number>;
   folderUnreadCounts: Map<string, number>;
   folder: FolderTreeNode;
+  isMovingFeedId: string | null;
+  onDragEnd: () => void;
+  onDragOverFolder: (event: DragEvent<HTMLElement>, folderId: string | null) => void;
+  onDragStart: (feedId: string) => void;
+  onDropIntoFolder: (event: DragEvent<HTMLElement>, folderId: string | null) => void;
   onFolderAction: (state: FolderDialogState) => void;
   onSelectFeed: (feedId: string) => void;
   onSelectFolder: (folderId: string) => void;
@@ -2037,36 +2212,57 @@ function SidebarFolderNode({
   const isActive = selection.kind === 'folder' && selection.folderId === folder.id;
   const hasChildren = directFeeds.length > 0 || folder.children.length > 0;
   const unreadCount = folderUnreadCounts.get(folder.id) ?? '—';
+  const indent = 8 + depth * 14;
+  const isDropTarget = dropTargetFolderId === folder.id;
   return (
     <Collapsible onOpenChange={setIsOpen} open={isOpen}>
-      <div className="flex h-8 w-full items-center rounded-md pr-1" style={{ paddingLeft: `${4 + depth * 14}px` }}>
+      <div
+        className={cn(
+          'group relative flex h-7 w-full items-center rounded-md pr-1 transition-colors',
+          isActive ? 'bg-accent font-medium text-foreground' : 'hover:bg-muted',
+          isDropTarget && 'bg-primary/10 ring-1 ring-inset ring-primary',
+        )}
+        data-drop-target={isDropTarget ? 'true' : undefined}
+        data-testid={`folder-tree-row-${folder.id}`}
+        onDragEnter={(event) => onDragOverFolder(event, folder.id)}
+        onDragOver={(event) => onDragOverFolder(event, folder.id)}
+        onDrop={(event) => onDropIntoFolder(event, folder.id)}
+        style={{ paddingLeft: `${indent}px` }}
+      >
+        <SidebarTreeGuide depth={depth} indent={indent} />
         <CollapsibleTrigger asChild>
           <button
             aria-label={`${isOpen ? '收起' : '展开'}文件夹 ${folder.name}`}
-            className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted disabled:opacity-40"
+            className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-40"
             disabled={!hasChildren}
             type="button"
           >
-            <ChevronRightIcon aria-hidden="true" className={cn('transition-transform', isOpen && 'rotate-90')} />
+            <ChevronRightIcon aria-hidden="true" className={cn('size-3 transition-transform', isOpen && 'rotate-90')} />
           </button>
         </CollapsibleTrigger>
         <button
           aria-current={isActive ? 'true' : undefined}
           aria-label={`阅读文件夹 ${folder.name} ${unreadCount}`}
-          className={cn(
-            'flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-left text-[13px] transition-colors',
-            isActive ? 'bg-accent font-medium text-foreground' : 'hover:bg-muted',
-          )}
+          className="flex h-7 min-w-0 flex-1 items-center gap-2 rounded px-1 text-left text-[13px] focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-[-2px]"
           onClick={() => onSelectFolder(folder.id)}
           type="button"
         >
-          <FolderIcon aria-hidden="true" />
+          {isOpen ? (
+            <FolderOpenIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+          ) : (
+            <FolderIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+          )}
           <span className="min-w-0 flex-1 truncate">{folder.name}</span>
           <span className="font-mono text-[10px] text-muted-foreground">{unreadCount}</span>
         </button>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button aria-label={`文件夹 ${folder.name} 操作`} size="icon-sm" variant="ghost">
+            <Button
+              aria-label={`文件夹 ${folder.name} 操作`}
+              className="opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100 aria-expanded:opacity-100"
+              size="icon-sm"
+              variant="ghost"
+            >
               <MoreHorizontalIcon />
             </Button>
           </DropdownMenuTrigger>
@@ -2094,13 +2290,17 @@ function SidebarFolderNode({
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-      <CollapsibleContent>
+      <CollapsibleContent className="relative" data-testid={`folder-tree-children-${folder.id}`}>
         {directFeeds.map((feed) => (
           <SidebarFeedButton
             active={selection.kind === 'feed' && selection.feedId === feed.id}
             depth={depth + 1}
             feed={feed}
+            isDragging={draggedFeedId === feed.id}
+            isMoving={isMovingFeedId === feed.id}
             key={feed.id}
+            onDragEnd={onDragEnd}
+            onDragStart={onDragStart}
             onSelect={onSelectFeed}
             unreadCount={feedUnreadCounts.get(feed.id) ?? null}
           />
@@ -2108,17 +2308,25 @@ function SidebarFolderNode({
         {folder.children.map((child) => (
           <SidebarFolderNode
             depth={depth + 1}
+            draggedFeedId={draggedFeedId}
+            dropTargetFolderId={dropTargetFolderId}
             feedsByFolderId={feedsByFolderId}
             feedUnreadCounts={feedUnreadCounts}
             folderUnreadCounts={folderUnreadCounts}
             folder={child}
+            isMovingFeedId={isMovingFeedId}
             key={child.id}
+            onDragEnd={onDragEnd}
+            onDragOverFolder={onDragOverFolder}
+            onDragStart={onDragStart}
+            onDropIntoFolder={onDropIntoFolder}
             onFolderAction={onFolderAction}
             onSelectFeed={onSelectFeed}
             onSelectFolder={onSelectFolder}
             selection={selection}
           />
         ))}
+        {!hasChildren ? <SidebarFolderEmpty depth={depth + 1} /> : null}
       </CollapsibleContent>
     </Collapsible>
   );
@@ -2128,39 +2336,88 @@ function SidebarFeedButton({
   active,
   depth,
   feed,
+  isDragging,
+  isMoving,
+  onDragEnd,
+  onDragStart,
   onSelect,
   unreadCount,
 }: {
   active: boolean;
   depth: number;
   feed: Feed;
+  isDragging: boolean;
+  isMoving: boolean;
+  onDragEnd: () => void;
+  onDragStart: (feedId: string) => void;
   onSelect: (feedId: string) => void;
   unreadCount: number | null;
 }): ReactElement {
+  const indent = 8 + depth * 14;
   return (
     <button
+      aria-busy={isMoving || undefined}
       aria-current={active ? 'true' : undefined}
+      aria-grabbed={isDragging}
       aria-label={`阅读来源 ${feed.title}`}
       className={cn(
-        'flex min-h-9 w-full items-center gap-2 rounded-md pr-2 py-1.5 text-left text-[13px] transition-colors',
+        'group relative flex h-7 w-full items-center gap-2 rounded-md pr-2 text-left text-[13px] transition-colors focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-[-2px]',
         active ? 'bg-accent font-medium text-foreground' : 'hover:bg-muted',
+        isDragging && 'bg-background opacity-40',
       )}
+      draggable={!isMoving}
+      onDragEnd={onDragEnd}
+      onDragStart={(event) => {
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('text/plain', feed.id);
+        onDragStart(feed.id);
+      }}
       onClick={() => onSelect(feed.id)}
-      style={{ paddingLeft: `${8 + depth * 14}px` }}
+      style={{ paddingLeft: `${indent + 20}px` }}
       type="button"
     >
+      <SidebarTreeGuide depth={depth} indent={indent} />
+      <GripVerticalIcon
+        aria-hidden="true"
+        className={cn(
+          'absolute size-3 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100',
+          isDragging && 'opacity-100',
+        )}
+        style={{ left: `${indent + 2}px` }}
+      />
       <span
         aria-hidden="true"
         className={cn('size-1.5 shrink-0 rounded-full', feed.lastError === null ? 'bg-signal' : 'bg-destructive')}
       />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate">{feed.title}</span>
-        <span className="block truncate font-mono text-[10px] text-muted-foreground">{domainFor(feed.url)}</span>
-      </span>
+      <span className="min-w-0 flex-1 truncate">{feed.title}</span>
       <span className={cn('font-mono text-[10px]', active ? 'text-foreground' : 'text-muted-foreground')}>
         {unreadCount ?? '—'}
       </span>
     </button>
+  );
+}
+
+function SidebarTreeGuide({ depth, indent }: { depth: number; indent: number }): ReactElement | null {
+  if (depth === 0) return null;
+  return (
+    <span
+      aria-hidden="true"
+      className="pointer-events-none absolute bottom-1 top-1 w-px bg-border"
+      style={{ left: `${indent - 7}px` }}
+    />
+  );
+}
+
+function SidebarFolderEmpty({ depth }: { depth: number }): ReactElement {
+  const indent = 8 + depth * 14;
+  return (
+    <div
+      className="relative py-1 pr-2 text-[11px] italic leading-5 text-muted-foreground"
+      style={{ paddingLeft: `${indent + 20}px` }}
+    >
+      <SidebarTreeGuide depth={depth} indent={indent} />
+      拖拽订阅到此处
+    </div>
   );
 }
 
@@ -2204,6 +2461,10 @@ function SidebarNavButton({
 }
 
 type EntryListPaneProps = {
+  allSelectedRead: boolean;
+  allSelectedStarred: boolean;
+  allSelectedSaved: boolean;
+  allSelectedArchived: boolean;
   batchCommandNotice: Notice | null;
   commandFailure: ReadingCommandFailure | null;
   entries: ReadingEntry[];
@@ -2226,6 +2487,9 @@ type EntryListPaneProps = {
   onRetry: () => void;
   onSelectEntry: (entry: ReadingEntry) => void;
   onToggleEntrySelection: (entryId: string) => void;
+  onToggleSelectionMode: () => void;
+  onExitSelectionMode: () => void;
+  isSelectionMode: boolean;
   readingCountsError: Notice | null;
   selectedEntryId: string | null;
   selectedEntryIds: Set<string>;
@@ -2260,15 +2524,9 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
                 : props.selection.kind === 'folder'
                   ? (props.folder?.name ?? '文件夹')
                   : (props.feed?.title ?? '来源条目');
-  const selectedIncludesArchived = props.entries.some(
-    (entry) => props.selectedEntryIds.has(entry.entry.id) && entry.state.isArchived,
-  );
-  const batchCommands = selectedIncludesArchived
-    ? READING_BATCH_COMMANDS.filter(({ command }) => command !== 'mark-unread' && command !== 'save-for-later')
-    : READING_BATCH_COMMANDS;
 
   return (
-    <section className="flex min-h-0 min-w-0 flex-col border-r bg-background" data-testid="entries-pane">
+    <section className="relative flex min-h-0 min-w-0 flex-col border-r bg-background" data-testid="entries-pane">
       <header className="flex min-h-[66px] items-start gap-3 border-b px-5 py-3.5">
         <div className="min-w-0 flex-1">
           <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Reading</div>
@@ -2286,6 +2544,17 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
               全部标记已读
             </Button>
           )}
+          <Button
+            aria-label="选择"
+            aria-pressed={props.isSelectionMode}
+            data-testid="selection-mode-toggle"
+            onClick={props.onToggleSelectionMode}
+            size="sm"
+            variant={props.isSelectionMode ? 'default' : 'outline'}
+          >
+            <CheckSquareIcon data-icon="inline-start" />
+            选择
+          </Button>
           {props.onRefresh === null ? null : (
             <Button
               aria-label="刷新来源"
@@ -2300,29 +2569,6 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
           )}
         </div>
       </header>
-
-      {props.selectedEntryIds.size === 0 ? null : (
-        <div className="flex items-center gap-3 border-b px-5 py-2">
-          <span className="min-w-0 flex-1 text-xs font-medium">已选择 {props.selectedEntryIds.size} 篇</span>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button disabled={props.isBatchCommandPending} size="sm" variant="outline">
-                {props.isBatchCommandPending ? <Spinner /> : <MoreHorizontalIcon />}
-                批量操作
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuGroup>
-                {batchCommands.map(({ command, label }) => (
-                  <DropdownMenuItem key={command} onSelect={() => props.onBatchCommand(command)}>
-                    {label}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      )}
 
       {props.batchCommandNotice === null ? null : (
         <div className="border-b p-3">
@@ -2369,7 +2615,7 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
         </div>
       )}
 
-      <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]" ref={props.scrollContainerRef}>
+      <div className="min-h-0 flex-1 overflow-y-auto" ref={props.scrollContainerRef}>
         {props.isLoading ? (
           <EntryListSkeleton isSearch={props.selection.kind === 'search'} />
         ) : props.entries.length === 0 ? (
@@ -2384,21 +2630,28 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
               const source = props.feedsById.get(entry.feedId);
               const isSelected = entry.id === props.selectedEntryId;
               const isChecked = props.selectedEntryIds.has(entry.id);
+              const isPending = props.pendingEntryIds.has(entry.id);
               return (
-                <li className="entry-list-item flex items-start border-b" data-entry-id={entry.id} key={entry.id}>
-                  <Checkbox
-                    aria-label={`选择 ${entry.title}`}
-                    checked={isChecked}
-                    className="ml-4 mt-4"
-                    onCheckedChange={() => props.onToggleEntrySelection(entry.id)}
-                  />
+                <li
+                  className={cn(
+                    'entry-list-item flex items-start border-b transition-colors',
+                    isSelected ? 'bg-accent' : 'hover:bg-secondary/70',
+                  )}
+                  data-entry-id={entry.id}
+                  key={entry.id}
+                >
+                  {props.isSelectionMode ? (
+                    <Checkbox
+                      aria-label={`选择 ${entry.title}`}
+                      checked={isChecked}
+                      className="ml-4 mt-4"
+                      onCheckedChange={() => props.onToggleEntrySelection(entry.id)}
+                    />
+                  ) : null}
                   <button
                     aria-current={isSelected ? 'true' : undefined}
                     aria-label={`阅读条目 ${entry.title}`}
-                    className={cn(
-                      'min-w-0 flex-1 px-4 py-4 text-left transition-colors',
-                      isSelected ? 'bg-accent' : 'hover:bg-secondary/70',
-                    )}
+                    className="min-w-0 flex-1 px-4 py-4 text-left"
                     onClick={() => props.onSelectEntry(item)}
                     type="button"
                   >
@@ -2426,13 +2679,14 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <Button
+                        aria-busy={isPending || undefined}
                         aria-label={`条目 ${entry.title} 操作`}
                         className="mr-2 mt-3"
-                        disabled={props.pendingEntryIds.has(entry.id)}
+                        disabled={isPending}
                         size="icon-sm"
                         variant="ghost"
                       >
-                        {props.pendingEntryIds.has(entry.id) ? <Spinner /> : <MoreHorizontalIcon />}
+                        <MoreHorizontalIcon />
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
@@ -2459,6 +2713,18 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
           </div>
         )}
       </div>
+      {props.isSelectionMode && props.selectedEntryIds.size > 0 ? (
+        <SelectionActionBar
+          allArchived={props.allSelectedArchived}
+          allRead={props.allSelectedRead}
+          allSaved={props.allSelectedSaved}
+          allStarred={props.allSelectedStarred}
+          count={props.selectedEntryIds.size}
+          isBatchCommandPending={props.isBatchCommandPending}
+          onBatchCommand={props.onBatchCommand}
+          onExitSelection={props.onExitSelectionMode}
+        />
+      ) : null}
     </section>
   );
 }
@@ -2514,8 +2780,10 @@ type ArticlePaneProps = {
   commandFailure: ReadingCommandFailure | null;
   entry: ReadingEntry | null;
   feed: Feed | null;
+  hasNextEntry: boolean;
   isCommandPending: boolean;
   onCommand: (command: ReadingEntryCommand['command']) => void;
+  onOpenNext: () => void;
   onPositionFlushFailure: (notice: Notice) => void;
 };
 
@@ -2658,6 +2926,20 @@ function ArticlePane(props: ArticlePaneProps): ReactElement {
         </div>
       ) : (
         <>
+          <ArticleTopbar
+            entry={props.entry}
+            feed={props.feed}
+            hasNextEntry={props.hasNextEntry}
+            isCommandPending={props.isCommandPending}
+            onCommand={props.onCommand}
+            onOpenNext={props.onOpenNext}
+            onOpenExternalLink={(url) => {
+              setLinkError(null);
+              void openExternalLink(url).catch((error: unknown) => {
+                setLinkError(error instanceof Error ? error.message : String(error));
+              });
+            }}
+          />
           {positionNotice === null ? null : (
             <div className="border-b p-3">
               <NoticeAlert notice={positionNotice} />
@@ -2692,36 +2974,10 @@ function ArticlePane(props: ArticlePaneProps): ReactElement {
               <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-primary">
                 {props.feed?.title ?? domainForNullable(article.url) ?? '订阅文章'}
               </div>
-              <div className="mt-3 flex items-start gap-4">
-                <h1 className="min-w-0 flex-1 text-balance font-serif text-[42px] font-semibold leading-[1.1] tracking-[-0.02em]">
+              <div className="mt-3">
+                <h1 className="text-balance font-serif text-[42px] font-semibold leading-[1.1] tracking-[-0.02em]">
                   {article.title}
                 </h1>
-                <div className="flex max-w-56 shrink-0 flex-wrap justify-end gap-1.5">
-                  {props.entry.state.isArchived ? null : (
-                    <ArticleCommandButton
-                      command={props.entry.state.isRead ? 'mark-unread' : 'mark-read'}
-                      isPending={props.isCommandPending}
-                      onCommand={props.onCommand}
-                    />
-                  )}
-                  <ArticleCommandButton
-                    command={props.entry.state.isStarred ? 'unstar' : 'star'}
-                    isPending={props.isCommandPending}
-                    onCommand={props.onCommand}
-                  />
-                  {props.entry.state.isArchived ? null : (
-                    <ArticleCommandButton
-                      command={props.entry.state.isSavedForLater ? 'remove-from-later' : 'save-for-later'}
-                      isPending={props.isCommandPending}
-                      onCommand={props.onCommand}
-                    />
-                  )}
-                  <ArticleCommandButton
-                    command={props.entry.state.isArchived ? 'unarchive' : 'archive'}
-                    isPending={props.isCommandPending}
-                    onCommand={props.onCommand}
-                  />
-                </div>
               </div>
               <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                 {article.author === null ? null : <span>{article.author}</span>}
@@ -2768,24 +3024,6 @@ function ArticlePane(props: ArticlePaneProps): ReactElement {
   );
 }
 
-function ArticleCommandButton({
-  command,
-  isPending,
-  onCommand,
-}: {
-  command: ReadingEntryCommand['command'];
-  isPending: boolean;
-  onCommand: (command: ReadingEntryCommand['command']) => void;
-}): ReactElement {
-  const label = readingCommandLabel(command);
-  return (
-    <Button aria-label={label} disabled={isPending} onClick={() => onCommand(command)} size="sm" variant="outline">
-      {isPending ? <Spinner data-icon="inline-start" /> : null}
-      {label}
-    </Button>
-  );
-}
-
 function readingCommandLabel(command: ReadingEntryCommand['command']): string {
   switch (command) {
     case 'mark-read':
@@ -2825,6 +3063,7 @@ function SourceListPane({
   isSelectingReadingData,
   mode,
   notice,
+  onAddFeed,
   onExportOpml,
   onExportReadingData,
   onSelectFeed,
@@ -2840,6 +3079,7 @@ function SourceListPane({
   isSelectingReadingData: boolean;
   mode: 'all-sources' | 'needs-attention';
   notice: Notice | null;
+  onAddFeed?: () => void;
   onExportOpml: () => void;
   onExportReadingData: () => void;
   onSelectFeed: (feedId: string) => void;
@@ -2850,50 +3090,18 @@ function SourceListPane({
 }): ReactElement {
   return (
     <section className="flex min-h-0 min-w-0 flex-col border-r bg-background" data-testid="sources-pane">
-      <header className="flex min-h-[66px] items-start gap-2 border-b px-5 py-3.5">
-        <div className="min-w-0 flex-1">
-          <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Sources</div>
-          <h1 className="truncate font-serif text-xl font-semibold tracking-[-0.02em]">{title}</h1>
-        </div>
-        <div className="flex shrink-0 flex-wrap justify-end gap-1">
-          <Button
-            disabled={isSelectingOpml || isExportingOpml || isSelectingReadingData || isExportingReadingData}
-            onClick={onSelectOpml}
-            size="sm"
-            variant="outline"
-          >
-            {isSelectingOpml ? <Spinner /> : <UploadIcon data-icon="inline-start" />}
-            {isSelectingOpml ? '选择中' : '导入 OPML'}
-          </Button>
-          <Button
-            disabled={isSelectingOpml || isExportingOpml || isSelectingReadingData || isExportingReadingData}
-            onClick={onExportOpml}
-            size="sm"
-            variant="outline"
-          >
-            {isExportingOpml ? <Spinner /> : <DownloadIcon data-icon="inline-start" />}
-            {isExportingOpml ? '保存中' : '导出 OPML'}
-          </Button>
-          <Button
-            disabled={isSelectingOpml || isExportingOpml || isSelectingReadingData || isExportingReadingData}
-            onClick={onSelectReadingData}
-            size="sm"
-            variant="outline"
-          >
-            {isSelectingReadingData ? <Spinner /> : <DatabaseIcon data-icon="inline-start" />}
-            {isSelectingReadingData ? '选择中' : '恢复阅读数据'}
-          </Button>
-          <Button
-            disabled={isSelectingOpml || isExportingOpml || isSelectingReadingData || isExportingReadingData}
-            onClick={onExportReadingData}
-            size="sm"
-            variant="outline"
-          >
-            {isExportingReadingData ? <Spinner /> : <DownloadIcon data-icon="inline-start" />}
-            {isExportingReadingData ? '保存中' : '导出阅读数据'}
-          </Button>
-        </div>
-      </header>
+      <SourcesHeader
+        isExportingOpml={isExportingOpml}
+        isExportingReadingData={isExportingReadingData}
+        isSelectingOpml={isSelectingOpml}
+        isSelectingReadingData={isSelectingReadingData}
+        onAddFeed={onAddFeed}
+        onExportOpml={onExportOpml}
+        onExportReadingData={onExportReadingData}
+        onSelectOpml={onSelectOpml}
+        onSelectReadingData={onSelectReadingData}
+        title={title}
+      />
       {notice === null ? null : (
         <div className="border-b p-3">
           <NoticeAlert notice={notice} />

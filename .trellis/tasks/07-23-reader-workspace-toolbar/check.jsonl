@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/desktop/frontend/index.md", "reason": "check gate:typecheck / lint / test / e2e 命令基线"}
+{"file": ".trellis/spec/guides/code-reuse-thinking-guide.md", "reason": "check gate:确认 handler 复用而非重造"}
+{"file": ".trellis/tasks/07-23-reader-workspace-toolbar/prd.md", "reason": "22 AC 的对齐清单"}
+{"file": ".trellis/tasks/07-23-reader-workspace-toolbar/design.md", "reason": "组件契约与视觉 token 对齐"}

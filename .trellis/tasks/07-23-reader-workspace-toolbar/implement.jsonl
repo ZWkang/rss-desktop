@@ -1,0 +1,10 @@
+{"file": ".trellis/spec/desktop/frontend/index.md", "reason": "desktop 前端规范:main/preload/IPC/component 边界、toast 规则、测试门槛"}
+{"file": ".trellis/spec/guides/code-reuse-thinking-guide.md", "reason": "复用现有 batchCommand handler / DropdownMenu / Spinner,不重造轮子"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "loader/action/component 分层,本任务只改 component 层"}
+{"file": "packages/desktop/src/components/feed-workspace.tsx", "reason": "现状:三处工具区内联 JSX 与相关 state/handler 全部在此文件"}
+{"file": "packages/desktop/src/components/ui/dropdown-menu.tsx", "reason": "shadcn DropdownMenu 已存在,R1 直接复用"}
+{"file": "packages/desktop/src/components/ui/button.tsx", "reason": "shadcn Button variants;IconButton 走 variant=ghost size=icon"}
+{"file": "packages/desktop/src/tests/unit/feed-workspace.test.tsx", "reason": "现有断言迁移基线:导入 OPML 等 role 定位需改为 menuitem"}
+{"file": "packages/desktop/src/tests/e2e/app.test.ts", "reason": "e2e 4 项按钮 role 断言,迁移到 [⋯] 打开后 menuitem 定位"}
+{"file": "demos/reader-toolbar-redesign.html", "reason": "视觉合同 fixture:三块 before/after 参考实现"}
+{"file": "demos/shared.css", "reason": "token 参考:hairline/radius/spacing 与产品端 Tailwind token 对齐"}

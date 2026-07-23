@@ -1,0 +1,1403 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>Reader toolbar redesign · import-export + multi-select</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=EB+Garamond:wght@500;600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="https://unpkg.com/@phosphor-icons/web@2.1.1/src/regular/style.css" />
+    <link rel="stylesheet" href="./shared.css" />
+    <style>
+      /* ============================================================
+         Toolbar redesign fixture · reader-home 衍生
+         对比展示两处工具区改造:
+           1) Sources 头部 4 按钮 -> [+ 添加] + [⋯ 数据菜单]
+           2) 多选顶部内嵌栏 -> 底部浮起 action bar
+         Design Read: dashboard/product UI, warm editorial reader.
+         Dials: VARIANCE 4 · MOTION 2 · DENSITY 5
+         Tokens: demos/shared.css, 无新增
+         ============================================================ */
+
+      body {
+        padding: 40px 0 80px;
+      }
+
+      .doc-head {
+        max-width: 1160px;
+        margin: 0 auto 32px;
+        padding: 0 24px;
+      }
+      .doc-head .eyebrow {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        letter-spacing: 0.18em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      .doc-head h1 {
+        font-family: var(--font-display);
+        font-weight: 600;
+        font-size: 36px;
+        line-height: 1.15;
+        letter-spacing: -0.02em;
+        margin: 8px 0 12px;
+        color: var(--ink);
+      }
+      .doc-head p {
+        max-width: 62ch;
+        margin: 0;
+        color: var(--body);
+        font-size: 14px;
+        line-height: 1.65;
+      }
+
+      .doc-section {
+        max-width: 1160px;
+        margin: 0 auto;
+        padding: 0 24px;
+      }
+      .doc-section + .doc-section {
+        margin-top: 56px;
+      }
+      .section-head {
+        display: flex;
+        align-items: baseline;
+        gap: 12px;
+        padding-bottom: 12px;
+        border-bottom: 1px solid var(--hairline);
+        margin-bottom: 20px;
+      }
+      .section-head .num {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        letter-spacing: 0.16em;
+        color: var(--muted);
+      }
+      .section-head h2 {
+        font-family: var(--font-display);
+        font-weight: 600;
+        font-size: 24px;
+        letter-spacing: -0.015em;
+        margin: 0;
+        color: var(--ink);
+      }
+      .section-head .note {
+        margin-left: auto;
+        font-size: 12px;
+        color: var(--muted);
+      }
+
+      .split {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 24px;
+        align-items: stretch;
+      }
+      .split .col > .label {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-family: var(--font-mono);
+        font-size: 10.5px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--muted);
+        margin-bottom: 8px;
+      }
+      .split .col > .label .dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+      }
+      .split .col.before .label .dot {
+        background: var(--muted-soft);
+      }
+      .split .col.after .label .dot {
+        background: var(--primary);
+      }
+
+      /* -------------------------------------------------------------
+         Card frame · 模拟 Sources 面板
+         ------------------------------------------------------------- */
+      .frame {
+        position: relative;
+        background: var(--canvas);
+        border: 1px solid var(--hairline);
+        border-radius: var(--r-lg);
+        box-shadow: var(--shadow-shell), var(--shadow-inset-hairline);
+        overflow: hidden;
+        min-height: 420px;
+        display: flex;
+        flex-direction: column;
+      }
+
+      /* -------------------------------------------------------------
+         Sources 头部
+         ------------------------------------------------------------- */
+      .src-head {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        padding: 14px 18px;
+        border-bottom: 1px solid var(--hairline);
+      }
+      .src-head .title-wrap {
+        min-width: 0;
+        flex: 1;
+      }
+      .src-head .eyebrow {
+        font-family: var(--font-mono);
+        font-size: 10px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      .src-head h3 {
+        font-family: var(--font-display);
+        font-weight: 600;
+        font-size: 20px;
+        letter-spacing: -0.02em;
+        margin: 2px 0 0;
+        color: var(--ink);
+      }
+
+      /* Before: 4 outline button 平铺 */
+      .btn-flat {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 10px;
+        border: 1px solid var(--hairline);
+        border-radius: var(--r-md);
+        background: transparent;
+        font-size: 12px;
+        color: var(--body-strong);
+        white-space: nowrap;
+        transition: background 120ms;
+      }
+      .btn-flat:hover {
+        background: var(--hover);
+      }
+      .btn-flat i {
+        font-size: 14px;
+        color: var(--muted);
+      }
+      .before-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        justify-content: flex-end;
+        max-width: 55%;
+      }
+
+      /* After: [+ 添加] + [⋯] */
+      .icon-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 30px;
+        height: 30px;
+        border: 1px solid var(--hairline);
+        border-radius: var(--r-md);
+        background: transparent;
+        color: var(--body-strong);
+        transition: background 120ms, border-color 120ms;
+      }
+      .icon-btn i {
+        font-size: 16px;
+      }
+      .icon-btn:hover {
+        background: var(--hover);
+        border-color: var(--hairline);
+      }
+      .icon-btn.is-open {
+        background: var(--surface-soft);
+        border-color: var(--hairline);
+      }
+      .btn-primary {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 30px;
+        padding: 0 12px;
+        border-radius: var(--r-md);
+        background: var(--ink);
+        color: var(--on-dark);
+        border: 1px solid var(--ink);
+        font-size: 12px;
+        font-weight: 500;
+        letter-spacing: 0.01em;
+      }
+      .btn-primary i {
+        font-size: 14px;
+      }
+      .btn-primary:hover {
+        background: var(--body-strong);
+      }
+      .after-actions {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      /* Dropdown menu */
+      .menu-wrap {
+        position: relative;
+      }
+      .menu {
+        position: absolute;
+        top: calc(100% + 6px);
+        right: 0;
+        min-width: 220px;
+        background: var(--canvas);
+        border: 1px solid var(--hairline);
+        border-radius: var(--r-md);
+        box-shadow:
+          0 12px 32px -12px rgba(15, 15, 13, 0.18),
+          var(--shadow-inset-hairline);
+        padding: 6px;
+        z-index: 20;
+        font-size: 13px;
+      }
+      .menu-label {
+        padding: 8px 10px 4px;
+        font-family: var(--font-mono);
+        font-size: 10px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      .menu-item {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        width: 100%;
+        padding: 7px 10px;
+        border: none;
+        border-radius: var(--r-sm);
+        background: transparent;
+        text-align: left;
+        color: var(--body-strong);
+        font-size: 13px;
+      }
+      .menu-item:hover {
+        background: var(--hover);
+      }
+      .menu-item i {
+        font-size: 15px;
+        color: var(--muted);
+        width: 16px;
+        text-align: center;
+      }
+      .menu-item .kbd {
+        margin-left: auto;
+        font-family: var(--font-mono);
+        font-size: 10.5px;
+        color: var(--muted-soft);
+        letter-spacing: 0.06em;
+      }
+      .menu-sep {
+        height: 1px;
+        background: var(--hairline-soft);
+        margin: 4px 2px;
+      }
+
+      /* -------------------------------------------------------------
+         Source list rows (共享 both sides for visual completeness)
+         ------------------------------------------------------------- */
+      .src-list {
+        flex: 1;
+        overflow-y: auto;
+        padding: 6px 0;
+      }
+      .src-group-label {
+        padding: 10px 18px 6px;
+        font-family: var(--font-mono);
+        font-size: 10px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      .src-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 8px 18px;
+        border: none;
+        background: transparent;
+        width: 100%;
+        text-align: left;
+        color: var(--body-strong);
+        font-size: 13.5px;
+        position: relative;
+      }
+      .src-row .dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--success);
+        flex-shrink: 0;
+      }
+      .src-row.warn .dot {
+        background: var(--warning);
+      }
+      .src-row .count {
+        margin-left: auto;
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .src-row:hover {
+        background: var(--hover-soft);
+      }
+      .src-row.active::before {
+        content: '';
+        position: absolute;
+        left: 0;
+        top: 6px;
+        bottom: 6px;
+        width: 2px;
+        background: var(--primary);
+        border-radius: 0 2px 2px 0;
+      }
+      .src-row.active {
+        background: rgba(168, 74, 47, 0.06);
+      }
+
+      /* -------------------------------------------------------------
+         Timeline frame (for section 2)
+         ------------------------------------------------------------- */
+      .tl-frame {
+        position: relative;
+        background: var(--canvas);
+        border: 1px solid var(--hairline);
+        border-radius: var(--r-lg);
+        box-shadow: var(--shadow-shell), var(--shadow-inset-hairline);
+        overflow: hidden;
+        min-height: 520px;
+        display: flex;
+        flex-direction: column;
+      }
+      .tl-head {
+        display: flex;
+        align-items: baseline;
+        gap: 10px;
+        padding: 14px 20px 12px;
+        border-bottom: 1px solid var(--hairline);
+      }
+      .tl-head .eyebrow {
+        font-family: var(--font-mono);
+        font-size: 10px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      .tl-head h3 {
+        font-family: var(--font-display);
+        font-weight: 600;
+        font-size: 20px;
+        letter-spacing: -0.02em;
+        margin: 0;
+        color: var(--ink);
+      }
+      .tl-head .refresh {
+        margin-left: auto;
+      }
+      .tl-head .head-actions {
+        margin-left: auto;
+        display: inline-flex;
+        gap: 6px;
+      }
+      .toggle-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 10px;
+        border: 1px solid var(--hairline);
+        border-radius: var(--r-md);
+        background: transparent;
+        font-size: 12px;
+        color: var(--body-strong);
+        white-space: nowrap;
+        transition: background 120ms, border-color 120ms;
+      }
+      .toggle-btn i {
+        font-size: 14px;
+        color: var(--muted);
+      }
+      .toggle-btn:hover {
+        background: var(--hover);
+      }
+      .toggle-btn.is-on {
+        background: var(--ink);
+        color: var(--on-dark);
+        border-color: var(--ink);
+      }
+      .toggle-btn.is-on i {
+        color: var(--on-dark);
+      }
+
+      /* Before: 嵌入式选择栏 */
+      .inline-select {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 8px 20px;
+        border-bottom: 1px solid var(--hairline);
+        background: var(--canvas);
+      }
+      .inline-select .count {
+        flex: 1;
+        min-width: 0;
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--body-strong);
+      }
+
+      /* Entry list rows (mock) */
+      .tl-list {
+        flex: 1;
+        overflow-y: auto;
+      }
+      .tl-item {
+        display: flex;
+        gap: 12px;
+        padding: 14px 20px;
+        border-bottom: 1px solid var(--hairline-soft);
+        align-items: flex-start;
+      }
+      .tl-item .check {
+        margin-top: 3px;
+        width: 14px;
+        height: 14px;
+        border-radius: 3px;
+        border: 1px solid var(--muted-soft);
+        flex-shrink: 0;
+        position: relative;
+        background: transparent;
+      }
+      .tl-item.is-checked .check {
+        background: var(--ink);
+        border-color: var(--ink);
+      }
+      .tl-item.is-checked .check::after {
+        content: '';
+        position: absolute;
+        left: 3px;
+        top: 0px;
+        width: 5px;
+        height: 9px;
+        border: solid var(--on-dark);
+        border-width: 0 1.5px 1.5px 0;
+        transform: rotate(45deg);
+      }
+      .tl-item .body {
+        min-width: 0;
+        flex: 1;
+      }
+      .tl-item .body .src {
+        font-family: var(--font-mono);
+        font-size: 10px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      .tl-item .body h4 {
+        margin: 3px 0 4px;
+        font-family: var(--font-serif-text);
+        font-size: 16px;
+        font-weight: 600;
+        letter-spacing: -0.005em;
+        line-height: 1.3;
+        color: var(--ink);
+      }
+      .tl-item .body p {
+        margin: 0;
+        font-size: 12.5px;
+        color: var(--body);
+        line-height: 1.55;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+      }
+      .tl-item.is-checked {
+        background: rgba(168, 74, 47, 0.04);
+      }
+      .tl-item .unread {
+        margin-top: 6px;
+        width: 4px;
+        height: 4px;
+        border-radius: 50%;
+        background: var(--primary);
+        flex-shrink: 0;
+      }
+      .tl-item .body .meta {
+        margin-top: 6px;
+        font-family: var(--font-mono);
+        font-size: 10px;
+        color: var(--muted);
+      }
+
+      /* -------------------------------------------------------------
+         After · floating action bar (warm-paper light)
+         ------------------------------------------------------------- */
+      .action-bar {
+        position: absolute;
+        left: 50%;
+        bottom: 20px;
+        transform: translateX(-50%);
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        padding: 5px 6px 5px 14px;
+        background: rgba(244, 241, 229, 0.96);
+        color: var(--ink);
+        border: 1px solid var(--hairline);
+        border-radius: var(--r-pill);
+        box-shadow:
+          0 20px 44px -22px rgba(15, 15, 13, 0.28),
+          0 2px 6px -2px rgba(15, 15, 13, 0.08),
+          var(--shadow-inset-hairline);
+        backdrop-filter: blur(12px) saturate(160%);
+        -webkit-backdrop-filter: blur(12px) saturate(160%);
+        font-size: 12.5px;
+        white-space: nowrap;
+        z-index: 30;
+      }
+      .action-bar .count {
+        font-family: var(--font-sans);
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--body-strong);
+        padding-right: 10px;
+        margin-right: 4px;
+        border-right: 1px solid var(--hairline);
+        white-space: nowrap;
+      }
+      .action-bar .count b {
+        font-weight: 600;
+        color: var(--primary);
+      }
+      .ab-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 6px 9px;
+        border: none;
+        background: transparent;
+        border-radius: var(--r-pill);
+        color: var(--body-strong);
+        font-size: 12.5px;
+        letter-spacing: 0.005em;
+        white-space: nowrap;
+        line-height: 1;
+        transition: background 120ms;
+      }
+      .ab-btn i {
+        font-size: 15px;
+        color: var(--muted);
+        line-height: 1;
+      }
+      .ab-btn:hover {
+        background: var(--hover-strong);
+        color: var(--ink);
+      }
+      .ab-btn:hover i {
+        color: var(--ink);
+      }
+      .ab-sep {
+        width: 1px;
+        height: 16px;
+        background: var(--hairline);
+        margin: 0 4px;
+      }
+      .ab-btn.more,
+      .ab-btn.close {
+        padding: 6px 8px;
+      }
+      .ab-btn.close i {
+        color: var(--muted-soft);
+      }
+
+      /* Overflow menu attached to action bar */
+      .ab-menu {
+        position: absolute;
+        right: 46px;
+        bottom: 56px;
+        min-width: 200px;
+        background: var(--canvas);
+        border: 1px solid var(--hairline);
+        border-radius: var(--r-md);
+        box-shadow:
+          0 16px 40px -14px rgba(15, 15, 13, 0.28),
+          var(--shadow-inset-hairline);
+        padding: 6px;
+        z-index: 40;
+      }
+
+      /* -------------------------------------------------------------
+         Rationale panel
+         ------------------------------------------------------------- */
+      .rationale {
+        margin-top: 24px;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 16px;
+      }
+      .rationale .card {
+        padding: 14px 16px;
+        border: 1px solid var(--hairline);
+        border-radius: var(--r-md);
+        background: var(--canvas);
+      }
+      .rationale .card .n {
+        font-family: var(--font-mono);
+        font-size: 10px;
+        letter-spacing: 0.16em;
+        color: var(--primary);
+        text-transform: uppercase;
+      }
+      .rationale .card h4 {
+        font-family: var(--font-serif-text);
+        font-weight: 600;
+        font-size: 15px;
+        margin: 4px 0 6px;
+        color: var(--ink);
+      }
+      .rationale .card p {
+        margin: 0;
+        font-size: 12.5px;
+        line-height: 1.6;
+        color: var(--body);
+      }
+
+      /* footer note */
+      .fixture-note {
+        max-width: 1160px;
+        margin: 48px auto 0;
+        padding: 10px 20px;
+        border: 1px solid var(--hairline);
+        border-radius: var(--r-md);
+        background: var(--surface-card);
+        font-family: var(--font-mono);
+        font-size: 11px;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      .fixture-note b {
+        color: var(--ink);
+      }
+      /* -------------------------------------------------------------
+         Article frame (section 03)
+         ------------------------------------------------------------- */
+      .art-frame {
+        position: relative;
+        background: var(--canvas);
+        border: 1px solid var(--hairline);
+        border-radius: var(--r-lg);
+        box-shadow: var(--shadow-shell), var(--shadow-inset-hairline);
+        overflow: hidden;
+        min-height: 560px;
+        display: flex;
+        flex-direction: column;
+        --art-pad-x: 36px;
+      }
+      /* BEFORE: split-header + 4 pill vertical stack */
+      .art-split {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 20px;
+        padding: 36px var(--art-pad-x) 20px;
+      }
+      .art-source-link {
+        color: var(--primary);
+        font-size: 13px;
+        font-weight: 500;
+        text-decoration: none;
+      }
+      .art-title-old {
+        font-family: var(--font-display);
+        font-weight: 600;
+        font-size: 38px;
+        line-height: 1.1;
+        letter-spacing: -0.02em;
+        margin: 6px 0 0;
+        color: var(--ink);
+      }
+      .art-pill-stack {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        justify-content: flex-end;
+        align-content: flex-start;
+        max-width: 200px;
+        padding-top: 6px;
+      }
+      .art-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 12px;
+        border: 1px solid var(--hairline);
+        border-radius: var(--r-pill);
+        background: transparent;
+        font-size: 12.5px;
+        color: var(--body-strong);
+        white-space: nowrap;
+      }
+      .art-meta {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        padding: 0 var(--art-pad-x) 20px;
+        color: var(--muted);
+        font-size: 12.5px;
+      }
+      .art-meta .author {
+        font-weight: 500;
+        color: var(--body-strong);
+      }
+      .art-meta .time {
+        font-family: var(--font-mono);
+        font-size: 11.5px;
+      }
+      .art-meta .origin {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        color: var(--primary);
+        text-decoration: none;
+      }
+      .art-body {
+        flex: 1;
+        overflow-y: auto;
+        padding: 4px var(--art-pad-x) 40px;
+      }
+      .art-quote {
+        border-left: 2px solid var(--primary);
+        padding: 8px 0 8px 18px;
+        margin: 0 0 22px;
+        font-family: var(--font-serif-text);
+        font-size: 16px;
+        line-height: 1.55;
+        color: var(--muted);
+      }
+      .art-body p {
+        margin: 0 0 16px;
+        font-family: var(--font-serif-text);
+        font-size: 16px;
+        line-height: 1.72;
+        color: var(--body-strong);
+        max-width: 62ch;
+      }
+
+      /* AFTER: unified action rail */
+      .art-topbar {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        padding: 10px var(--art-pad-x);
+        border-bottom: 1px solid var(--hairline);
+        background: var(--canvas);
+      }
+      .art-topbar .crumb {
+        min-width: 0;
+        flex: 1;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 12px;
+        color: var(--muted);
+        overflow: hidden;
+      }
+      .art-topbar .crumb .src {
+        color: var(--primary);
+        font-weight: 500;
+        text-decoration: none;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        flex: 0 1 auto;
+      }
+      .art-topbar .crumb .sep {
+        width: 1px;
+        height: 10px;
+        background: var(--hairline);
+        flex-shrink: 0;
+      }
+      .art-topbar .crumb .time {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+      .art-topbar .crumb .origin {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        color: var(--muted);
+        text-decoration: none;
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+      .art-topbar .crumb .origin:hover {
+        color: var(--body-strong);
+      }
+      .art-topbar .actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        flex-shrink: 0;
+      }
+      .art-icon {
+        width: 28px;
+        height: 28px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border: none;
+        border-radius: var(--r-sm);
+        background: transparent;
+        color: var(--body);
+        position: relative;
+        transition: background 120ms, color 120ms;
+      }
+      .art-icon i {
+        font-size: 15px;
+      }
+      .art-icon:hover {
+        background: var(--hover);
+        color: var(--ink);
+      }
+      .art-icon.is-on {
+        color: var(--primary);
+      }
+      .art-icon .tooltip {
+        position: absolute;
+        top: calc(100% + 6px);
+        left: 50%;
+        transform: translateX(-50%);
+        padding: 4px 8px;
+        background: var(--surface-dark);
+        color: var(--on-dark);
+        border-radius: var(--r-xs);
+        font-size: 11px;
+        white-space: nowrap;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 120ms;
+        z-index: 5;
+      }
+      .art-icon:hover .tooltip {
+        opacity: 1;
+      }
+      .art-icon .tooltip .kbd {
+        font-family: var(--font-mono);
+        font-size: 10px;
+        opacity: 0.7;
+        margin-left: 6px;
+      }
+      .art-sep-v {
+        width: 1px;
+        height: 14px;
+        background: var(--hairline);
+        margin: 0 6px;
+      }
+      .art-primary-cta {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 28px;
+        padding: 0 10px 0 10px;
+        background: var(--ink);
+        color: var(--on-dark);
+        border: 1px solid var(--ink);
+        border-radius: var(--r-sm);
+        font-size: 12px;
+        font-weight: 500;
+        letter-spacing: 0.01em;
+        white-space: nowrap;
+      }
+      .art-primary-cta i {
+        font-size: 13px;
+      }
+      .art-primary-cta:hover {
+        background: var(--body-strong);
+      }
+      .art-primary-cta .kbd {
+        font-family: var(--font-mono);
+        font-size: 10px;
+        opacity: 0.5;
+        padding-left: 6px;
+        border-left: 1px solid rgba(255, 255, 255, 0.18);
+      }
+      .art-title-new {
+        font-family: var(--font-display);
+        font-weight: 600;
+        font-size: 34px;
+        line-height: 1.15;
+        letter-spacing: -0.02em;
+        margin: 28px var(--art-pad-x) 10px;
+        color: var(--ink);
+      }
+      .art-meta.after {
+        padding: 0 var(--art-pad-x) 22px;
+      }
+
+    </style>
+  </head>
+  <body>
+    <header class="doc-head">
+      <div class="eyebrow">Design fixture · reader workspace</div>
+      <h1>工具区精修:导入导出与多选浮层</h1>
+      <p>
+        两处工具区都在把"低频操作"或"临时状态"用"常驻布局"表达,导致工作台顶部密度过高、阅读注意力被拉走。
+        本 fixture 只演示视觉方案,不动产品代码。左列保留现状 (before),右列给出目标形态 (after)。
+      </p>
+    </header>
+
+    <!-- ============================================================
+         SECTION 1 · Sources 头部导入导出
+         ============================================================ -->
+    <section class="doc-section">
+      <div class="section-head">
+        <span class="num">01</span>
+        <h2>Sources 头部 · 导入导出收纳</h2>
+        <span class="note">4 个 outline button → [+ 添加] + [⋯ 数据菜单]</span>
+      </div>
+
+      <div class="split">
+        <!-- BEFORE -->
+        <div class="col before">
+          <div class="label"><span class="dot"></span>Before · 现状</div>
+          <div class="frame">
+            <div class="src-head">
+              <div class="title-wrap">
+                <div class="eyebrow">Sources</div>
+                <h3>全部来源</h3>
+              </div>
+              <div class="before-actions">
+                <button class="btn-flat"><i class="ph ph-upload-simple"></i>导入 OPML</button>
+                <button class="btn-flat"><i class="ph ph-download-simple"></i>导出 OPML</button>
+                <button class="btn-flat"><i class="ph ph-database"></i>恢复阅读数据</button>
+                <button class="btn-flat"><i class="ph ph-download-simple"></i>导出阅读数据</button>
+              </div>
+            </div>
+            <div class="src-list">
+              <div class="src-group-label">Folders</div>
+              <button class="src-row"><span class="dot"></span>Anthropic<span class="count">12</span></button>
+              <button class="src-row"><span class="dot"></span>OpenAI Blog<span class="count">12</span></button>
+              <button class="src-row active"><span class="dot"></span>The Verge<span class="count">14</span></button>
+              <button class="src-row warn"><span class="dot"></span>Daring Fireball<span class="count">21</span></button>
+              <button class="src-row"><span class="dot"></span>阮一峰的网络日志<span class="count">4</span></button>
+              <button class="src-row"><span class="dot"></span>Simon Willison<span class="count">9</span></button>
+            </div>
+          </div>
+        </div>
+
+        <!-- AFTER -->
+        <div class="col after">
+          <div class="label"><span class="dot"></span>After · 收纳菜单</div>
+          <div class="frame">
+            <div class="src-head">
+              <div class="title-wrap">
+                <div class="eyebrow">Sources</div>
+                <h3>全部来源</h3>
+              </div>
+              <div class="after-actions">
+                <button class="btn-primary"><i class="ph ph-plus"></i>添加</button>
+                <div class="menu-wrap">
+                  <button class="icon-btn is-open" aria-label="数据菜单" aria-expanded="true">
+                    <i class="ph ph-dots-three"></i>
+                  </button>
+                  <div class="menu" role="menu">
+                    <div class="menu-label">订阅源</div>
+                    <button class="menu-item" role="menuitem">
+                      <i class="ph ph-upload-simple"></i>导入 OPML
+                    </button>
+                    <button class="menu-item" role="menuitem">
+                      <i class="ph ph-download-simple"></i>导出 OPML
+                    </button>
+                    <div class="menu-sep"></div>
+                    <div class="menu-label">阅读数据</div>
+                    <button class="menu-item" role="menuitem">
+                      <i class="ph ph-clock-counter-clockwise"></i>恢复备份
+                    </button>
+                    <button class="menu-item" role="menuitem">
+                      <i class="ph ph-floppy-disk"></i>导出备份
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="src-list">
+              <div class="src-group-label">Folders</div>
+              <button class="src-row"><span class="dot"></span>Anthropic<span class="count">12</span></button>
+              <button class="src-row"><span class="dot"></span>OpenAI Blog<span class="count">12</span></button>
+              <button class="src-row active"><span class="dot"></span>The Verge<span class="count">14</span></button>
+              <button class="src-row warn"><span class="dot"></span>Daring Fireball<span class="count">21</span></button>
+              <button class="src-row"><span class="dot"></span>阮一峰的网络日志<span class="count">4</span></button>
+              <button class="src-row"><span class="dot"></span>Simon Willison<span class="count">9</span></button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="rationale">
+        <div class="card">
+          <div class="n">01 · 主次分层</div>
+          <h4>唯一主 CTA</h4>
+          <p>"添加订阅源"是新用户首次动作,升为 solid ink 按钮;导入导出全部沉入 ghost icon 触发的下拉,阅读界面主气质回归。</p>
+        </div>
+        <div class="card">
+          <div class="n">02 · 语义分组</div>
+          <h4>订阅源 / 阅读数据</h4>
+          <p>菜单内两组独立 label,视觉上明确"OPML 迁移"与"阅读状态备份"是两件事,不再混排为一个 4 等分工具栏。</p>
+        </div>
+        <div class="card">
+          <div class="n">03 · 组件复用</div>
+          <h4>与批量操作同语汇</h4>
+          <p>与已有 <code>DropdownMenu</code>(批量操作) 完全同款,减少心智模型,单测只需将 <code>getByRole('button')</code> 换成 <code>getByRole('menuitem')</code>。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================
+         SECTION 2 · Timeline 多选浮层
+         ============================================================ -->
+    <section class="doc-section">
+      <div class="section-head">
+        <span class="num">02</span>
+        <h2>Timeline · 多选浮层</h2>
+        <span class="note">隐式勾选 → [选择] toggle + 浅色浮起 action bar</span>
+      </div>
+
+      <div class="split">
+        <!-- BEFORE -->
+        <div class="col before">
+          <div class="label"><span class="dot"></span>Before · 现状</div>
+          <div class="tl-frame">
+            <div class="tl-head">
+              <div>
+                <div class="eyebrow">Timeline</div>
+                <h3>The Verge</h3>
+              </div>
+              <button class="btn-flat refresh"><i class="ph ph-arrows-clockwise"></i>刷新来源</button>
+            </div>
+            <div class="inline-select">
+              <span class="count">已选择 3 篇</span>
+              <button class="btn-flat"><i class="ph ph-dots-three"></i>批量操作</button>
+            </div>
+            <div class="tl-list">
+              <div class="tl-item is-checked">
+                <span class="check"></span>
+                <div class="body">
+                  <div class="src">THE VERGE</div>
+                  <h4>Apple 首次开放 Vision Pro 空间视频给第三方</h4>
+                  <p>在开发者大会上,Apple 悄悄放出一个平台级 API,允许应用直接读取空间媒体元数据。</p>
+                  <div class="meta">14 分钟前 · 6 min read</div>
+                </div>
+              </div>
+              <div class="tl-item is-checked">
+                <span class="check"></span>
+                <div class="body">
+                  <div class="src">THE VERGE</div>
+                  <h4>OpenAI 与 Jony Ive 的硬件项目内部代号浮现</h4>
+                  <p>据两位知情人士,该设备定位介于智能手机与家庭助理之间,不设屏幕但配备双麦克风阵列。</p>
+                  <div class="meta">1 小时前 · 8 min read</div>
+                </div>
+              </div>
+              <div class="tl-item is-checked">
+                <span class="check"></span>
+                <div class="body">
+                  <div class="src">THE VERGE</div>
+                  <h4>Rust 基金会宣布 2026 年安全审计计划</h4>
+                  <p>面向 crates.io 上下载量前 100 的库,由第三方安全公司分批介入,预算由白宫网络安全办公室覆盖。</p>
+                  <div class="meta">3 小时前 · 4 min read</div>
+                </div>
+              </div>
+              <div class="tl-item">
+                <span class="unread"></span>
+                <div class="body">
+                  <div class="src">THE VERGE</div>
+                  <h4>Framework 推出模块化台式机</h4>
+                  <p>可拆卸的 GPU 舱位与工具无关的螺丝设计,继续把维修权还给消费者。</p>
+                  <div class="meta">5 小时前 · 5 min read</div>
+                </div>
+              </div>
+              <div class="tl-item">
+                <span class="unread"></span>
+                <div class="body">
+                  <div class="src">THE VERGE</div>
+                  <h4>Notion 收购一家协同白板初创公司</h4>
+                  <p>价格未披露;团队将全部并入 Notion 的 canvas 产品线。</p>
+                  <div class="meta">昨天 · 3 min read</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- AFTER -->
+        <div class="col after">
+          <div class="label"><span class="dot"></span>After · 显式开关 + 浮起 action bar</div>
+          <div class="tl-frame">
+            <div class="tl-head">
+              <div>
+                <div class="eyebrow">Timeline</div>
+                <h3>The Verge</h3>
+              </div>
+              <div class="head-actions">
+                <button class="toggle-btn is-on" aria-pressed="true">
+                  <i class="ph ph-check-square"></i>选择
+                </button>
+                <button class="btn-flat"><i class="ph ph-arrows-clockwise"></i>刷新</button>
+              </div>
+            </div>
+            <div class="tl-list">
+              <div class="tl-item is-checked">
+                <span class="check"></span>
+                <div class="body">
+                  <div class="src">THE VERGE</div>
+                  <h4>Apple 首次开放 Vision Pro 空间视频给第三方</h4>
+                  <p>在开发者大会上,Apple 悄悄放出一个平台级 API,允许应用直接读取空间媒体元数据。</p>
+                  <div class="meta">14 分钟前 · 6 min read</div>
+                </div>
+              </div>
+              <div class="tl-item is-checked">
+                <span class="check"></span>
+                <div class="body">
+                  <div class="src">THE VERGE</div>
+                  <h4>OpenAI 与 Jony Ive 的硬件项目内部代号浮现</h4>
+                  <p>据两位知情人士,该设备定位介于智能手机与家庭助理之间,不设屏幕但配备双麦克风阵列。</p>
+                  <div class="meta">1 小时前 · 8 min read</div>
+                </div>
+              </div>
+              <div class="tl-item is-checked">
+                <span class="check"></span>
+                <div class="body">
+                  <div class="src">THE VERGE</div>
+                  <h4>Rust 基金会宣布 2026 年安全审计计划</h4>
+                  <p>面向 crates.io 上下载量前 100 的库,由第三方安全公司分批介入,预算由白宫网络安全办公室覆盖。</p>
+                  <div class="meta">3 小时前 · 4 min read</div>
+                </div>
+              </div>
+              <div class="tl-item">
+                <span class="unread"></span>
+                <div class="body">
+                  <div class="src">THE VERGE</div>
+                  <h4>Framework 推出模块化台式机</h4>
+                  <p>可拆卸的 GPU 舱位与工具无关的螺丝设计,继续把维修权还给消费者。</p>
+                  <div class="meta">5 小时前 · 5 min read</div>
+                </div>
+              </div>
+              <div class="tl-item">
+                <span class="unread"></span>
+                <div class="body">
+                  <div class="src">THE VERGE</div>
+                  <h4>Notion 收购一家协同白板初创公司</h4>
+                  <p>价格未披露;团队将全部并入 Notion 的 canvas 产品线。</p>
+                  <div class="meta">昨天 · 3 min read</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Floating action bar -->
+            <div class="action-bar" role="toolbar" aria-label="批量操作">
+              <span class="count">已选 <b>3</b> 篇</span>
+              <button class="ab-btn" aria-label="标记已读"><i class="ph ph-check-circle"></i>标记已读</button>
+              <button class="ab-btn" aria-label="收藏"><i class="ph ph-star"></i>收藏</button>
+              <button class="ab-btn" aria-label="稍后读"><i class="ph ph-clock"></i>稍后读</button>
+              <button class="ab-btn" aria-label="归档"><i class="ph ph-archive-box"></i>归档</button>
+              <span class="ab-sep"></span>
+              <button class="ab-btn more" aria-label="更多操作"><i class="ph ph-dots-three"></i></button>
+              <button class="ab-btn close" aria-label="清空选择"><i class="ph ph-x"></i></button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="rationale">
+        <div class="card">
+          <div class="n">01 · 显式选择模式</div>
+          <h4>[◫ 选择] toggle</h4>
+          <p>头部一个显式开关掌控进入/退出多选态;未激活时列表回归纯阅读态,checkbox 与浮层都不出现,不再"划过就误勾"。快捷键 <code>V</code> 或 <code>Esc</code> 退出。</p>
+        </div>
+        <div class="card">
+          <div class="n">02 · 浅色浮层</div>
+          <h4>与 warm-paper 家族一致</h4>
+          <p>浮层色改回 canvas 家族 + hairline 边 + backdrop-blur,与整页语言一致;按钮 <code>nowrap</code> 保证中文标签横排不再竖压。</p>
+        </div>
+        <div class="card">
+          <div class="n">03 · 主动词直出</div>
+          <h4>常用 4 项一步触达</h4>
+          <p>标记已读 / 收藏 / 稍后读 / 归档 一级可见;取消类逆操作与低频项收入 <code>⋯</code>;比现状 8 项全塞 dropdown 效率高一倍。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================
+         SECTION 3 · Article detail 工具条
+         ============================================================ -->
+    <section class="doc-section">
+      <div class="section-head">
+        <span class="num">03</span>
+        <h2>Article detail · 操作条统一</h2>
+        <span class="note">右侧 4 pill 竖排 → 顶部 icon rail + 单一主 CTA</span>
+      </div>
+
+      <div class="split">
+        <!-- BEFORE -->
+        <div class="col before">
+          <div class="label"><span class="dot"></span>Before · 现状</div>
+          <div class="art-frame">
+            <div class="art-split">
+              <div>
+                <a class="art-source-link" href="#">阮一峰的网络日志</a>
+                <h3 class="art-title-old">
+                  科技爱好者周刊<br />
+                  (第 404 期):<br />
+                  你需要知道的<br />
+                  AI 内存知识
+                </h3>
+              </div>
+              <div class="art-pill-stack">
+                <button class="art-pill">标记未读</button>
+                <button class="art-pill">收藏</button>
+                <button class="art-pill">稍后读</button>
+                <button class="art-pill">归档</button>
+              </div>
+            </div>
+            <div class="art-meta">
+              <span class="author">阮一峰</span>
+              <span class="time">2026 年 7 月 17 日 07:51</span>
+              <a class="origin" href="#">原文 <i class="ph ph-arrow-square-out"></i></a>
+            </div>
+            <div class="art-body">
+              <blockquote class="art-quote">
+                这里记录每周值得分享的科技内容,周五发布。…
+              </blockquote>
+              <p>这里记录每周值得分享的科技内容,周五发布。</p>
+              <p>本刊已开源,欢迎投稿。另有 “谁在招人” 服务,发布程序员招聘信息。合作请联系。</p>
+              <p>大模型对内存的需求已经超过传统 Web 应用一个数量级,这一期我们从工程师视角梳理关键指标。</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- AFTER -->
+        <div class="col after">
+          <div class="label"><span class="dot"></span>After · 顶部 icon rail</div>
+          <div class="art-frame">
+            <div class="art-topbar">
+              <div class="crumb">
+                <a class="src" href="#">阮一峰的网络日志</a>
+                <span class="sep"></span>
+                <span class="time">7月17日 07:51</span>
+                <span class="sep"></span>
+                <a class="origin" href="#">原文<i class="ph ph-arrow-square-out"></i></a>
+              </div>
+              <div class="actions">
+                <button class="art-icon" aria-label="标记未读">
+                  <i class="ph ph-eye-slash"></i>
+                  <span class="tooltip">标记未读<span class="kbd">U</span></span>
+                </button>
+                <button class="art-icon is-on" aria-label="已收藏" aria-pressed="true">
+                  <i class="ph ph-star-fill"></i>
+                  <span class="tooltip">已收藏<span class="kbd">S</span></span>
+                </button>
+                <button class="art-icon" aria-label="稍后读">
+                  <i class="ph ph-clock"></i>
+                  <span class="tooltip">稍后读<span class="kbd">L</span></span>
+                </button>
+                <button class="art-icon" aria-label="归档">
+                  <i class="ph ph-archive-box"></i>
+                  <span class="tooltip">归档<span class="kbd">E</span></span>
+                </button>
+                <span class="art-sep-v"></span>
+                <button class="art-primary-cta" title="标记为已读,并跳到下一篇">
+                  下一篇<i class="ph ph-arrow-right"></i>
+                  <span class="kbd">J</span>
+                </button>
+              </div>
+            </div>
+            <h3 class="art-title-new">科技爱好者周刊(第 404 期):你需要知道的 AI 内存知识</h3>
+            <div class="art-meta after">
+              <span class="author">阮一峰</span>
+              <span class="time">6 min read</span>
+            </div>
+            <div class="art-body">
+              <blockquote class="art-quote">
+                这里记录每周值得分享的科技内容,周五发布。…
+              </blockquote>
+              <p>这里记录每周值得分享的科技内容,周五发布。</p>
+              <p>本刊已开源,欢迎投稿。另有 “谁在招人” 服务,发布程序员招聘信息。合作请联系。</p>
+              <p>大模型对内存的需求已经超过传统 Web 应用一个数量级,这一期我们从工程师视角梳理关键指标。</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="rationale">
+        <div class="card">
+          <div class="n">01 · 消解 split-header</div>
+          <h4>标题独占一行</h4>
+          <p>4 个操作按钮从右侧竖列搬到顶部工具条,标题不再被压缩换行成 4 行破碎排版,内容自然吐字。</p>
+        </div>
+        <div class="card">
+          <div class="n">02 · 主 CTA 收敛</div>
+          <h4>[下一篇 →] 而非"已读+下一篇"</h4>
+          <p>标签只留一个动作动词,已读作为自动副作用;高度 28px 与 icon 按钮等重,视觉不再压过左侧面包屑。快捷键 <code>J</code> 显式标注。</p>
+        </div>
+        <div class="card">
+          <div class="n">03 · 状态即形态</div>
+          <h4>已收藏 = 填充星形</h4>
+          <p>星形 icon 在收藏态填充 + <code>--primary</code> 上色;不再靠"标记已读/未读"这种文本切换传递状态。</p>
+        </div>
+      </div>
+
+      <!-- Overflow guard demo -->
+      <div style="margin-top: 28px;">
+        <div class="label" style="display: inline-flex; align-items: center; gap: 8px; font-family: var(--font-mono); font-size: 10.5px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px;">
+          <span class="dot" style="width:6px; height:6px; border-radius:50%; background: var(--warning); display: inline-block;"></span>
+          Overflow guard · 极长源名下的 truncate 行为
+        </div>
+        <div class="art-frame" style="min-height: 0;">
+          <div class="art-topbar">
+            <div class="crumb">
+              <a class="src" href="#">The Startup Chief Product Officer's Sunday Brief — Product, Growth &amp; Ops</a>
+              <span class="sep"></span>
+              <span class="time">7月17日 07:51</span>
+              <span class="sep"></span>
+              <a class="origin" href="#">原文<i class="ph ph-arrow-square-out"></i></a>
+            </div>
+            <div class="actions">
+              <button class="art-icon" aria-label="标记未读"><i class="ph ph-eye-slash"></i></button>
+              <button class="art-icon is-on" aria-label="已收藏"><i class="ph ph-star-fill"></i></button>
+              <button class="art-icon" aria-label="稍后读"><i class="ph ph-clock"></i></button>
+              <button class="art-icon" aria-label="归档"><i class="ph ph-archive-box"></i></button>
+              <span class="art-sep-v"></span>
+              <button class="art-primary-cta">
+                下一篇<i class="ph ph-arrow-right"></i>
+                <span class="kbd">J</span>
+              </button>
+            </div>
+          </div>
+        </div>
+        <p style="margin: 10px 0 0; font-size: 12px; color: var(--muted); max-width: 62ch;">
+          源名(<code>.src</code>)是可变宽项,超长时省略号截断;时间 / 原文链接 / 图标组 / 主 CTA 全部 <code>flex-shrink: 0</code>,即使源名极长也不会挤掉右侧动作。悬停源名可用 <code>title</code> 属性显示完整文本。
+        </p>
+      </div>
+    </section>
+
+    <div class="fixture-note">
+      <b>Fixture 说明</b> · demos/ 静态设计稿,不参与产品打包 · 复用 shared.css 现有 token,无新增变量 · Zero em-dash · MOTION 2 baseline
+    </div>
+  </body>
+</html>
