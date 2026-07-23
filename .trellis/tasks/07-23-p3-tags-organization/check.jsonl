@@ -1,2 +1,11 @@
-{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `python3 .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
 {"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"检查公网发布、提交身份、本机路径与 Git 历史卫生。"}
+{"file":".trellis/spec/shared/index.md","reason":"复核包边界、失败暴露、真实边界测试与全仓质量门。"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"检查 contracts、SQLite、HTTP、IPC 与 Renderer 全链路一致性。"}
+{"file":".trellis/spec/contracts/backend/index.md","reason":"检查合法/非法 schema、无平行接口和推导类型。"}
+{"file":".trellis/spec/contracts/frontend/index.md","reason":"检查所有 Desktop 消费者均解析并绑定响应身份。"}
+{"file":".trellis/spec/server/backend/index.md","reason":"检查 migration、transaction、稳定错误、路由和真实 SQLite 测试。"}
+{"file":".trellis/spec/desktop/frontend/index.md","reason":"检查 Tag 组件状态、IPC 安全、键盘行为与 package E2E 边界。"}
+{"file":".trellis/spec/desktop/frontend/skill-routing.md","reason":"核对实现阶段实际匹配的前端 Skill 与不适用项。"}
+{"file":".trellis/spec/shared/reading-state.md","reason":"检查 Tag 未污染 ReadingScope/Command，批量保持原子和真实影响数。"}
+{"file":".trellis/spec/shared/reading-data-portability.md","reason":"检查 reading-data v2 handoff 不泄漏本地 UUID且不分叉 version 1。"}
+{"file":".trellis/tasks/07-23-p3-tags-organization/research/repository-evidence.md","reason":"对照仓库事实、父任务共享热区和依赖门检查实现漂移。"}
