@@ -4,6 +4,8 @@ import {
   type AdvancedSearchResponse,
   type AdvancedSearchStatus,
   type CanonicalEntryQueryV1,
+  type DuplicateGroupPage,
+  type DuplicateGroupStatus,
   type Entry,
   type EntryContentDetail,
   type EntrySearchRetrieval,
@@ -78,6 +80,11 @@ const contentActions = vi.hoisted(() => ({
   extractEntryContent: vi.fn(),
   getEntryContent: vi.fn(),
 }));
+const duplicateGroupActions = vi.hoisted(() => ({
+  getDuplicateGroupStatus: vi.fn(),
+  listDuplicateGroups: vi.fn(),
+  rebuildDuplicateGroups: vi.fn(),
+}));
 const tagActions = vi.hoisted(() => ({
   commandEntryTags: vi.fn(),
   commandEntryTagsBatch: vi.fn(),
@@ -140,6 +147,10 @@ vi.mock('@/actions/revision', async (importOriginal) => {
 vi.mock('@/actions/content', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/actions/content')>();
   return { ...original, ...contentActions };
+});
+vi.mock('@/actions/duplicate-group', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/actions/duplicate-group')>();
+  return { ...original, ...duplicateGroupActions };
 });
 vi.mock('@/actions/tag', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/actions/tag')>();
@@ -267,6 +278,21 @@ const SECOND_ENTRY: Entry = {
   sourceKey: 'entry-2',
   title: 'A second real article',
   publishedAtMs: 1_752_559_999_000,
+};
+
+const DUPLICATE_FEED: Feed = {
+  ...FEED,
+  id: 'feed-duplicate',
+  url: 'https://duplicate.example/feed.xml',
+  siteUrl: 'https://duplicate.example/',
+  title: 'Duplicate Feed',
+};
+
+const DUPLICATE_ENTRY: Entry = {
+  ...SECOND_ENTRY,
+  feedId: DUPLICATE_FEED.id,
+  url: 'https://duplicate.example/posts/2',
+  title: 'A duplicate source article',
 };
 
 const TAG: Tag = {
@@ -477,6 +503,78 @@ function savedSearchPage(entries: ReadingEntry[], nextCursor: string | null = nu
   };
 }
 
+function duplicateGroupStatus(): DuplicateGroupStatus {
+  return {
+    availability: 'available',
+    generationId: 'duplicate-generation-1',
+    algorithmVersion: 'complete-link-v1',
+    freshness: 'fresh',
+    recentFailure: null,
+    groupCount: 1,
+    completedAtMs: 3,
+  };
+}
+
+function duplicateGroupPage(): DuplicateGroupPage {
+  const representativeEntry = readingEntry(ENTRY);
+  const duplicateEntry = readingEntry(DUPLICATE_ENTRY);
+  const representativeSource = {
+    feedId: FEED.id,
+    feedTitle: FEED.title,
+    feedUrl: FEED.url,
+    entryId: ENTRY.id,
+    sourceKey: ENTRY.sourceKey,
+    entryUrl: ENTRY.url,
+  };
+  const duplicateSource = {
+    feedId: DUPLICATE_FEED.id,
+    feedTitle: DUPLICATE_FEED.title,
+    feedUrl: DUPLICATE_FEED.url,
+    entryId: DUPLICATE_ENTRY.id,
+    sourceKey: DUPLICATE_ENTRY.sourceKey,
+    entryUrl: DUPLICATE_ENTRY.url,
+  };
+  const reason = { kind: 'exact-content' as const, digest: 'd'.repeat(64) };
+  const representative = {
+    readingEntry: representativeEntry,
+    revisionId: 'revision-representative',
+    source: representativeSource,
+    score: 1,
+    reasons: [reason],
+  };
+  return {
+    generationId: 'duplicate-generation-1',
+    algorithmVersion: 'complete-link-v1',
+    freshness: 'fresh',
+    recentFailure: null,
+    groups: [
+      {
+        groupId: 'duplicate-group-1',
+        generationId: 'duplicate-generation-1',
+        algorithmVersion: 'complete-link-v1',
+        kind: 'exact',
+        score: 1,
+        representativeTimeMs: ENTRY.createdAtMs,
+        representative,
+        members: [
+          representative,
+          {
+            readingEntry: duplicateEntry,
+            revisionId: 'revision-duplicate',
+            source: duplicateSource,
+            score: 1,
+            reasons: [reason],
+          },
+        ],
+        sources: [representativeSource, duplicateSource],
+        freshness: 'fresh',
+        recentFailure: null,
+      },
+    ],
+    nextCursor: null,
+  };
+}
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (reason?: unknown) => void;
@@ -517,6 +615,9 @@ beforeEach(() => {
   folderActions.renameFolder.mockReset();
   contentActions.extractEntryContent.mockReset();
   contentActions.getEntryContent.mockReset();
+  duplicateGroupActions.getDuplicateGroupStatus.mockReset();
+  duplicateGroupActions.listDuplicateGroups.mockReset();
+  duplicateGroupActions.rebuildDuplicateGroups.mockReset();
   tagActions.commandEntryTags.mockReset();
   tagActions.commandEntryTagsBatch.mockReset();
   tagActions.commandFeedDefaultTags.mockReset();
@@ -585,8 +686,13 @@ beforeEach(() => {
   opmlActions.exportOpmlToFile.mockResolvedValue({ status: 'canceled' });
   readingDataActions.exportReadingDataToFile.mockResolvedValue({ status: 'canceled' });
   contentActions.getEntryContent.mockImplementation(async (entryId: string) =>
-    feedContentDetail(entryId === SECOND_ENTRY.id ? SECOND_ENTRY : ENTRY),
+    feedContentDetail(
+      entryId === DUPLICATE_ENTRY.id ? DUPLICATE_ENTRY : entryId === SECOND_ENTRY.id ? SECOND_ENTRY : ENTRY,
+    ),
   );
+  duplicateGroupActions.getDuplicateGroupStatus.mockResolvedValue(duplicateGroupStatus());
+  duplicateGroupActions.listDuplicateGroups.mockResolvedValue(duplicateGroupPage());
+  duplicateGroupActions.rebuildDuplicateGroups.mockResolvedValue(duplicateGroupStatus());
   tagActions.listTags.mockResolvedValue([]);
   tagActions.listEntryTags.mockResolvedValue([]);
   tagActions.listFeedDefaultTags.mockResolvedValue([]);
@@ -641,6 +747,46 @@ describe('FeedWorkspace', () => {
     await user.click(screen.getByTestId('empty-add-feed'));
     expect(screen.getByRole('dialog', { name: '添加订阅' })).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: '网站或 Feed URL' })).toHaveFocus();
+  });
+
+  test('mounts near duplicates in the existing workspace and keeps member reading facts independent', async () => {
+    const user = userEvent.setup();
+    const command = deferred<Awaited<ReturnType<typeof readingActions.commandReadingEntry>>>();
+    readingActions.commandReadingEntry.mockReturnValueOnce(command.promise);
+    render(
+      <FeedWorkspace initialFeeds={[FEED, DUPLICATE_FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />,
+    );
+
+    await user.click(screen.getByRole('button', { name: '近重复' }));
+
+    expect(screen.getAllByTestId('app-sidebar')).toHaveLength(1);
+    expect(await screen.findByRole('region', { name: '重复文章聚合' })).toBeInTheDocument();
+    expect(screen.getByTestId('article-pane')).toHaveTextContent('选择一篇文章开始阅读');
+    await user.click(screen.getByRole('button', { name: `展开或收起重复组：${ENTRY.title}` }));
+    const members = screen.getByRole('list', { name: `${ENTRY.title} 的全部成员` });
+    expect(within(members).getAllByText('未读')).toHaveLength(2);
+
+    await user.click(within(members).getAllByRole('button', { name: '打开文章' })[1]!);
+
+    expect(await screen.findByRole('heading', { level: 1, name: DUPLICATE_ENTRY.title })).toBeInTheDocument();
+    expect(readingActions.commandReadingEntry).toHaveBeenCalledWith(DUPLICATE_ENTRY.id, { command: 'mark-read' });
+    expect(screen.getByRole('button', { name: '收藏' })).toBeDisabled();
+    readingActions.getReadingScopeUnreadCount.mockRejectedValueOnce(new Error('成员已更新，但来源计数重读失败'));
+
+    await act(async () => {
+      command.resolve({
+        state: readingState(DUPLICATE_ENTRY.id, { isRead: true, readAtMs: 4 }),
+        counts: readingCounts({ inbox: 2, unread: 1 }),
+      });
+    });
+
+    await waitFor(() => expect(within(members).getAllByText('未读')).toHaveLength(1));
+    expect(within(members).getAllByText('已读')).toHaveLength(1);
+    expect(await screen.findByText('无法刷新来源未读数')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: '重复文章聚合' })).toBeInTheDocument();
+
+    await user.click(screen.getByTestId('article-topbar-origin'));
+    expect(shellActions.openExternalLink).toHaveBeenCalledWith(DUPLICATE_ENTRY.url);
   });
 
   test('submits search explicitly, opens archived results only on click, and clears back to inbox', async () => {

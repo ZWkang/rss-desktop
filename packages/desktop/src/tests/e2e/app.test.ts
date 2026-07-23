@@ -15,8 +15,12 @@ const SAVED_SEARCH_NAME = '阮一峰文章';
 const RULE_NAME = '保留收件箱文章';
 const CONTROLLED_REVISION_FEED_TITLE = '受控修订 Feed';
 const CONTROLLED_REVISION_ENTRY_TITLE = '受控修订文章';
+const CONTROLLED_DUPLICATE_FEED_TITLE = '受控重复 Feed';
 const controlledRevisionSeedSchema = z
   .object({
+    duplicateFeedTitle: z.string(),
+    duplicateGroupCount: z.number().int().positive(),
+    duplicateMemberCount: z.number().int().positive(),
     entryTitle: z.string(),
     feedTitle: z.string(),
     sequenceNumbers: z.array(z.number().int().positive()),
@@ -203,24 +207,39 @@ test.describe.serial('packaged local application', () => {
     expect(pageErrors).toEqual([]);
   });
 
-  test('reads controlled A → timestamp-only A → B → A revision history from app.asar after restart', async () => {
+  test('reads controlled revision history and independent duplicate members from app.asar after restart', async () => {
     await closePackagedApp(browser, packagedApp);
     const seeded = await seedControlledRevisionHistory(path.join(userDataDirectory, 'agent-collab.sqlite'));
     expect(seeded.feedTitle).toBe(CONTROLLED_REVISION_FEED_TITLE);
     expect(seeded.entryTitle).toBe(CONTROLLED_REVISION_ENTRY_TITLE);
     expect(seeded.sequenceNumbers).toEqual([3, 2, 1]);
+    expect(seeded.duplicateFeedTitle).toBe(CONTROLLED_DUPLICATE_FEED_TITLE);
+    expect(seeded.duplicateGroupCount).toBe(1);
+    expect(seeded.duplicateMemberCount).toBe(2);
 
     ({ browser, packagedApp, page } = await launchPackagedApp(userDataDirectory));
     page.on('pageerror', (error) => pageErrors.push(error.message));
     await openControlledRevisionHistory();
     await assertControlledRevisionHistory();
     await page.screenshot({ path: test.info().outputPath('p3-revision-history.png'), fullPage: true });
+    await assertControlledDuplicateGroups({ expectedReadCount: 1, expectedUnreadCount: 1 });
+    await page.screenshot({ path: test.info().outputPath('p3-near-duplicate-groups.png'), fullPage: true });
+    const duplicateMember = page
+      .getByRole('list', { name: `${CONTROLLED_REVISION_ENTRY_TITLE} 的全部成员` })
+      .locator('article')
+      .filter({ hasText: CONTROLLED_DUPLICATE_FEED_TITLE });
+    await duplicateMember.getByRole('button', { name: '打开文章' }).click();
+    await expect(duplicateMember.getByText('已读', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('article-pane').getByRole('heading', { level: 1 })).toHaveText(
+      CONTROLLED_REVISION_ENTRY_TITLE,
+    );
 
     await closePackagedApp(browser, packagedApp);
     ({ browser, packagedApp, page } = await launchPackagedApp(userDataDirectory));
     page.on('pageerror', (error) => pageErrors.push(error.message));
     await openControlledRevisionHistory();
     await assertControlledRevisionHistory();
+    await assertControlledDuplicateGroups({ expectedReadCount: 2, expectedUnreadCount: 0 });
     expect(pageErrors).toEqual([]);
   });
 });
@@ -269,7 +288,32 @@ async function assertControlledRevisionHistory(): Promise<void> {
   await expect(dialog.getByRole('heading', { name: '与前一版本的差异' })).toBeVisible();
   await expect(dialog.locator('del')).toHaveText('Bet');
   await expect(dialog.locator('ins')).toHaveText('Alph');
-  await expect(dialog.getByText('Alpha', { exact: true })).toBeVisible();
+  await expect(
+    dialog.getByRole('region', { name: CONTROLLED_REVISION_ENTRY_TITLE }).getByText(/^Alpha /),
+  ).toBeVisible();
+}
+
+async function assertControlledDuplicateGroups(options: {
+  expectedReadCount: number;
+  expectedUnreadCount: number;
+}): Promise<void> {
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: '近重复' }).click();
+  const region = page.getByRole('region', { name: '重复文章聚合' });
+  await expect(region).toBeVisible();
+  await expect(region.getByText('最新世代', { exact: true })).toBeVisible();
+  await expect(region.getByText('精确重复', { exact: true })).toBeVisible();
+  await expect(region.getByText('2 个来源', { exact: true })).toBeVisible();
+  await region.getByRole('button', { name: `展开或收起重复组：${CONTROLLED_REVISION_ENTRY_TITLE}` }).click();
+  const members = region.getByRole('list', { name: `${CONTROLLED_REVISION_ENTRY_TITLE} 的全部成员` });
+  await expect(members.locator('article')).toHaveCount(2);
+  await expect(members.getByText('代表项', { exact: true })).toHaveCount(1);
+  await expect(members.getByText('已读', { exact: true })).toHaveCount(options.expectedReadCount);
+  await expect(members.getByText('未读', { exact: true })).toHaveCount(options.expectedUnreadCount);
+  await expect(members.getByText(CONTROLLED_REVISION_FEED_TITLE, { exact: false }).first()).toBeVisible();
+  await expect(members.getByText(CONTROLLED_DUPLICATE_FEED_TITLE, { exact: false }).first()).toBeVisible();
+  await expect(members.getByText(/^正文摘要 /)).toHaveCount(2);
+  await expect(members.getByText('匹配分数 100%', { exact: false })).toHaveCount(2);
 }
 
 async function launchPackagedApp(userDataPath: string): Promise<{

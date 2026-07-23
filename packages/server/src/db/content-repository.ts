@@ -96,7 +96,21 @@ export type ContentRepository = {
   recordFailure: (input: RecordContentFailureInput) => void;
 };
 
-export function createContentRepository(connection: Database): ContentRepository {
+export type EffectiveContentChangedConsumer = (context: {
+  connection: Database;
+  entryId: string;
+  baseRevisionId: string;
+  changedAtMs: number;
+}) => void;
+
+export type ContentRepositoryOptions = {
+  effectiveContentChangedConsumers?: readonly EffectiveContentChangedConsumer[];
+};
+
+export function createContentRepository(
+  connection: Database,
+  options: ContentRepositoryOptions = {},
+): ContentRepository {
   const successTransaction = connection.transaction(
     (input: RecordContentSuccessInput): { status: EntryContentExtractionStatus; detail: EntryContentDetail } => {
       const target = requireCurrentTarget(connection, input.entryId, input.baseRevisionId);
@@ -177,6 +191,17 @@ export function createContentRepository(connection: Database): ContentRepository
 
       if (previousEffectiveSnapshotId !== snapshotId) {
         markAdvancedSearchDocumentsDirty(connection, [input.entryId], 'effective-content-changed', input.attemptedAtMs);
+        for (const consumer of options.effectiveContentChangedConsumers ?? []) {
+          const outcome: unknown = consumer({
+            connection,
+            entryId: input.entryId,
+            baseRevisionId: input.baseRevisionId,
+            changedAtMs: input.attemptedAtMs,
+          });
+          if (isPromiseLike(outcome)) {
+            throw new Error('Effective content changed consumers must complete synchronously');
+          }
+        }
       }
       const detail = getDetail(connection, target, input.extractorVersion);
       return { status, detail };
@@ -225,6 +250,15 @@ export function createContentRepository(connection: Database): ContentRepository
     recordSuccess: (input) => successTransaction(input),
     recordFailure: (input) => failureTransaction(input),
   };
+}
+
+function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
+  return (
+    (typeof value === 'object' || typeof value === 'function') &&
+    value !== null &&
+    'then' in value &&
+    typeof value.then === 'function'
+  );
 }
 
 function selectExtractionTarget(connection: Database, entryId: string): EntryContentExtractionTarget | null {

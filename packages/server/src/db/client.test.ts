@@ -41,9 +41,15 @@ describe('createDatabase', () => {
         .get();
 
       expect(tables.map((table) => table.name)).toEqual([
+        'duplicate_group_generations',
+        'duplicate_group_members',
+        'duplicate_group_state',
+        'duplicate_groups',
         'entries',
         'entry_content_extraction_states',
         'entry_content_snapshots',
+        'entry_duplicate_feature_bands',
+        'entry_duplicate_features',
         'entry_reading_positions',
         'entry_reading_states',
         'entry_revisions',

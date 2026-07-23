@@ -33,6 +33,7 @@ import {
   Clock3Icon,
   DatabaseIcon,
   ExternalLinkIcon,
+  FileStackIcon,
   FileTextIcon,
   FolderIcon,
   FolderOpenIcon,
@@ -156,6 +157,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
 import { ArticleTopbar } from '@/components/article-topbar';
 import { BatchTagDialog } from '@/components/batch-tag-dialog';
+import { DuplicateGroupView } from '@/components/duplicate-group-view';
 import { EntryTagPicker } from '@/components/entry-tag-picker';
 import { FeedDefaultTagPanel } from '@/components/feed-default-tag-panel';
 import { RevisionHistoryDialog } from '@/components/revision-history-dialog';
@@ -194,6 +196,7 @@ type WorkspaceSelection =
   | { kind: 'favorite' }
   | { kind: 'later' }
   | { kind: 'archive' }
+  | { kind: 'duplicates' }
   | { kind: 'search'; query: string; retrieval: EntrySearchRetrieval }
   | { kind: 'saved-search'; savedSearch: SavedSearch }
   | { kind: 'feed'; feedId: string }
@@ -423,6 +426,10 @@ export default function FeedWorkspace({
 
   const feedsById = useMemo(() => new Map(feeds.map((feed) => [feed.id, feed])), [feeds]);
   const foldersById = useMemo(() => new Map(folders.map((folder) => [folder.id, folder])), [folders]);
+  const duplicateReadingEntriesById = useMemo(
+    () => new Map(entries.map((entry) => [entry.entry.id, entry])),
+    [entries],
+  );
   const attentionFeeds = useMemo(() => feeds.filter((feed) => feed.lastError !== null), [feeds]);
   const readingFeedId = selection.kind === 'feed' ? selection.feedId : null;
   const readingFeed = readingFeedId === null ? null : (feedsById.get(readingFeedId) ?? null);
@@ -1187,7 +1194,7 @@ export default function FeedWorkspace({
     setBatchCommandNotice(null);
     setSelectedEntryIds(new Set());
     setIsLoadingMore(false);
-    if (isEntryListSelection(nextSelection)) {
+    if (isEntryListSelection(nextSelection) || nextSelection.kind === 'duplicates') {
       setEntries([]);
       setSearchHits(new Map());
       setNextCursor(null);
@@ -1808,6 +1815,43 @@ export default function FeedWorkspace({
     setReadingDataDialog(null);
   };
 
+  const articlePane = (
+    <ArticlePane
+      commandFailure={readingCommandFailure?.entryId === openedEntry?.entry.id ? readingCommandFailure : null}
+      entry={openedEntry}
+      feed={openedEntry === null ? null : (feedsById.get(openedEntry.entry.feedId) ?? null)}
+      hasNextEntry={(() => {
+        if (!isReadingMode || openedEntry === null) return false;
+        const index = entries.findIndex((item) => item.entry.id === openedEntry.entry.id);
+        return index >= 0 && index < entries.length - 1;
+      })()}
+      isCommandPending={openedEntry !== null && pendingReadingEntryIds.has(openedEntry.entry.id)}
+      key={openedEntry?.entry.id ?? 'empty-article'}
+      onPositionFlushFailure={setBackgroundPositionFailure}
+      onCommand={(command) => {
+        if (openedEntry !== null) void runReadingCommand(openedEntry, command);
+      }}
+      onOpenNext={() => {
+        if (openedEntry === null) return;
+        if (isReadingMode) {
+          const index = entries.findIndex((item) => item.entry.id === openedEntry.entry.id);
+          const nextEntry = index >= 0 && index < entries.length - 1 ? entries[index + 1] : null;
+          if (nextEntry !== undefined && nextEntry !== null) {
+            handleOpenEntry(nextEntry);
+            return;
+          }
+        }
+        if (!openedEntry.state.isRead) void runReadingCommand(openedEntry, 'mark-read');
+      }}
+      onTagsChanged={() => {
+        toast.success('文章标签已更新');
+        if (selection.kind === 'search' || selection.kind === 'saved-search' || activeTagIds.length > 0) {
+          setEntriesVersion((current) => current + 1);
+        }
+      }}
+    />
+  );
+
   return (
     <>
       <Dialog onOpenChange={handleDialogOpenChange} open={addDialogOpen}>
@@ -1842,6 +1886,10 @@ export default function FeedWorkspace({
               onSelectFavorite={() => selectWorkspace({ kind: 'favorite' })}
               onSelectLater={() => selectWorkspace({ kind: 'later' })}
               onSelectArchive={() => selectWorkspace({ kind: 'archive' })}
+              onSelectDuplicates={() => {
+                setActiveTagIds([]);
+                selectWorkspace({ kind: 'duplicates' });
+              }}
               onSelectAllSources={() => selectWorkspace({ kind: 'all-sources', feedId: feeds[0]?.id ?? null })}
               onSelectFeed={(feedId) => selectWorkspace({ kind: 'feed', feedId })}
               onSelectFolder={(folderId) => selectWorkspace({ kind: 'folder', folderId })}
@@ -1856,6 +1904,15 @@ export default function FeedWorkspace({
               <StartingState />
             ) : serviceStatus.status === 'failed' || serviceStatus.status === 'interrupted' ? (
               <LifecycleFailure status={serviceStatus} />
+            ) : selection.kind === 'duplicates' ? (
+              <>
+                <DuplicateGroupView
+                  className="rounded-none border-0 border-r bg-background"
+                  onOpenEntry={handleOpenEntry}
+                  readingEntryOverrides={duplicateReadingEntriesById}
+                />
+                {articlePane}
+              </>
             ) : isReadingMode ? (
               <>
                 <EntryListPane
@@ -1958,40 +2015,7 @@ export default function FeedWorkspace({
                   selection={selection}
                   showAddFeed={selection.kind !== 'search' && selection.kind !== 'saved-search' && feeds.length === 0}
                 />
-                <ArticlePane
-                  commandFailure={
-                    readingCommandFailure?.entryId === openedEntry?.entry.id ? readingCommandFailure : null
-                  }
-                  entry={openedEntry}
-                  feed={openedEntry === null ? null : (feedsById.get(openedEntry.entry.feedId) ?? null)}
-                  hasNextEntry={(() => {
-                    if (openedEntry === null) return false;
-                    const index = entries.findIndex((item) => item.entry.id === openedEntry.entry.id);
-                    return index >= 0 && index < entries.length - 1;
-                  })()}
-                  isCommandPending={openedEntry !== null && pendingReadingEntryIds.has(openedEntry.entry.id)}
-                  key={openedEntry?.entry.id ?? 'empty-article'}
-                  onPositionFlushFailure={setBackgroundPositionFailure}
-                  onCommand={(command) => {
-                    if (openedEntry !== null) void runReadingCommand(openedEntry, command);
-                  }}
-                  onOpenNext={() => {
-                    if (openedEntry === null) return;
-                    const index = entries.findIndex((item) => item.entry.id === openedEntry.entry.id);
-                    const nextEntry = index >= 0 && index < entries.length - 1 ? entries[index + 1] : null;
-                    if (nextEntry !== undefined && nextEntry !== null) {
-                      handleOpenEntry(nextEntry);
-                    } else if (!openedEntry.state.isRead) {
-                      void runReadingCommand(openedEntry, 'mark-read');
-                    }
-                  }}
-                  onTagsChanged={() => {
-                    toast.success('文章标签已更新');
-                    if (selection.kind === 'search' || selection.kind === 'saved-search' || activeTagIds.length > 0) {
-                      setEntriesVersion((current) => current + 1);
-                    }
-                  }}
-                />
+                {articlePane}
               </>
             ) : (
               <>
@@ -2274,6 +2298,7 @@ function workspaceSelectionsEqual(left: WorkspaceSelection, right: WorkspaceSele
     case 'favorite':
     case 'later':
     case 'archive':
+    case 'duplicates':
       return true;
     case 'search':
       return right.kind === 'search' && left.query === right.query && left.retrieval === right.retrieval;
@@ -2355,6 +2380,7 @@ function AppTitlebar({
   if (selection.kind === 'favorite') context = '收藏';
   if (selection.kind === 'later') context = '稍后读';
   if (selection.kind === 'archive') context = '归档';
+  if (selection.kind === 'duplicates') context = '近重复';
   if (selection.kind === 'all-sources') context = '全部来源';
   if (selection.kind === 'needs-attention') context = '需要处理';
   if (selection.kind === 'feed') context = feedsById.get(selection.feedId)?.title ?? '来源';
@@ -2411,6 +2437,7 @@ type FeedSidebarProps = {
   onSelectFavorite: () => void;
   onSelectLater: () => void;
   onSelectArchive: () => void;
+  onSelectDuplicates: () => void;
   onSelectAllSources: () => void;
   onSelectFeed: (feedId: string) => void;
   onSelectFolder: (folderId: string) => void;
@@ -2609,6 +2636,12 @@ function FeedSidebar(props: FeedSidebarProps): ReactElement {
             icon={ArchiveIcon}
             label="归档"
             onClick={props.onSelectArchive}
+          />
+          <SidebarNavButton
+            active={props.selection.kind === 'duplicates'}
+            icon={FileStackIcon}
+            label="近重复"
+            onClick={props.onSelectDuplicates}
           />
           <SidebarNavButton
             active={props.selection.kind === 'all-sources'}
@@ -3047,7 +3080,7 @@ function SidebarNavButton({
   onClick,
 }: {
   active: boolean;
-  count: number | string;
+  count?: number | string;
   icon: LucideIcon;
   label: string;
   onClick: () => void;
@@ -3055,7 +3088,7 @@ function SidebarNavButton({
   return (
     <button
       aria-current={active ? 'page' : undefined}
-      aria-label={`${label} ${count}`}
+      aria-label={count === undefined ? label : `${label} ${count}`}
       className={cn(
         'flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-[13px] transition-colors',
         active ? 'bg-accent font-medium text-foreground' : 'text-secondary-foreground hover:bg-muted',
@@ -3065,7 +3098,7 @@ function SidebarNavButton({
     >
       <Icon aria-hidden="true" className="size-3.5 text-muted-foreground" />
       <span className="min-w-0 flex-1 truncate text-left">{label}</span>
-      <span className="font-mono text-[10px] text-muted-foreground">{count}</span>
+      {count === undefined ? null : <span className="font-mono text-[10px] text-muted-foreground">{count}</span>}
     </button>
   );
 }

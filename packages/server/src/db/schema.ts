@@ -872,6 +872,264 @@ export const SAVED_SEARCH_RULE_SQL: readonly string[] = [
   `,
 ];
 
+export const DUPLICATE_GROUP_MIGRATION_ID = '015_near_duplicate_groups';
+
+export const DUPLICATE_GROUP_SQL: readonly string[] = [
+  `
+  CREATE TABLE entry_duplicate_features (
+    entry_revision_id TEXT NOT NULL REFERENCES entry_revisions(id) ON DELETE CASCADE,
+    feature_version TEXT NOT NULL CHECK (length(feature_version) > 0),
+    entry_id TEXT NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
+    normalization_version TEXT NOT NULL CHECK (length(normalization_version) > 0),
+    content_source TEXT NOT NULL CHECK (content_source IN ('web-snapshot', 'feed-text', 'feed-html')),
+    content_snapshot_id TEXT REFERENCES entry_content_snapshots(id) ON DELETE CASCADE,
+    normalized_length INTEGER NOT NULL CHECK (normalized_length >= 0),
+    exact_digest TEXT CHECK (
+      exact_digest IS NULL
+      OR (
+        length(exact_digest) = 64
+        AND exact_digest NOT GLOB '*[^0-9a-f]*'
+      )
+    ),
+    shingles_json TEXT NOT NULL CHECK (json_valid(shingles_json) AND json_type(shingles_json) = 'array'),
+    signature_json TEXT NOT NULL CHECK (json_valid(signature_json) AND json_type(signature_json) = 'array'),
+    source_hash TEXT NOT NULL CHECK (
+      length(source_hash) = 64
+      AND source_hash NOT GLOB '*[^0-9a-f]*'
+    ),
+    PRIMARY KEY (entry_revision_id, feature_version),
+    CHECK (
+      (content_source = 'web-snapshot' AND content_snapshot_id IS NOT NULL)
+      OR
+      (content_source != 'web-snapshot' AND content_snapshot_id IS NULL)
+    )
+  )
+  `,
+  `
+  CREATE TABLE entry_duplicate_feature_bands (
+    entry_revision_id TEXT NOT NULL,
+    feature_version TEXT NOT NULL,
+    band_index INTEGER NOT NULL CHECK (band_index >= 0 AND band_index < 32),
+    band_digest TEXT NOT NULL CHECK (
+      length(band_digest) = 64
+      AND band_digest NOT GLOB '*[^0-9a-f]*'
+    ),
+    PRIMARY KEY (entry_revision_id, feature_version, band_index),
+    FOREIGN KEY (entry_revision_id, feature_version)
+      REFERENCES entry_duplicate_features(entry_revision_id, feature_version)
+      ON DELETE CASCADE
+  )
+  `,
+  `
+  CREATE INDEX entry_duplicate_feature_bands_lookup_idx
+    ON entry_duplicate_feature_bands(feature_version, band_index, band_digest, entry_revision_id)
+  `,
+  `
+  CREATE TABLE duplicate_group_generations (
+    id TEXT PRIMARY KEY,
+    build_number INTEGER NOT NULL UNIQUE CHECK (build_number >= 1),
+    normalization_version TEXT NOT NULL CHECK (length(normalization_version) > 0),
+    feature_version TEXT NOT NULL CHECK (length(feature_version) > 0),
+    clustering_version TEXT NOT NULL CHECK (length(clustering_version) > 0),
+    algorithm_version TEXT NOT NULL CHECK (length(algorithm_version) > 0),
+    candidate_sources_json TEXT NOT NULL CHECK (
+      candidate_sources_json IN ('["deterministic"]', '["deterministic","vector"]')
+    ),
+    input_manifest_json TEXT CHECK (
+      input_manifest_json IS NULL
+      OR (json_valid(input_manifest_json) AND json_type(input_manifest_json) = 'object')
+    ),
+    status TEXT NOT NULL CHECK (status IN ('staging', 'succeeded', 'failed')),
+    started_at_ms INTEGER NOT NULL CHECK (started_at_ms >= 0),
+    completed_at_ms INTEGER CHECK (completed_at_ms IS NULL OR completed_at_ms >= started_at_ms),
+    group_count INTEGER CHECK (group_count IS NULL OR group_count >= 0),
+    is_active INTEGER NOT NULL DEFAULT 0 CHECK (is_active IN (0, 1)),
+    failure_code TEXT,
+    failure_message TEXT,
+    CHECK (
+      (
+        status = 'staging'
+        AND completed_at_ms IS NULL
+        AND group_count IS NULL
+        AND is_active = 0
+        AND input_manifest_json IS NULL
+        AND failure_code IS NULL
+        AND failure_message IS NULL
+      )
+      OR
+      (
+        status = 'succeeded'
+        AND completed_at_ms IS NOT NULL
+        AND group_count IS NOT NULL
+        AND input_manifest_json IS NOT NULL
+        AND failure_code IS NULL
+        AND failure_message IS NULL
+      )
+      OR
+      (
+        status = 'failed'
+        AND completed_at_ms IS NOT NULL
+        AND group_count IS NULL
+        AND is_active = 0
+        AND input_manifest_json IS NULL
+        AND failure_code IS NOT NULL
+        AND length(failure_code) > 0
+        AND failure_message IS NOT NULL
+        AND length(failure_message) > 0
+      )
+    )
+  )
+  `,
+  `
+  CREATE UNIQUE INDEX duplicate_group_generations_one_active_idx
+    ON duplicate_group_generations(is_active)
+    WHERE is_active = 1
+  `,
+  `
+  CREATE TABLE duplicate_groups (
+    generation_id TEXT NOT NULL REFERENCES duplicate_group_generations(id) ON DELETE CASCADE,
+    group_id TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('exact', 'near')),
+    representative_revision_id TEXT NOT NULL REFERENCES entry_revisions(id) ON DELETE RESTRICT,
+    score REAL NOT NULL CHECK (score >= 0 AND score <= 1),
+    representative_time_ms INTEGER NOT NULL CHECK (representative_time_ms >= 0),
+    PRIMARY KEY (generation_id, group_id),
+    CHECK (kind != 'exact' OR score = 1)
+  )
+  `,
+  `
+  CREATE INDEX duplicate_groups_page_idx
+    ON duplicate_groups(generation_id, representative_time_ms DESC, group_id DESC)
+  `,
+  `
+  CREATE TABLE duplicate_group_members (
+    generation_id TEXT NOT NULL,
+    group_id TEXT NOT NULL,
+    entry_revision_id TEXT NOT NULL REFERENCES entry_revisions(id) ON DELETE RESTRICT,
+    entry_id TEXT NOT NULL REFERENCES entries(id) ON DELETE RESTRICT,
+    score REAL NOT NULL CHECK (score >= 0 AND score <= 1),
+    reasons_json TEXT NOT NULL CHECK (
+      json_valid(reasons_json)
+      AND json_type(reasons_json) = 'array'
+      AND json_array_length(reasons_json) >= 1
+    ),
+    PRIMARY KEY (generation_id, group_id, entry_revision_id),
+    UNIQUE (generation_id, entry_revision_id),
+    FOREIGN KEY (generation_id, group_id)
+      REFERENCES duplicate_groups(generation_id, group_id)
+      ON DELETE CASCADE
+  )
+  `,
+  `
+  CREATE INDEX duplicate_group_members_group_idx
+    ON duplicate_group_members(generation_id, group_id, entry_revision_id)
+  `,
+  `
+  CREATE TABLE duplicate_group_state (
+    singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1),
+    active_generation_id TEXT REFERENCES duplicate_group_generations(id) ON DELETE RESTRICT,
+    last_failure_generation_id TEXT REFERENCES duplicate_group_generations(id) ON DELETE RESTRICT,
+    dirty INTEGER NOT NULL CHECK (dirty IN (0, 1)),
+    dirty_at_ms INTEGER CHECK (dirty_at_ms IS NULL OR dirty_at_ms >= 0),
+    next_generation_number INTEGER NOT NULL CHECK (next_generation_number >= 1),
+    CHECK (
+      (dirty = 1 AND dirty_at_ms IS NOT NULL)
+      OR
+      (dirty = 0 AND dirty_at_ms IS NULL)
+    )
+  )
+  `,
+  `
+  INSERT INTO duplicate_group_state (
+    singleton_id, active_generation_id, last_failure_generation_id,
+    dirty, dirty_at_ms, next_generation_number
+  ) VALUES (1, NULL, NULL, 1, CAST(unixepoch('subsec') * 1000 AS INTEGER), 1)
+  `,
+  `
+  CREATE TRIGGER entry_duplicate_features_revision_owner_insert
+  BEFORE INSERT ON entry_duplicate_features
+  WHEN NOT EXISTS (
+    SELECT 1 FROM entry_revisions
+    WHERE id = NEW.entry_revision_id AND entry_id = NEW.entry_id
+  )
+  BEGIN
+    SELECT RAISE(ABORT, 'duplicate feature revision owner mismatch');
+  END
+  `,
+  `
+  CREATE TRIGGER entry_duplicate_features_revision_owner_update
+  BEFORE UPDATE OF entry_revision_id, entry_id ON entry_duplicate_features
+  WHEN NOT EXISTS (
+    SELECT 1 FROM entry_revisions
+    WHERE id = NEW.entry_revision_id AND entry_id = NEW.entry_id
+  )
+  BEGIN
+    SELECT RAISE(ABORT, 'duplicate feature revision owner mismatch');
+  END
+  `,
+  `
+  CREATE TRIGGER duplicate_group_members_revision_owner_insert
+  BEFORE INSERT ON duplicate_group_members
+  WHEN NOT EXISTS (
+    SELECT 1 FROM entry_revisions
+    WHERE id = NEW.entry_revision_id AND entry_id = NEW.entry_id
+  )
+  BEGIN
+    SELECT RAISE(ABORT, 'duplicate member revision owner mismatch');
+  END
+  `,
+  `
+  CREATE TRIGGER duplicate_group_members_revision_owner_update
+  BEFORE UPDATE OF entry_revision_id, entry_id ON duplicate_group_members
+  WHEN NOT EXISTS (
+    SELECT 1 FROM entry_revisions
+    WHERE id = NEW.entry_revision_id AND entry_id = NEW.entry_id
+  )
+  BEGIN
+    SELECT RAISE(ABORT, 'duplicate member revision owner mismatch');
+  END
+  `,
+  `
+  CREATE TRIGGER duplicate_group_generation_success_integrity
+  BEFORE UPDATE OF status, group_count ON duplicate_group_generations
+  WHEN NEW.status = 'succeeded' AND (
+    NEW.group_count != (
+      SELECT COUNT(*) FROM duplicate_groups WHERE generation_id = NEW.id
+    )
+    OR EXISTS (
+      SELECT 1
+      FROM duplicate_groups AS groups
+      LEFT JOIN duplicate_group_members AS representative
+        ON representative.generation_id = groups.generation_id
+       AND representative.group_id = groups.group_id
+       AND representative.entry_revision_id = groups.representative_revision_id
+      WHERE groups.generation_id = NEW.id
+        AND representative.entry_revision_id IS NULL
+    )
+    OR EXISTS (
+      SELECT 1
+      FROM duplicate_groups AS groups
+      LEFT JOIN duplicate_group_members AS members
+        ON members.generation_id = groups.generation_id
+       AND members.group_id = groups.group_id
+      WHERE groups.generation_id = NEW.id
+      GROUP BY groups.generation_id, groups.group_id
+      HAVING COUNT(members.entry_revision_id) < 2
+    )
+    OR EXISTS (
+      SELECT 1
+      FROM duplicate_group_members AS members
+      JOIN entry_revisions AS revisions ON revisions.id = members.entry_revision_id
+      WHERE members.generation_id = NEW.id
+        AND revisions.is_current != 1
+    )
+  )
+  BEGIN
+    SELECT RAISE(ABORT, 'duplicate generation integrity mismatch');
+  END
+  `,
+];
+
 export type SchemaMigration = {
   id: string;
   statements: readonly string[];
@@ -892,4 +1150,5 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
   { id: TAG_ORGANIZATION_MIGRATION_ID, statements: TAG_ORGANIZATION_SQL },
   { id: ADVANCED_SEARCH_MIGRATION_ID, statements: ADVANCED_SEARCH_SQL },
   { id: SAVED_SEARCH_RULE_MIGRATION_ID, statements: SAVED_SEARCH_RULE_SQL },
+  { id: DUPLICATE_GROUP_MIGRATION_ID, statements: DUPLICATE_GROUP_SQL },
 ];

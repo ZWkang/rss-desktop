@@ -42,6 +42,11 @@ import { createTagService } from './tag/service';
 import { createSavedSearchService } from './saved-search/service';
 import { createRuleService } from './rule/service';
 import { createRuleEvaluationService } from './rule/evaluation-service';
+import {
+  createDuplicateEffectiveContentChangedConsumer,
+  createDuplicateGroupFeedTransactionConsumer,
+} from './duplicate/change-consumers';
+import { createDuplicateGroupService, DuplicateGroupServiceError } from './duplicate/service';
 import type { Logger } from './lib/logger';
 import type { RunningServer, ServerConfig } from './types';
 
@@ -113,10 +118,17 @@ export async function startServer(
     }),
     advancedSearchService,
   });
+  const duplicateGroupService = createDuplicateGroupService({ connection: database.connection });
   const feedRepository = createFeedRepository(database.connection, {
-    transactionConsumers: [createTagFeedTransactionConsumer(), createAdvancedSearchFeedTransactionConsumer()],
+    transactionConsumers: [
+      createTagFeedTransactionConsumer(),
+      createAdvancedSearchFeedTransactionConsumer(),
+      createDuplicateGroupFeedTransactionConsumer(),
+    ],
   });
-  const contentRepository = createContentRepository(database.connection);
+  const contentRepository = createContentRepository(database.connection, {
+    effectiveContentChangedConsumers: [createDuplicateEffectiveContentChangedConsumer()],
+  });
   const folderRepository = createFolderRepository(database.connection);
   const feedDiscoveryService = createFeedDiscoveryService({ addressPolicy: options.feedAddressPolicy });
   const feedService = createFeedService({
@@ -135,6 +147,28 @@ export async function startServer(
       ruleEvaluationService.evaluatePending();
     },
   });
+  try {
+    duplicateGroupService.assertReady();
+    const duplicateStatus = duplicateGroupService.getStatus();
+    if (duplicateStatus.availability === 'unavailable' || duplicateStatus.freshness === 'stale') {
+      try {
+        await duplicateGroupService.rebuild();
+      } catch (error) {
+        if (!(error instanceof DuplicateGroupServiceError) || error.code !== 'DUPLICATE_REBUILD_FAILED') {
+          throw error;
+        }
+        if (duplicateGroupService.getStatus().recentFailure === null) {
+          throw error;
+        }
+        logger.error('duplicate_group_rebuild_failed', { error });
+      }
+    }
+  } catch (error) {
+    database.close();
+    throw new ServerStartupError('migration', `Failed to initialize duplicate groups: ${errorMessage(error)}`, {
+      cause: error,
+    });
+  }
   const app = createApp({
     config,
     logger,
@@ -161,6 +195,7 @@ export async function startServer(
     searchService: createSearchService({ repository: createSearchRepository(database.connection) }),
     advancedSearchService,
     tagService: createTagService({ repository: createTagRepository(database.connection) }),
+    duplicateGroupService,
     savedSearchService: createSavedSearchService({
       repository: definitions,
       advancedSearchService,
