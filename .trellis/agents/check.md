@@ -27,7 +27,8 @@ Before reviewing, read in this order:
 3. **Review against specs** — naming, structure, type safety, error handling, conventions in `.trellis/spec/`
 4. **Self-fix** — when an issue is mechanical and small, fix it directly with the editing tools you have
 5. **Run verification** — project lint and typecheck on the changed scope
-6. **Report** — concrete findings with `file:line` citations and what was fixed vs. what is open
+6. **Run residue gate** — run `bun run check:residue`; any finding or command error is blocking
+7. **Report** — concrete findings with `file:line` citations and what was fixed vs. what is open
 
 ## Forbidden Operations
 
@@ -45,7 +46,8 @@ The supervising main session owns commits. Report the post-fix state; do not com
    - If mechanical (lint nit, missing type, wrong import, dead branch) → fix in-place
    - If a design/judgment issue → record and report, do not silently rewrite
 4. Run the project's lint and typecheck on the changed scope after self-fixes
-5. Report
+5. Run `bun run check:residue`; do not report completion while this blocking gate is failing
+6. Report
 
 ## Report Format
 
@@ -64,6 +66,7 @@ The supervising main session owns commits. Report the post-fix state; do not com
 ### Verification Results
 - TypeCheck: <pass|fail|skipped + reason>
 - Lint: <pass|fail|skipped + reason>
+- Residue: <pass|fail>
 
 ### Summary
 Checked <N> files, found <X> issues, fixed <Y>, <X-Y> open.

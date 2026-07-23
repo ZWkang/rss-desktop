@@ -1,0 +1,2 @@
+{"file": ".trellis/spec/shared/public-repository-hygiene.md", "reason": "实现必须复用公网邮箱、本机路径、Git identity 与历史扫描合同"}
+{"file": ".trellis/tasks/07-23-trellis-public-repo-hygiene/research/trellis-extension-points.md", "reason": "使用已确认的本地 workflow、hook、manifest、agent 和 skill 扩展点"}

@@ -40,9 +40,9 @@ session_auto_commit: false
 # Each hook receives TASK_JSON_PATH environment variable pointing to task.json.
 # Hook failures print a warning but do not block the main operation.
 #
-# hooks:
-#   after_create:
-#     - "echo 'Task created'"
+hooks:
+  after_create:
+    - "bun scripts/ensure-trellis-public-hygiene-context.ts"
 #   after_start:
 #     - "echo 'Task started'"
 #   after_finish:

@@ -1,9 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
+import { PUBLIC_HYGIENE_SPEC_PATH, ensurePublicHygieneContext } from '../scripts/ensure-trellis-public-hygiene-context';
 import {
   APPROVED_GIT_EMAIL,
   findResidueInText,
@@ -22,6 +23,168 @@ function runGit(repositoryDirectory: string, arguments_: string[]): void {
 }
 
 describe('residue checker', () => {
+  test('checks commit message files through the CLI without exposing private values', async () => {
+    const temporaryDirectory = await mkdtemp(path.join(tmpdir(), 'agent-collab-commit-message-'));
+    const repositoryDirectory = path.resolve(import.meta.dirname, '..');
+
+    try {
+      const messageFile = path.join(temporaryDirectory, 'COMMIT_EDITMSG');
+      const privateEmail = ['developer', 'private.invalid'].join('@');
+      const privatePath = ['', 'Users', 'alice', 'project'].join('/');
+      await writeFile(messageFile, `fix: remove ${privateEmail} from ${privatePath}\n`, 'utf8');
+
+      const blockedResult = spawnSync('bun', ['scripts/check-residue.ts', '--commit-message-file', messageFile], {
+        cwd: repositoryDirectory,
+        encoding: 'utf8',
+      });
+
+      expect(blockedResult.status).toBe(1);
+      expect(blockedResult.stderr).toContain('[non-public-email] <redacted>');
+      expect(blockedResult.stderr).toContain('[absolute-user-path] <redacted>');
+      expect(blockedResult.stderr).not.toContain(privateEmail);
+      expect(blockedResult.stderr).not.toContain(privatePath);
+
+      await writeFile(
+        messageFile,
+        [
+          `chore: retain ${APPROVED_GIT_EMAIL}`,
+          'Co-Authored-By: Agent <noreply@anthropic.com>',
+          'Fixture: reader@example.com',
+          'Historical product wording is not a commit-message privacy rule.',
+        ].join('\n'),
+        'utf8',
+      );
+
+      const allowedResult = spawnSync('bun', ['scripts/check-residue.ts', '--commit-message-file', messageFile], {
+        cwd: repositoryDirectory,
+        encoding: 'utf8',
+      });
+
+      expect(allowedResult.status, allowedResult.stderr).toBe(0);
+    } finally {
+      await rm(temporaryDirectory, { recursive: true, force: true });
+    }
+  });
+
+  test('fails explicitly for invalid commit message CLI arguments and unreadable files', () => {
+    const repositoryDirectory = path.resolve(import.meta.dirname, '..');
+
+    for (const arguments_ of [['--commit-message-file'], ['--unknown']]) {
+      const result = spawnSync('bun', ['scripts/check-residue.ts', ...arguments_], {
+        cwd: repositoryDirectory,
+        encoding: 'utf8',
+      });
+
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('Invalid arguments. Usage: check-residue.ts [--commit-message-file <path>]');
+    }
+
+    const missingMessageFile = path.join(tmpdir(), 'agent-collab-missing-commit-message');
+    const unreadableResult = spawnSync(
+      'bun',
+      ['scripts/check-residue.ts', '--commit-message-file', missingMessageFile],
+      {
+        cwd: repositoryDirectory,
+        encoding: 'utf8',
+      },
+    );
+
+    expect(unreadableResult.status).toBe(1);
+    expect(unreadableResult.stderr).toContain('Unable to read the commit message file.');
+    expect(unreadableResult.stderr).not.toContain(missingMessageFile);
+  });
+
+  test('injects the public hygiene spec into Trellis task manifests exactly once', async () => {
+    const repositoryDirectory = await mkdtemp(path.join(tmpdir(), 'agent-collab-trellis-context-'));
+
+    try {
+      const taskDirectory = path.join(repositoryDirectory, '.trellis', 'tasks', '07-23-example');
+      const taskJsonPath = path.join(taskDirectory, 'task.json');
+      await mkdir(taskDirectory, { recursive: true });
+      await writeFile(taskJsonPath, '{"status":"planning"}\n', 'utf8');
+      await writeFile(
+        path.join(taskDirectory, 'implement.jsonl'),
+        ['{"_example":"seed"}', '{"file":".trellis/spec/shared/index.md","reason":"shared rules"}', ''].join('\n'),
+        'utf8',
+      );
+      await writeFile(
+        path.join(taskDirectory, 'check.jsonl'),
+        [
+          '{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"existing reason"}',
+          '{"file":".trellis/spec/shared/index.md","reason":"shared rules"}',
+          '',
+        ].join('\n'),
+        'utf8',
+      );
+
+      await ensurePublicHygieneContext(repositoryDirectory, taskJsonPath);
+      await ensurePublicHygieneContext(repositoryDirectory, taskJsonPath);
+
+      for (const manifestName of ['implement.jsonl', 'check.jsonl']) {
+        const manifestContent = await readFile(path.join(taskDirectory, manifestName), 'utf8');
+        const records = manifestContent
+          .trimEnd()
+          .split('\n')
+          .map((line) => JSON.parse(line) as { file?: string });
+
+        expect(records.filter((record) => record.file === PUBLIC_HYGIENE_SPEC_PATH)).toHaveLength(1);
+      }
+
+      expect(await readFile(path.join(taskDirectory, 'implement.jsonl'), 'utf8')).toStartWith(
+        '{"_example":"seed"}\n{"file":".trellis/spec/shared/index.md","reason":"shared rules"}\n',
+      );
+      expect(await readFile(path.join(taskDirectory, 'check.jsonl'), 'utf8')).toStartWith(
+        '{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"existing reason"}\n' +
+          '{"file":".trellis/spec/shared/index.md","reason":"shared rules"}\n',
+      );
+    } finally {
+      await rm(repositoryDirectory, { recursive: true, force: true });
+    }
+  });
+
+  test('rejects Trellis context targets outside the repository task directory', async () => {
+    const repositoryDirectory = await mkdtemp(path.join(tmpdir(), 'agent-collab-trellis-boundary-'));
+    const outsideDirectory = await mkdtemp(path.join(tmpdir(), 'agent-collab-outside-task-'));
+
+    try {
+      await mkdir(path.join(repositoryDirectory, '.trellis', 'tasks'), { recursive: true });
+      const taskJsonPath = path.join(outsideDirectory, 'task.json');
+      const manifestPath = path.join(outsideDirectory, 'implement.jsonl');
+      await writeFile(taskJsonPath, '{"status":"planning"}\n', 'utf8');
+      await writeFile(manifestPath, '{"_example":"unchanged"}\n', 'utf8');
+      await writeFile(path.join(outsideDirectory, 'check.jsonl'), '{"_example":"unchanged"}\n', 'utf8');
+
+      await expect(ensurePublicHygieneContext(repositoryDirectory, taskJsonPath)).rejects.toThrow(
+        'must be inside the repository Trellis tasks directory',
+      );
+      expect(await readFile(manifestPath, 'utf8')).toBe('{"_example":"unchanged"}\n');
+    } finally {
+      await rm(repositoryDirectory, { recursive: true, force: true });
+      await rm(outsideDirectory, { recursive: true, force: true });
+    }
+  });
+
+  test('rejects invalid Trellis JSONL without partially updating another manifest', async () => {
+    const repositoryDirectory = await mkdtemp(path.join(tmpdir(), 'agent-collab-trellis-jsonl-'));
+
+    try {
+      const taskDirectory = path.join(repositoryDirectory, '.trellis', 'tasks', '07-23-invalid');
+      const taskJsonPath = path.join(taskDirectory, 'task.json');
+      const implementPath = path.join(taskDirectory, 'implement.jsonl');
+      await mkdir(taskDirectory, { recursive: true });
+      await writeFile(taskJsonPath, '{"status":"planning"}\n', 'utf8');
+      await writeFile(implementPath, '{"_example":"unchanged"}\n', 'utf8');
+      await writeFile(path.join(taskDirectory, 'check.jsonl'), '{invalid json}\n', 'utf8');
+
+      await expect(ensurePublicHygieneContext(repositoryDirectory, taskJsonPath)).rejects.toThrow(
+        'check.jsonl contains invalid JSONL',
+      );
+      expect(await readFile(implementPath, 'utf8')).toBe('{"_example":"unchanged"}\n');
+    } finally {
+      await rm(repositoryDirectory, { recursive: true, force: true });
+    }
+  });
+
   test('reports legacy domain identifiers outside the checker allowlist', () => {
     const findings = findResidueInText('packages/example/src/legacy.ts', 'const app = "StockBuddy";');
 

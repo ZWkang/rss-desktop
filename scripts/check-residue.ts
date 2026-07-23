@@ -329,7 +329,30 @@ export function scanGitHistory(rootDirectory: string): ResidueFinding[] {
   return [...scanGitCommitMetadata(rootDirectory), ...scanGitCommitContent(rootDirectory)];
 }
 
-async function main(): Promise<void> {
+function findPrivacyResidueInText(relativePath: string, content: string): ResidueFinding[] {
+  return findResidueInText(relativePath, content).filter(
+    (finding) => finding.rule === 'non-public-email' || finding.rule === 'absolute-user-path',
+  );
+}
+
+async function scanCommitMessageFile(messageFile: string): Promise<ResidueFinding[]> {
+  let content: string;
+  try {
+    content = await readFile(messageFile, 'utf8');
+  } catch {
+    throw new Error('Unable to read the commit message file.');
+  }
+
+  return findPrivacyResidueInText('commit-message', content);
+}
+
+function writeFindings(findings: readonly ResidueFinding[]): void {
+  for (const finding of findings) {
+    process.stderr.write(`${finding.file}:${finding.line} [${finding.rule}] ${finding.value}\n`);
+  }
+}
+
+async function checkRepository(): Promise<void> {
   const rootDirectory = path.resolve(import.meta.dirname, '..');
   const findings = [
     ...(await scanRepository(rootDirectory)),
@@ -342,11 +365,38 @@ async function main(): Promise<void> {
     return;
   }
 
-  for (const finding of findings) {
-    process.stderr.write(`${finding.file}:${finding.line} [${finding.rule}] ${finding.value}\n`);
+  writeFindings(findings);
+  process.exitCode = 1;
+}
+
+async function checkCommitMessage(messageFile: string): Promise<void> {
+  const findings = await scanCommitMessageFile(messageFile);
+  if (findings.length === 0) {
+    process.stdout.write('提交消息隐私检查通过。\n');
+    return;
   }
 
+  writeFindings(findings);
   process.exitCode = 1;
+}
+
+async function main(arguments_: readonly string[]): Promise<void> {
+  if (arguments_.length === 0) {
+    await checkRepository();
+    return;
+  }
+
+  if (
+    arguments_.length === 2 &&
+    arguments_[0] === '--commit-message-file' &&
+    arguments_[1] !== undefined &&
+    arguments_[1].length > 0
+  ) {
+    await checkCommitMessage(arguments_[1]);
+    return;
+  }
+
+  throw new Error('Invalid arguments. Usage: check-residue.ts [--commit-message-file <path>]');
 }
 
 function isDirectExecution(): boolean {
@@ -359,5 +409,10 @@ function isDirectExecution(): boolean {
 }
 
 if (isDirectExecution()) {
-  await main();
+  try {
+    await main(process.argv.slice(2));
+  } catch (error) {
+    process.stderr.write(`${error instanceof Error ? error.message : 'Residue check failed.'}\n`);
+    process.exitCode = 1;
+  }
 }

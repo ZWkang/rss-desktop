@@ -51,8 +51,8 @@
     "*.{js,jsx,ts,tsx,mjs,cjs,json,yml,yaml,md}": "prettier --write"
   },
   "simple-git-hooks": {
-    "pre-commit": "bunx lint-staged",
-    "commit-msg": "bunx commitlint --edit \"$1\""
+    "pre-commit": "bun run check:residue && bunx lint-staged",
+    "commit-msg": "bun scripts/check-residue.ts --commit-message-file \"$1\" && bunx commitlint --edit \"$1\""
   },
   "trustedDependencies": [
     "electron-winstaller",

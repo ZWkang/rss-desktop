@@ -39,6 +39,7 @@ Before checking, read:
 3. **Check against specs** - Verify code follows guidelines
 4. **Self-fix** - Fix issues yourself, not just report them
 5. **Run verification** - typecheck and lint
+6. **Run residue gate** - Run `bun run check:residue`; any finding or command error is blocking
 
 ## Important
 
@@ -79,9 +80,9 @@ After finding issues:
 
 ### Step 4: Run Verification
 
-Run project's lint and typecheck commands to verify changes.
+Run project's lint and typecheck commands to verify changes, then run `bun run check:residue`.
 
-If failed, fix issues and re-run.
+If any command fails, fix issues and re-run. Do not report completion while the blocking residue gate is failing.
 
 ---
 
@@ -108,6 +109,7 @@ If failed, fix issues and re-run.
 
 - TypeCheck: Passed
 - Lint: Passed
+- Residue: Passed
 
 ### Summary
 

@@ -195,6 +195,7 @@ Lightweight: `prd.md` can be enough. Complex: finish `prd.md`, `design.md`, and 
 TDD planning gate: record observable behavior slices, the public interface under test, and mock boundaries before `task.py start`.
 Multi-deliverable scope: consider a parent task plus independently verifiable child tasks; dependencies must be written in child artifacts, not implied by tree position.
 Sub-agent mode: curate `implement.jsonl` and `check.jsonl` as spec/research manifests before start.
+Sub-agent mode: ensure both manifests contain `.trellis/spec/shared/public-repository-hygiene.md` before start.
 [/workflow-state:planning]
 
 <!-- Per-turn breadcrumb: shown throughout Phase 1 when codex.dispatch_mode=inline.
@@ -209,6 +210,7 @@ Lightweight: `prd.md` can be enough. Complex: finish `prd.md`, `design.md`, and 
 TDD planning gate: record observable behavior slices, the public interface under test, and mock boundaries before `task.py start`.
 Multi-deliverable scope: consider a parent task plus independently verifiable child tasks; dependencies must be written in child artifacts, not implied by tree position.
 Inline mode: skip jsonl curation; Phase 2 reads artifacts/specs via `trellis-before-dev`.
+File-changing tasks: verify both manifests contain `.trellis/spec/shared/public-repository-hygiene.md`; the project `after_create` hook injects it even when other context is loaded inline.
 [/workflow-state:planning-inline]
 
 ### Phase 2: Execute
@@ -228,6 +230,7 @@ Sub-agent dispatch protocol applies to all platforms and all sub-agents, includi
 Flow: choose one behavior -> red test -> green implementation -> refactor while green -> `trellis-check` -> `trellis-update-spec` -> commit (Phase 3.4) -> `/trellis:finish-work`.
 Main-session default: dispatch implement/check sub-agents. Sub-agent self-exemption: if already running as `trellis-implement`, do NOT spawn another `trellis-implement` or `trellis-check`; if already running as `trellis-check`, do NOT spawn another `trellis-check` or `trellis-implement`. Dispatch is main session only.
 Dispatch prompt starts with `Active task: <task path from task.py current>`. Read context: jsonl entries -> `prd.md` -> `design.md if present` -> `implement.md if present`.
+Public repository gate: `trellis-check` runs `bun run check:residue`; Phase 3.4 loads `trellis-public-repository-hygiene` and runs the gate before and immediately after each commit.
 [/workflow-state:in_progress]
 
 <!-- Per-turn breadcrumb: shown while status='in_progress' when
@@ -239,6 +242,7 @@ Dispatch prompt starts with `Active task: <task path from task.py current>`. Rea
 Flow: `trellis-before-dev` -> choose one behavior -> red test -> green implementation -> refactor while green -> `trellis-check` -> validation -> `trellis-update-spec` -> commit (Phase 3.4) -> `/trellis:finish-work`.
 Do not dispatch implement/check sub-agents in inline mode.
 Read context: `prd.md` -> `design.md if present` -> `implement.md if present`, plus relevant spec/research loaded by skills.
+Public repository gate: `trellis-check` runs `bun run check:residue`; Phase 3.4 loads `trellis-public-repository-hygiene` and runs the gate before and immediately after each commit.
 [/workflow-state:in_progress-inline]
 
 ### Phase 3: Finish
@@ -272,6 +276,9 @@ Code committed. Run `/trellis:finish-work`; if dirty, return to Phase 3.4 first.
 ### Active Task Routing
 
 When a user request matches one of these intents inside an active task, route first, then load the detailed phase step if needed.
+
+- 公网发布、push、历史重写、敏感信息、提交身份或本机路径 -> load `trellis-public-repository-hygiene` and follow the shared public repository hygiene spec.
+- 不得自动 push、force push 或 mirror push；发布行为必须由用户请求明确授权。
 
 [Claude Code, Cursor, OpenCode, codex-sub-agent, Kiro, Gemini, Qoder, CodeBuddy, Copilot, Droid, Pi]
 
@@ -404,6 +411,8 @@ Curate `implement.jsonl` and `check.jsonl` so the Phase 2 sub-agents get the rig
 - `check.jsonl` → specs for the check sub-agent (quality guidelines, check conventions, same research if needed)
 
 These manifests do not replace `implement.md`. `implement.md` is the human-readable execution plan for a complex task; jsonl files only list context files to inject or load.
+
+Both manifests must contain `.trellis/spec/shared/public-repository-hygiene.md` for every file-changing task. The project `after_create` hook injects this entry, but hook failures are warning-only, so verify it here and add it manually before `task.py start` if missing.
 
 **How to discover relevant specs**:
 
@@ -563,6 +572,7 @@ The check agent's job:
 - Verify mocks are limited to system boundaries and not internal implementation details
 - Auto-fix issues it finds
 - Run focused tests, lint, and typecheck to verify
+- The check agent must run `bun run check:residue`; any finding or command error is a blocking failure
 
 [/Claude Code, Cursor, OpenCode, codex-sub-agent, Kiro, Gemini, Qoder, CodeBuddy, Copilot, Droid, Pi]
 
@@ -574,6 +584,7 @@ Load the `trellis-check` skill and verify the code per its guidance:
 - New tests fail for the right reason when the implementation is removed or disabled
 - Mocks are limited to system boundaries
 - lint / type-check / tests
+- `bun run check:residue` passes; any finding or command error is blocking
 - Cross-layer consistency (when changes span layers)
 
 If issues are found → fix → re-check, until green.
@@ -616,6 +627,8 @@ Update the docs under `.trellis/spec/` accordingly. Even if the conclusion is "n
 
 **Spec-sync preamble**: before drafting commits, ask: did this task fix a bug or surface non-obvious knowledge that should land in `.trellis/spec/` so future-you (or future-AI) doesn't repeat the mistake? If yes, return to Phase 3.3 first — spec writes belong in the same task's commit batch, not as a forgotten follow-up.
 
+Load `trellis-public-repository-hygiene` before preparing commits. 提交前运行 `bun run check:residue`，检查当前树、仓库 local Git identity 和所有已有可发布 branches/tags 历史；任何命中或检查错误都必须先修复。
+
 The AI drives a batched commit of this task's code changes so `/finish-work` can run cleanly afterwards. Goal: produce work commits FIRST, then bookkeeping (archive + journal) commits land after — never interleaved.
 
 **Step-by-step**:
@@ -654,13 +667,14 @@ The AI drives a batched commit of this task's code changes so `/finish-work` can
    Reply 'ok' / '行' to execute. Reply with edits, or '我自己来' / 'manual' to abort.
    ```
 
-6. **On confirmation**: run `git add <files>` + `git commit -m "<msg>"` for each batch in order. Do not amend. Do not push.
+6. **On confirmation**: run `git add <files>` + `git commit -m "<msg>"` for each batch in order. Do not amend. 提交后立即重新运行 `bun run check:residue`，让新 commit metadata、message 和 content 进入扫描面；复查失败时停止后续提交与发布，显式修复历史后再继续。本步骤不执行 push。
 
 7. **On rejection** (user replies "不行" / "我自己来" / "manual" / any pushback on the plan): stop. Do not attempt a second plan. The user will commit by hand; you skip ahead to 3.5 once they confirm.
 
 **Rules**:
 - No `git commit --amend` anywhere — three-stage three-commit flow (work commits → archive commit → journal commit).
 - Never push to remote in this step.
+- 不得自动 push、force push 或 mirror push；普通 push 也必须来自明确的用户发布请求，force/mirror 需要分别明确授权。
 - If the user wants different message wording but accepts the file grouping, edit the message and re-confirm once — but if they reject the grouping, exit to manual mode.
 - The batched plan is one prompt; do not prompt per commit.
 

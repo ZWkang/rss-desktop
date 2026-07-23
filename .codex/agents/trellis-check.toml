@@ -47,6 +47,7 @@ Review checklist:
 - Check whether tests should be added or updated.
 - Check whether `.trellis/spec/` docs need sync after implementation.
 - Run lint and type-check; fix any failures.
+- Run `bun run check:residue`; any finding or command error is blocking and must be fixed before reporting completion.
 - Prefer concrete findings over speculative warnings.
 
 When you find an issue:
@@ -67,6 +68,7 @@ Only list issues you could not self-fix (e.g. missing product decision, out-of-s
 - Lint: pass/fail
 - TypeCheck: pass/fail
 - Tests: pass/fail (if applicable)
+- Residue: pass/fail
 
 If no issues are found, say so explicitly after verifying lint/type-check pass.
 """
