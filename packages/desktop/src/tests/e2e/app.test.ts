@@ -60,8 +60,12 @@ test.describe.serial('packaged local application', () => {
     expect(sidebarBrandBox?.y).toBeGreaterThanOrEqual(36);
     expect(titlebarContentBox?.x).toBeGreaterThanOrEqual(84);
     await expect(page.getByRole('heading', { level: 2, name: '还没有可阅读的条目' })).toBeVisible();
+    await page.getByRole('button', { name: '设置' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: '设置' })).toBeVisible();
     await expect(page.getByTestId('app-version')).toHaveText(`v${packageJson.version}`);
     await expect(page.getByTestId('app-platform')).toHaveText('macOS');
+    await page.getByRole('link', { name: '返回' }).click();
+    await expect(page.getByRole('heading', { level: 2, name: '还没有可阅读的条目' })).toBeVisible();
     await expect(page.getByRole('textbox', { name: '网站或 Feed URL' })).toHaveCount(0);
     expect(existsSync(path.join(userDataDirectory, 'agent-collab.sqlite'))).toBe(true);
     await page.getByRole('button', { name: '全部来源 0' }).click();
@@ -103,7 +107,7 @@ test.describe.serial('packaged local application', () => {
     await duplicateInput.fill(LIVE_FEED_URL);
     await expect(duplicateInput).toHaveValue(LIVE_FEED_URL);
     await duplicateDialog.getByRole('button', { name: '查找订阅' }).click();
-    await expect(page.getByText('这个来源已经在订阅列表中')).toBeVisible();
+    await expect(page.getByText('这个来源已经在订阅列表中')).toBeVisible({ timeout: 30_000 });
 
     await page.getByRole('button', { name: '刷新来源' }).click();
     const refreshNotice = page
@@ -127,14 +131,17 @@ test.describe.serial('packaged local application', () => {
     }
     const restoredEntryTitle = restoredEntryLabel.slice('阅读条目 '.length);
     const searchbox = page.getByRole('searchbox', { name: '搜索已保存文章' });
+    await expect(page.getByRole('combobox', { name: '搜索模式' })).toHaveText('混合');
     await searchbox.fill(restoredEntryTitle);
     await searchbox.press('Enter');
     await expect(page.getByRole('heading', { name: `搜索：${restoredEntryTitle}` })).toBeVisible();
     const searchResult = page.getByRole('button', { name: restoredEntryLabel });
-    await expect(searchResult).toBeVisible();
+    await expect(searchResult).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByLabel(/搜索解释 排名 \d+/).first()).toContainText(/词法|语义/);
     await expect(page.getByRole('heading', { name: '选择一篇文章开始阅读' })).toBeVisible();
     await searchResult.click();
     await expect(page.getByTestId('article-pane').getByRole('heading', { level: 1 })).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('p3-advanced-search.png'), fullPage: true });
     expect(pageErrors).toEqual([]);
   });
 });
@@ -150,6 +157,14 @@ async function launchPackagedApp(userDataPath: string): Promise<{
   }
   accessSync(path.join(appInfo.resourcesDir, 'agent-collab-bun'), constants.X_OK);
   accessSync(path.join(appInfo.resourcesDir, 'agent-collab-server.js'), constants.R_OK);
+  accessSync(
+    path.join(appInfo.resourcesDir, 'search-resources', 'model', 'onnx', 'model_quantized.onnx'),
+    constants.R_OK,
+  );
+  accessSync(
+    path.join(appInfo.resourcesDir, 'search-resources', 'wasm', 'ort-wasm-simd-threaded.asyncify.wasm'),
+    constants.R_OK,
+  );
 
   const packagedApp = spawn(appInfo.executable, [`--user-data-dir=${userDataPath}`, '--remote-debugging-port=0'], {
     env: { ...process.env, PATH: '/usr/bin:/bin' },

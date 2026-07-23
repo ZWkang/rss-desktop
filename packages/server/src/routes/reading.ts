@@ -120,6 +120,7 @@ export function createReadingRoutes(service: ReadingService): Hono<AppBindings> 
       scope: scopeFromQuery(context.req.query('scope'), context.req.query('feedId'), context.req.query('folderId')),
       limit: context.req.query('limit'),
       cursor: context.req.query('cursor'),
+      tagIds: context.req.queries('tagId'),
     });
     if (!query.success) {
       return invalidRequest(context, query.error.issues[0]?.message ?? 'Invalid reading page query');
@@ -263,7 +264,10 @@ function handleServiceError(context: Context<AppBindings>, error: unknown): Resp
   if (!(error instanceof ReadingServiceError)) throw error;
   return context.json(
     createErrorResponse({ code: error.code, message: error.message, requestId: context.get('requestId') }),
-    error.code === 'ENTRY_NOT_FOUND' || error.code === 'FEED_NOT_FOUND' || error.code === 'FOLDER_NOT_FOUND'
+    error.code === 'ENTRY_NOT_FOUND' ||
+      error.code === 'FEED_NOT_FOUND' ||
+      error.code === 'FOLDER_NOT_FOUND' ||
+      error.code === 'TAG_NOT_FOUND'
       ? 404
       : 400,
   );

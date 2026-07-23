@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
 import {
+  advancedSearchRequest,
   entryReadingPositionPath,
   readingAnchorWindowPath,
   readingCommandPath,
@@ -43,5 +44,21 @@ describe('reading IPC HTTP paths', () => {
     expect(searchEntriesPath({ query: '中文 / search', limit: 25, cursor: 'cursor / one' })).toBe(
       '/api/reading/search?query=%E4%B8%AD%E6%96%87+%2F+search&limit=25&cursor=cursor+%2F+one',
     );
+    const advanced = advancedSearchRequest({
+      queryVersion: 1,
+      text: { value: '  中文  search  ', retrieval: 'hybrid' },
+      filter: null,
+      sort: { kind: 'relevance' },
+      limit: 25,
+    });
+    expect(advanced.path).toBe('/api/reading/search');
+    expect(advanced.init.method).toBe('POST');
+    expect(JSON.parse(String(advanced.init.body))).toEqual({
+      queryVersion: 1,
+      text: { value: '中文 search', retrieval: 'hybrid' },
+      filter: null,
+      sort: { kind: 'relevance' },
+      limit: 25,
+    });
   });
 });

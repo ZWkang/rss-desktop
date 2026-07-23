@@ -1,12 +1,29 @@
 import { app } from './app';
+import { content } from './content';
 import { feed } from './feed';
 import { folder } from './folder';
 import { media } from './media';
 import { opml } from './opml';
 import { reading } from './reading';
 import { readingData } from './reading-data';
+import { revision } from './revision';
 import { shell } from './shell';
+import { tag } from './tag';
 import { theme } from './theme';
 import { window } from './window';
 
-export const router = { app, feed, folder, media, opml, reading, readingData, shell, theme, window };
+export const router = {
+  app,
+  content,
+  feed,
+  folder,
+  media,
+  opml,
+  reading,
+  readingData,
+  revision,
+  shell,
+  tag,
+  theme,
+  window,
+};

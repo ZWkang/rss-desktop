@@ -3,7 +3,13 @@ import { dirname } from 'node:path';
 
 import { Database } from 'bun:sqlite';
 
-import { SCHEMA_MIGRATIONS, SCHEMA_MIGRATIONS_TABLE_SQL, type SchemaMigration } from './schema';
+import {
+  ENTRY_REVISION_MIGRATION_ID,
+  SCHEMA_MIGRATIONS,
+  SCHEMA_MIGRATIONS_TABLE_SQL,
+  type SchemaMigration,
+} from './schema';
+import { assertEntryRevisionIntegrity, materializeEntryRevisions } from '../revision/materializer';
 import { materializeEntrySearchDocuments } from '../search/materializer';
 
 export type CreateDatabaseOptions = {
@@ -48,6 +54,10 @@ export function initializeDatabase(connection: Database): void {
       connection.run(statement);
     }
 
+    if (migration.id === ENTRY_REVISION_MIGRATION_ID) {
+      materializeEntryRevisions(connection);
+    }
+
     connection
       .query<unknown, [string, number]>('INSERT INTO schema_migrations (id, applied_at_ms) VALUES (?, ?)')
       .run(migration.id, appliedAtMs);
@@ -61,6 +71,7 @@ export function initializeDatabase(connection: Database): void {
       applyMigration(migration, Date.now());
     }
   }
+  assertEntryRevisionIntegrity(connection);
   materializeEntrySearchDocuments(connection);
 }
 

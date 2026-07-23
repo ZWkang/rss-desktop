@@ -31,7 +31,8 @@ import {
 
 import { ReadingRepositoryError, type ReadingRepository } from '../db/reading-repository';
 
-export type ReadingServiceErrorCode = 'ENTRY_NOT_FOUND' | 'FEED_NOT_FOUND' | 'FOLDER_NOT_FOUND' | 'INVALID_REQUEST';
+export type ReadingServiceErrorCode =
+  'ENTRY_NOT_FOUND' | 'FEED_NOT_FOUND' | 'FOLDER_NOT_FOUND' | 'INVALID_REQUEST' | 'TAG_NOT_FOUND';
 
 export class ReadingServiceError extends Error {
   constructor(
@@ -168,6 +169,8 @@ function mapRepositoryError(error: unknown): unknown {
       return new ReadingServiceError('FOLDER_NOT_FOUND', error.message, { cause: error });
     case 'INVALID_READING_CURSOR':
       return new ReadingServiceError('INVALID_REQUEST', error.message, { cause: error });
+    case 'TAG_NOT_FOUND':
+      return new ReadingServiceError('TAG_NOT_FOUND', error.message, { cause: error });
     case 'READING_STATE_MISSING':
       return error;
   }

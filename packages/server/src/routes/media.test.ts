@@ -6,11 +6,14 @@ import { apiErrorResponseSchema, mediaCacheResponseSchema } from '@agent-collab/
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
 import { createApp } from '../app';
+import { createContentService } from '../content/service';
 import { createDatabase, type AgentCollabDatabase } from '../db/client';
+import { createContentRepository } from '../db/content-repository';
 import { createFeedRepository } from '../db/feed-repository';
 import { createFolderRepository } from '../db/folder-repository';
 import { createReadingRepository } from '../db/reading-repository';
 import { createReadingDataRepository } from '../db/reading-data-repository';
+import { createRevisionRepository } from '../db/revision-repository';
 import { createSearchRepository } from '../db/search-repository';
 import { createFeedDiscoveryService } from '../feed/discovery-service';
 import { createFeedService } from '../feed/service';
@@ -21,6 +24,7 @@ import { createMediaService } from '../media/service';
 import { createOpmlService } from '../opml/service';
 import { createReadingService } from '../reading/service';
 import { createReadingDataService } from '../reading-data/service';
+import { createRevisionService } from '../revision/service';
 import { createSearchService } from '../search/service';
 import type { App, ServerConfig } from '../types';
 
@@ -64,6 +68,7 @@ beforeEach(() => {
   app = createApp({
     config,
     logger: noopLogger,
+    contentService: createContentService({ repository: createContentRepository(database.connection) }),
     feedDiscoveryService: createFeedDiscoveryService(),
     feedService,
     folderRepository,
@@ -77,6 +82,9 @@ beforeEach(() => {
       normalizeFeedUrl,
     }),
     readingService: createReadingService({ repository: createReadingRepository(database.connection) }),
+    revisionService: createRevisionService({
+      repository: createRevisionRepository(database.connection),
+    }),
     searchService: createSearchService({ repository: createSearchRepository(database.connection) }),
   });
 });

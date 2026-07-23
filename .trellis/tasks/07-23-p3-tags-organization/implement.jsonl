@@ -1,2 +1,12 @@
-{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `python3 .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
 {"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"检查公网发布、提交身份、本机路径与 Git 历史卫生。"}
+{"file":".trellis/spec/shared/index.md","reason":"遵守跨包依赖、共享契约、显式错误与全仓质量门。"}
+{"file":".trellis/spec/guides/code-reuse-thinking-guide.md","reason":"新增 Tag 契约、响应与 UI 前先定位唯一拥有者并避免平行结构。"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"按 contracts、server、IPC、Renderer 的真实链路实现和验证。"}
+{"file":".trellis/spec/contracts/backend/index.md","reason":"实现 Tag、EntryTagAssignment、FeedDefaultTag 与命令 schema 的生产者规范。"}
+{"file":".trellis/spec/contracts/frontend/index.md","reason":"在 Desktop action 边界解析并绑定请求响应身份。"}
+{"file":".trellis/spec/server/backend/index.md","reason":"实现 migration 012、真实 SQLite transaction、Tag 服务与 HTTP 路由。"}
+{"file":".trellis/spec/desktop/frontend/index.md","reason":"实现独立 Tag IPC、action、组件和可见错误状态。"}
+{"file":".trellis/spec/desktop/frontend/skill-routing.md","reason":"按条件加载 shadcn 与 React Skill，不引入不适用的视觉重塑。"}
+{"file":".trellis/spec/shared/reading-state.md","reason":"复用 P2 scope、批量原子性与用户事实不被刷新覆盖的语义。"}
+{"file":".trellis/spec/shared/reading-data-portability.md","reason":"向父任务交付 reading-data v2 的便携身份并保持 preview/transaction 边界。"}
+{"file":".trellis/tasks/07-23-p3-tags-organization/research/repository-evidence.md","reason":"加载现有 Feed transaction、Reading query、Desktop 热区与父任务所有权证据。"}

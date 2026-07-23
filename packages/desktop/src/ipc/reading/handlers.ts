@@ -1,4 +1,8 @@
 import {
+  advancedSearchActionResultSchema,
+  advancedSearchRebuildActionResultSchema,
+  advancedSearchStatusActionResultSchema,
+  entryQueryV1Schema,
   entryReadingPositionActionResultSchema,
   readingAnchorWindowActionResultSchema,
   readingAnchorWindowQuerySchema,
@@ -21,6 +25,7 @@ import {
   searchEntriesActionResultSchema,
   searchEntriesQuerySchema,
   type ReadingAnchorWindowQuery,
+  type EntryQueryV1,
   type ReadingEntriesQuery,
   type ReadingScope,
   type ReadingScopeCommandScope,
@@ -44,6 +49,20 @@ export const getCounts = os.handler(async () =>
 export const searchEntries = os
   .input(searchEntriesQuerySchema)
   .handler(async ({ input }) => searchEntriesActionResultSchema.parse(await requestJson(searchEntriesPath(input))));
+
+export const queryEntries = os
+  .input(entryQueryV1Schema)
+  .handler(async ({ input }) =>
+    advancedSearchActionResultSchema.parse(await requestJson('/api/reading/search', jsonPost(input))),
+  );
+
+export const getSearchStatus = os.handler(async () =>
+  advancedSearchStatusActionResultSchema.parse(await requestJson('/api/reading/search/status')),
+);
+
+export const rebuildSearchIndex = os.handler(async () =>
+  advancedSearchRebuildActionResultSchema.parse(await requestJson('/api/reading/search/rebuild', jsonPost({}))),
+);
 
 export const commandEntry = os.input(readingCommandInputSchema).handler(async ({ input }) =>
   readingEntryCommandActionResultSchema.parse(
@@ -122,6 +141,7 @@ export function readingEntriesPath(query: ReadingEntriesQuery): string {
   if (parsed.scope.kind === 'folder') search.set('folderId', parsed.scope.folderId);
   search.set('limit', String(parsed.limit));
   if (parsed.cursor !== undefined) search.set('cursor', parsed.cursor);
+  for (const tagId of parsed.tagIds ?? []) search.append('tagId', tagId);
   return `/api/reading/entries?${search.toString()}`;
 }
 
@@ -130,6 +150,14 @@ export function searchEntriesPath(query: SearchEntriesQuery): string {
   const search = new URLSearchParams({ query: parsed.query, limit: String(parsed.limit) });
   if (parsed.cursor !== undefined) search.set('cursor', parsed.cursor);
   return `/api/reading/search?${search.toString()}`;
+}
+
+export function advancedSearchRequest(query: EntryQueryV1): {
+  path: string;
+  init: RequestInit;
+} {
+  const parsed = entryQueryV1Schema.parse(query);
+  return { path: '/api/reading/search', init: jsonPost(parsed) };
 }
 
 export function readingScopeUnreadCountPath(scope: ReadingScopeCommandScope): string {
