@@ -406,39 +406,46 @@
 - None - task complete
 
 
-## Session 11: 完成 P1 可靠订阅阶段
+## 会话 11：完成 P1 可靠订阅阶段
 
-**Date**: 2026-07-21
-**Task**: 完成 P1 可靠订阅阶段
-**Package**: desktop
-**Branch**: `main`
+**日期**：2026-07-21
+**任务**：完成 P1 可靠订阅阶段
+**包**：desktop
+**分支**：`main`
 
-### Summary
+### 摘要
 
 对齐产品蓝图、架构与包级说明，统一 OPML 分层验收边界，完成全仓检查、桌面打包 E2E 与 P1 父任务归档。
 
-### Main Changes
+### 主要变更
 
-(Add details)
+- 将 `BLUEPRINT.md`、`ARCHITECTURE.md`、根 README 与 contracts/server/desktop 包级 README 对齐为 P1 已完成、P2 部分已实现。
+- 补全 P1 可靠订阅父任务的 PRD、设计、执行计划及 implement/check 上下文，固定 Discovery、OPML、后台调度和条件请求的真实验收边界。
+- 完成父任务提交、归档和工作区会话记录；未改动产品代码。
 
-### Git Commits
+### Git 提交
 
-| Hash | Message |
-|------|---------|
-| `a74695c` | (see git log) |
-| `91b336b` | (see git log) |
+| 哈希      | 信息                                  |
+| --------- | ------------------------------------- |
+| `a74695c` | docs: 对齐 P1 可靠订阅阶段            |
+| `91b336b` | docs(task): 完成 P1 可靠订阅收口      |
+| `dc11999` | chore(task): 归档 P1 可靠订阅任务     |
+| `177a283` | docs: 记录 P1 可靠订阅收口会话        |
 
-### Testing
+### 验证
 
-- [OK] (Add test results)
+- [x] `bun run check`
+- [x] `bun run --filter @agent-collab/desktop package`
+- [x] `bun run --filter @agent-collab/desktop test:e2e`
+- [x] `git diff --check`
 
-### Status
+### 状态
 
-[OK] **Completed**
+**已完成**
 
-### Next Steps
+### 后续
 
-- None - task complete
+- 无，任务已完成。
 
 
 ## 会话 12：完成 P2 阅读基础与文件夹工作台
@@ -673,6 +680,40 @@
 | Hash | Message |
 |------|---------|
 | `6ecd87b` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
+
+
+## Session 19: Reader workspace 工具区落地
+
+**Date**: 2026-07-23
+**Task**: Reader workspace 工具区落地
+**Package**: desktop
+**Branch**: `main`
+
+### Summary
+
+把设计 fixture demos/reader-toolbar-redesign.html 落地到 packages/desktop:ArticleTopbar 顶部 action rail 消解 split-header + 主 CTA [下一篇] 组合动作;SourcesHeader 把 4 outline button 收纳进 [⋯] DropdownMenu 两组语义;SelectionActionBar 引入显式 isSelectionMode + [◫ 选择] toggle + 底部浮起 action bar,4 主动词按状态智能反转 + Esc/✕ 退出。TDD 逐 slice red→green,3 组件 + 3 单测 + feed-workspace/test 迁移 + e2e menuitem 定位。trellis-check GREEN,typecheck+lint+test 全通过(19 files/155 tests)。AC 22 条中 21 pass;AC14 组合动作分支测试延后,AC20 通过精确 git add 隔离并行任务残留。R4 快捷键层拆出为后续任务 reader-workspace-hotkeys。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `ec60188` | (see git log) |
 
 ### Testing
 

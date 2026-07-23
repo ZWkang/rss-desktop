@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 18
+- **Total Sessions**: 19
 - **Last Active**: 2026-07-23
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~694 | Active |
+| `journal-1.md` | ~728 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 19 | 2026-07-23 | Reader workspace 工具区落地 | `ec60188` | `main` |
 | 18 | 2026-07-23 | 完成公网提交隐私清理 | `6ecd87b` | `main` |
 | 17 | 2026-07-23 | 完成 P2 阅读工作台集成验收 | `34331bb` | `main` |
 | 16 | 2026-07-23 | 完成 P2 阅读数据备份与恢复 | `95ca6b7` | `main` |
@@ -36,7 +37,7 @@
 | 14 | 2026-07-22 | 完成 P2 正文与时间线位置恢复 | `4fd587e` | `main` |
 | 13 | 2026-07-22 | 完成 P2 收藏稍后读归档与批量处理 | `f2848b8` | `main` |
 | 12 | 2026-07-22 | 完成 P2 阅读基础与文件夹工作台 | `35a7902`, `6f821af` | `main` |
-| 11 | 2026-07-21 | 完成 P1 可靠订阅阶段 | `a74695c`, `91b336b` | `main` |
+| 11 | 2026-07-21 | 完成 P1 可靠订阅阶段 | `a74695c`, `91b336b`, `dc11999`, `177a283` | `main` |
 | 10 | 2026-07-17 | 完成网页 Feed 自动发现 | `0f7b1dc`, `b952023`, `2a2919a` | `main` |
 | 9 | 2026-07-17 | 完成后台 Feed 刷新调度 | `6f95883`, `c565c09`, `5ddfc88` | `main` |
 | 8 | 2026-07-17 | 完成 Feed 条件请求与抓取诊断 | `2dcaa03`, `ff2eed0`, `c1d8c04` | `main` |
