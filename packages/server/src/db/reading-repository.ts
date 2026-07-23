@@ -43,7 +43,12 @@ export type ReadingCommandResult = {
 };
 
 export type ReadingRepositoryErrorCode =
-  'ENTRY_NOT_FOUND' | 'FEED_NOT_FOUND' | 'FOLDER_NOT_FOUND' | 'INVALID_READING_CURSOR' | 'READING_STATE_MISSING';
+  | 'ENTRY_NOT_FOUND'
+  | 'FEED_NOT_FOUND'
+  | 'FOLDER_NOT_FOUND'
+  | 'INVALID_READING_CURSOR'
+  | 'READING_STATE_MISSING'
+  | 'TAG_NOT_FOUND';
 
 export class ReadingRepositoryError extends Error {
   constructor(
@@ -102,7 +107,7 @@ type StateRow = {
 type MissingStateRow = { id: string };
 type CountRow = { inbox: number; unread: number; favorite: number; later: number; archive: number };
 type ScalarCountRow = { count: number };
-type EntryCursor = { scope: ReadingScope; sortAtMs: number; id: string };
+type EntryCursor = { scope: ReadingScope; tagIds: string[]; sortAtMs: number; id: string };
 type EntryPositionRow = { entry_id: string; progress: number; updated_at_ms: number };
 type ScopePositionRow = {
   scope_key: string;
@@ -450,7 +455,7 @@ function getReadingAnchorWindow(connection: Database, query: ReadingAnchorWindow
     entries: pageRows.map(mapReadingRow),
     nextCursor:
       rows.length > parsed.limit && lastRow !== undefined
-        ? encodeCursor({ scope: parsed.scope, sortAtMs: lastRow.sort_at_ms, id: lastRow.id })
+        ? encodeCursor({ scope: parsed.scope, tagIds: [], sortAtMs: lastRow.sort_at_ms, id: lastRow.id })
         : null,
     hasNewerEntries: newer?.found === 1,
   };
@@ -508,14 +513,20 @@ function isSameReadingState(left: EntryReadingState | undefined, right: EntryRea
 function listEntries(connection: Database, query: ReadingEntriesQuery): ReadingPage {
   const parsed = readingEntriesQuerySchema.parse(query);
   const bindings = resolveScopeBindings(connection, parsed.scope);
+  const tagIds = parsed.tagIds ?? [];
+  requireReadingTags(connection, tagIds);
   assertReadingStateIntegrity(connection, bindings);
   const cursor = parsed.cursor === undefined ? undefined : decodeCursor(parsed.cursor);
-  if (cursor !== undefined && !isSameReadingScope(cursor.scope, parsed.scope)) {
+  if (
+    cursor !== undefined &&
+    (!isSameReadingScope(cursor.scope, parsed.scope) || !isSameTagIdSet(cursor.tagIds, tagIds))
+  ) {
     throw new ReadingRepositoryError('INVALID_READING_CURSOR', 'Invalid reading cursor');
   }
   const view = readingView(parsed.scope);
+  const tagFilter = createTagFilter(tagIds);
   const rows = connection
-    .query<ReadingRow, ReadingPageBindings>(
+    .query<ReadingRow, Record<string, string | number | null>>(
       `
       ${READING_SCOPE_CTE}
       SELECT
@@ -531,6 +542,7 @@ function listEntries(connection: Database, query: ReadingEntriesQuery): ReadingP
       INNER JOIN entry_reading_states ON entry_reading_states.entry_id = entries.id
       WHERE ${READING_SCOPE_MEMBERSHIP_SQL}
         AND ${view.filterSql}
+        AND ${tagFilter.sql}
         AND (
           $cursorSortAtMs IS NULL
           OR ${view.sortColumn} < $cursorSortAtMs
@@ -542,6 +554,7 @@ function listEntries(connection: Database, query: ReadingEntriesQuery): ReadingP
     )
     .all({
       ...bindings,
+      ...tagFilter.bindings,
       $cursorSortAtMs: cursor?.sortAtMs ?? null,
       $cursorId: cursor?.id ?? null,
       $limit: parsed.limit + 1,
@@ -553,18 +566,10 @@ function listEntries(connection: Database, query: ReadingEntriesQuery): ReadingP
     entries: pageRows.map(mapReadingRow),
     nextCursor:
       rows.length > parsed.limit && lastRow !== undefined
-        ? encodeCursor({ scope: parsed.scope, sortAtMs: lastRow.sort_at_ms, id: lastRow.id })
+        ? encodeCursor({ scope: parsed.scope, tagIds, sortAtMs: lastRow.sort_at_ms, id: lastRow.id })
         : null,
   };
 }
-
-type ReadingPageBindings = {
-  $feedId: string | null;
-  $folderId: string | null;
-  $cursorSortAtMs: number | null;
-  $cursorId: string | null;
-  $limit: number;
-};
 
 function getCounts(connection: Database): ReadingCounts {
   const bindings = resolveScopeBindings(connection, { kind: 'inbox' });
@@ -731,6 +736,7 @@ function decodeCursor(value: string): EntryCursor {
     typeof candidate !== 'object' ||
     candidate === null ||
     !('scope' in candidate) ||
+    !('tagIds' in candidate) ||
     !('sortAtMs' in candidate) ||
     !Number.isInteger(candidate.sortAtMs) ||
     (candidate.sortAtMs as number) < 0 ||
@@ -742,7 +748,60 @@ function decodeCursor(value: string): EntryCursor {
   }
   const scope = readingScopeSchema.safeParse(candidate.scope);
   if (!scope.success) throw new ReadingRepositoryError('INVALID_READING_CURSOR', 'Invalid reading cursor');
-  return { scope: scope.data, sortAtMs: candidate.sortAtMs as number, id: candidate.id };
+  if (!isCanonicalTagIds(candidate.tagIds)) {
+    throw new ReadingRepositoryError('INVALID_READING_CURSOR', 'Invalid reading cursor');
+  }
+  return {
+    scope: scope.data,
+    tagIds: candidate.tagIds,
+    sortAtMs: candidate.sortAtMs as number,
+    id: candidate.id,
+  };
+}
+
+function requireReadingTags(connection: Database, tagIds: readonly string[]): void {
+  for (const tagId of tagIds) {
+    const tag = connection.query<{ id: string }, [string]>('SELECT id FROM tags WHERE id = ?').get(tagId);
+    if (tag === null) {
+      throw new ReadingRepositoryError('TAG_NOT_FOUND', `Tag not found: ${tagId}`);
+    }
+  }
+}
+
+function createTagFilter(tagIds: readonly string[]): {
+  sql: string;
+  bindings: Record<string, string | number>;
+} {
+  if (tagIds.length === 0) return { sql: '1 = 1', bindings: {} };
+  const bindings: Record<string, string | number> = { $tagCount: tagIds.length };
+  const placeholders = tagIds.map((tagId, index) => {
+    const key = `$tagId${index}`;
+    bindings[key] = tagId;
+    return key;
+  });
+  return {
+    sql: `(
+      SELECT COUNT(*)
+      FROM entry_tag_assignments AS filtered_tags
+      WHERE filtered_tags.entry_id = entries.id
+        AND filtered_tags.tag_id IN (${placeholders.join(', ')})
+    ) = $tagCount`,
+    bindings,
+  };
+}
+
+function isCanonicalTagIds(value: unknown): value is string[] {
+  if (!Array.isArray(value) || !value.every((tagId) => typeof tagId === 'string' && tagId.length > 0)) {
+    return false;
+  }
+  for (let index = 1; index < value.length; index += 1) {
+    if (value[index - 1]! >= value[index]!) return false;
+  }
+  return true;
+}
+
+function isSameTagIdSet(left: readonly string[], right: readonly string[]): boolean {
+  return left.length === right.length && left.every((tagId, index) => tagId === right[index]);
 }
 
 function readingView(scope: ReadingScope): { filterSql: string; sortColumn: string } {

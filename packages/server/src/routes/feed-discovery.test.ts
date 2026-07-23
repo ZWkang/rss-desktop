@@ -6,11 +6,13 @@ import type { FolderRepository } from '../db/folder-repository';
 import { FeedDiscoveryServiceError, type FeedDiscoveryService } from '../feed/discovery-service';
 import { FeedFetchError } from '../feed/fetcher';
 import type { FeedService } from '../feed/service';
+import type { ContentService } from '../content/service';
 import type { Logger } from '../lib/logger';
 import type { MediaService } from '../media/service';
 import type { OpmlService } from '../opml/service';
 import type { ReadingService } from '../reading/service';
 import type { ReadingDataService } from '../reading-data/service';
+import type { RevisionService } from '../revision/service';
 import type { SearchService } from '../search/service';
 import type { ServerConfig } from '../types';
 
@@ -122,6 +124,7 @@ function createDiscoveryApp(feedDiscoveryService: FeedDiscoveryService, localApi
   return createApp({
     config,
     logger: noopLogger,
+    contentService: {} as ContentService,
     feedDiscoveryService,
     feedService: {} as FeedService,
     folderRepository: {} as FolderRepository,
@@ -129,6 +132,7 @@ function createDiscoveryApp(feedDiscoveryService: FeedDiscoveryService, localApi
     opmlService: {} as OpmlService,
     readingDataService: {} as ReadingDataService,
     readingService: {} as ReadingService,
+    revisionService: {} as RevisionService,
     searchService: {} as SearchService,
   });
 }

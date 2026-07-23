@@ -19,6 +19,7 @@ import { createDatabase, type AgentCollabDatabase } from '../db/client';
 import { createFeedRepository } from '../db/feed-repository';
 import { createFolderRepository } from '../db/folder-repository';
 import { createReadingRepository } from '../db/reading-repository';
+import { createTagRepository } from '../db/tag-repository';
 import type { Logger } from '../lib/logger';
 import { createErrorHandler } from '../middleware/error-handler';
 import { requestContext } from '../middleware/request-context';
@@ -121,6 +122,35 @@ describe('/api/reading', () => {
       await (await app.request('/api/reading/entries?scope=unread')).json(),
     );
     expect(unread.data.entries).toEqual([]);
+  });
+
+  test('parses repeated tagId filters as canonical AND and returns missing Tag errors with request ids', async () => {
+    const tags = createTagRepository(database.connection);
+    tags.createTag({ id: 'tag-a', name: 'A', normalizedName: 'a', nowMs: 10 });
+    tags.createTag({ id: 'tag-b', name: 'B', normalizedName: 'b', nowMs: 10 });
+    tags.commandEntryTags({
+      entryIds: [entry.id],
+      tagIds: ['tag-a', 'tag-b'],
+      command: 'add',
+      nowMs: 11,
+    });
+
+    const response = await app.request('/api/reading/entries?scope=inbox&tagId=tag-b&tagId=tag-a');
+    expect(response.status).toBe(200);
+    expect(readingEntriesResponseSchema.parse(await response.json()).data.entries[0]?.entry.id).toBe(entry.id);
+
+    const duplicate = await app.request('/api/reading/entries?scope=inbox&tagId=tag-a&tagId=tag-a');
+    expect(duplicate.status).toBe(400);
+
+    const missing = await app.request('/api/reading/entries?scope=inbox&tagId=missing-tag', {
+      headers: { 'x-request-id': 'missing-tag-filter' },
+    });
+    expect(missing.status).toBe(404);
+    expect(apiErrorResponseSchema.parse(await missing.json()).error).toEqual({
+      code: 'TAG_NOT_FOUND',
+      message: 'Tag not found: missing-tag',
+      requestId: 'missing-tag-filter',
+    });
   });
 
   test('rejects illegal scopes, cursors, JSON, commands, and missing entries with request ids', async () => {

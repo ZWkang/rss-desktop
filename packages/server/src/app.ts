@@ -9,6 +9,7 @@ import { requestContext } from './middleware/request-context';
 import { createRequestLogger } from './middleware/request-logger';
 import { createApiRoutes } from './routes';
 import type { Logger } from './lib/logger';
+import type { ContentService } from './content/service';
 import type { FolderRepository } from './db/folder-repository';
 import type { FeedDiscoveryService } from './feed/discovery-service';
 import type { FeedService } from './feed/service';
@@ -16,11 +17,13 @@ import type { MediaService } from './media/service';
 import type { OpmlService } from './opml/service';
 import type { ReadingDataService } from './reading-data/service';
 import type { ReadingService } from './reading/service';
+import type { RevisionService } from './revision/service';
 import type { SearchService } from './search/service';
 import type { App, AppBindings, ServerConfig } from './types';
 
 export type CreateAppOptions = {
   config: ServerConfig;
+  contentService: ContentService;
   feedDiscoveryService: FeedDiscoveryService;
   feedService: FeedService;
   folderRepository: FolderRepository;
@@ -28,6 +31,7 @@ export type CreateAppOptions = {
   opmlService: OpmlService;
   readingDataService: ReadingDataService;
   readingService: ReadingService;
+  revisionService: RevisionService;
   searchService: SearchService;
   logger?: Logger;
 };
@@ -53,6 +57,10 @@ export function createApp(options: CreateAppOptions): App {
           '/api/feed-discovery',
           '/api/feeds',
           '/api/entries',
+          '/api/entries/:entryId/content',
+          '/api/entries/:entryId/content/extraction',
+          '/api/entries/:entryId/revisions',
+          '/api/entries/:entryId/revisions/:revisionId',
           '/api/folders',
           '/api/folders/:folderId',
           '/api/feeds/:feedId/folder',
@@ -84,6 +92,7 @@ export function createApp(options: CreateAppOptions): App {
     '/api',
     createApiRoutes(
       options.config,
+      options.contentService,
       options.feedDiscoveryService,
       options.feedService,
       options.folderRepository,
@@ -91,6 +100,7 @@ export function createApp(options: CreateAppOptions): App {
       options.opmlService,
       options.readingDataService,
       options.readingService,
+      options.revisionService,
       options.searchService,
     ),
   );

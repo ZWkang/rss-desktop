@@ -122,6 +122,7 @@ export function readingEntriesPath(query: ReadingEntriesQuery): string {
   if (parsed.scope.kind === 'folder') search.set('folderId', parsed.scope.folderId);
   search.set('limit', String(parsed.limit));
   if (parsed.cursor !== undefined) search.set('cursor', parsed.cursor);
+  for (const tagId of parsed.tagIds ?? []) search.append('tagId', tagId);
   return `/api/reading/entries?${search.toString()}`;
 }
 

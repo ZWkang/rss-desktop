@@ -3,12 +3,16 @@ import type { SidecarReadyEvent, SidecarStartupStage } from '@agent-collab/contr
 import { createApp } from './app';
 import { loadServerConfig } from './config/env';
 import { createDatabase } from './db/client';
+import { createContentRepository } from './db/content-repository';
 import { createFeedRepository } from './db/feed-repository';
 import { createFolderRepository } from './db/folder-repository';
 import { createReadingRepository } from './db/reading-repository';
 import { createReadingDataRepository } from './db/reading-data-repository';
+import { createRevisionRepository } from './db/revision-repository';
 import { createSearchRepository } from './db/search-repository';
 import { createFeedDiscoveryService } from './feed/discovery-service';
+import { fetchContentDocument, type ContentAddressPolicy } from './content/fetcher';
+import { createContentService } from './content/service';
 import { normalizeFeedUrl, type FeedAddressPolicy } from './feed/fetcher';
 import {
   createFeedRefreshScheduler,
@@ -22,12 +26,14 @@ import { createMediaService } from './media/service';
 import { createOpmlService } from './opml/service';
 import { createReadingService } from './reading/service';
 import { createReadingDataService } from './reading-data/service';
+import { createRevisionService } from './revision/service';
 import { createSearchService } from './search/service';
 import type { Logger } from './lib/logger';
 import type { RunningServer, ServerConfig } from './types';
 
 export type StartServerOptions = {
   logger?: Logger;
+  contentAddressPolicy?: ContentAddressPolicy;
   feedAddressPolicy?: FeedAddressPolicy;
   scheduler?: Omit<FeedRefreshSchedulerOptions, 'repository' | 'feedService' | 'logger'>;
 };
@@ -70,6 +76,7 @@ export async function startServer(
   }
 
   const feedRepository = createFeedRepository(database.connection);
+  const contentRepository = createContentRepository(database.connection);
   const folderRepository = createFolderRepository(database.connection);
   const feedDiscoveryService = createFeedDiscoveryService({ addressPolicy: options.feedAddressPolicy });
   const feedService = createFeedService({ repository: feedRepository, addressPolicy: options.feedAddressPolicy });
@@ -77,6 +84,13 @@ export async function startServer(
   const app = createApp({
     config,
     logger,
+    contentService: createContentService({
+      repository: contentRepository,
+      fetchDocument: (url) =>
+        fetchContentDocument(url, {
+          addressPolicy: options.contentAddressPolicy,
+        }),
+    }),
     feedDiscoveryService,
     feedService,
     folderRepository,
@@ -87,6 +101,9 @@ export async function startServer(
       normalizeFeedUrl,
     }),
     readingService,
+    revisionService: createRevisionService({
+      repository: createRevisionRepository(database.connection),
+    }),
     searchService: createSearchService({ repository: createSearchRepository(database.connection) }),
   });
   let server: ReturnType<typeof Bun.serve>;

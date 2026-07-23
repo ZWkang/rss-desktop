@@ -161,6 +161,189 @@ export const ENTRY_SEARCH_DOCUMENT_SQL: readonly string[] = [
   `,
 ];
 
+export const ENTRY_REVISION_MIGRATION_ID = '010_entry_revisions';
+
+export const ENTRY_REVISION_SQL: readonly string[] = [
+  `
+  CREATE TABLE entry_revisions (
+    id TEXT PRIMARY KEY,
+    entry_id TEXT NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
+    sequence_no INTEGER NOT NULL CHECK (sequence_no >= 1),
+    content_hash TEXT NOT NULL CHECK (
+      length(content_hash) = 64
+      AND content_hash NOT GLOB '*[^0-9a-f]*'
+    ),
+    source_kind TEXT NOT NULL CHECK (source_kind = 'feed'),
+    source_updated_at_ms INTEGER CHECK (source_updated_at_ms IS NULL OR source_updated_at_ms >= 0),
+    discovered_at_ms INTEGER NOT NULL CHECK (discovered_at_ms >= 0),
+    is_current INTEGER NOT NULL CHECK (is_current IN (0, 1)),
+    url TEXT,
+    title TEXT NOT NULL,
+    author TEXT,
+    summary TEXT,
+    content_html TEXT,
+    content_text TEXT,
+    published_at_ms INTEGER,
+    updated_at_ms INTEGER,
+    UNIQUE(entry_id, sequence_no)
+  )
+  `,
+  `
+  CREATE UNIQUE INDEX entry_revisions_one_current_idx
+    ON entry_revisions(entry_id)
+    WHERE is_current = 1
+  `,
+  `
+  CREATE INDEX entry_revisions_entry_order_idx
+    ON entry_revisions(entry_id, sequence_no DESC, id DESC)
+  `,
+];
+
+export const ENTRY_WEB_CONTENT_MIGRATION_ID = '011_entry_web_content';
+
+export const ENTRY_WEB_CONTENT_SQL: readonly string[] = [
+  `
+  CREATE TABLE entry_content_snapshots (
+    id TEXT PRIMARY KEY,
+    entry_id TEXT NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
+    base_revision_id TEXT NOT NULL REFERENCES entry_revisions(id) ON DELETE CASCADE,
+    extractor_version TEXT NOT NULL CHECK (length(extractor_version) > 0),
+    source_url TEXT NOT NULL CHECK (length(source_url) > 0),
+    final_url TEXT NOT NULL CHECK (length(final_url) > 0),
+    title TEXT,
+    byline TEXT,
+    excerpt TEXT,
+    content_html TEXT NOT NULL CHECK (length(content_html) > 0),
+    content_text TEXT NOT NULL CHECK (length(content_text) > 0),
+    content_hash TEXT NOT NULL CHECK (
+      length(content_hash) = 64
+      AND content_hash NOT GLOB '*[^0-9a-f]*'
+    ),
+    extracted_at_ms INTEGER NOT NULL CHECK (extracted_at_ms >= 0),
+    UNIQUE(base_revision_id, extractor_version, content_hash),
+    UNIQUE(id, entry_id, base_revision_id)
+  )
+  `,
+  `
+  CREATE TABLE entry_content_extraction_states (
+    base_revision_id TEXT PRIMARY KEY REFERENCES entry_revisions(id) ON DELETE CASCADE,
+    entry_id TEXT NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
+    status TEXT NOT NULL CHECK (status IN ('succeeded', 'failed')),
+    last_extractor_version TEXT NOT NULL CHECK (length(last_extractor_version) > 0),
+    last_attempted_at_ms INTEGER NOT NULL CHECK (last_attempted_at_ms >= 0),
+    last_http_status INTEGER CHECK (last_http_status BETWEEN 100 AND 599),
+    last_error_code TEXT,
+    last_error_message TEXT,
+    latest_snapshot_id TEXT,
+    FOREIGN KEY (latest_snapshot_id, entry_id, base_revision_id)
+      REFERENCES entry_content_snapshots(id, entry_id, base_revision_id),
+    CHECK (
+      (status = 'succeeded'
+        AND last_error_code IS NULL
+        AND last_error_message IS NULL
+        AND latest_snapshot_id IS NOT NULL)
+      OR
+      (status = 'failed'
+        AND last_error_code IS NOT NULL
+        AND length(last_error_code) > 0
+        AND last_error_message IS NOT NULL
+        AND length(last_error_message) > 0)
+    )
+  )
+  `,
+  `
+  CREATE INDEX entry_content_snapshots_entry_order_idx
+    ON entry_content_snapshots(entry_id, extracted_at_ms DESC, id DESC)
+  `,
+  `
+  CREATE INDEX entry_content_snapshots_revision_order_idx
+    ON entry_content_snapshots(base_revision_id, extracted_at_ms DESC, id DESC)
+  `,
+  `
+  CREATE TRIGGER entry_content_snapshots_revision_owner_insert
+  BEFORE INSERT ON entry_content_snapshots
+  WHEN NOT EXISTS (
+    SELECT 1 FROM entry_revisions
+    WHERE id = NEW.base_revision_id AND entry_id = NEW.entry_id
+  )
+  BEGIN
+    SELECT RAISE(ABORT, 'entry content snapshot revision owner mismatch');
+  END
+  `,
+  `
+  CREATE TRIGGER entry_content_snapshots_revision_owner_update
+  BEFORE UPDATE OF entry_id, base_revision_id ON entry_content_snapshots
+  WHEN NOT EXISTS (
+    SELECT 1 FROM entry_revisions
+    WHERE id = NEW.base_revision_id AND entry_id = NEW.entry_id
+  )
+  BEGIN
+    SELECT RAISE(ABORT, 'entry content snapshot revision owner mismatch');
+  END
+  `,
+  `
+  CREATE TRIGGER entry_content_states_revision_owner_insert
+  BEFORE INSERT ON entry_content_extraction_states
+  WHEN NOT EXISTS (
+    SELECT 1 FROM entry_revisions
+    WHERE id = NEW.base_revision_id AND entry_id = NEW.entry_id
+  )
+  BEGIN
+    SELECT RAISE(ABORT, 'entry content state revision owner mismatch');
+  END
+  `,
+  `
+  CREATE TRIGGER entry_content_states_revision_owner_update
+  BEFORE UPDATE OF entry_id, base_revision_id ON entry_content_extraction_states
+  WHEN NOT EXISTS (
+    SELECT 1 FROM entry_revisions
+    WHERE id = NEW.base_revision_id AND entry_id = NEW.entry_id
+  )
+  BEGIN
+    SELECT RAISE(ABORT, 'entry content state revision owner mismatch');
+  END
+  `,
+];
+
+export const TAG_ORGANIZATION_MIGRATION_ID = '012_tags_organization';
+
+export const TAG_ORGANIZATION_SQL: readonly string[] = [
+  `
+  CREATE TABLE tags (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL CHECK (length(name) > 0),
+    normalized_name TEXT NOT NULL UNIQUE CHECK (length(normalized_name) > 0),
+    version INTEGER NOT NULL CHECK (version >= 1),
+    created_at_ms INTEGER NOT NULL CHECK (created_at_ms >= 0),
+    updated_at_ms INTEGER NOT NULL CHECK (updated_at_ms >= 0)
+  )
+  `,
+  `
+  CREATE TABLE entry_tag_assignments (
+    entry_id TEXT NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
+    tag_id TEXT NOT NULL REFERENCES tags(id) ON DELETE RESTRICT,
+    assigned_at_ms INTEGER NOT NULL CHECK (assigned_at_ms >= 0),
+    PRIMARY KEY (entry_id, tag_id)
+  )
+  `,
+  `
+  CREATE TABLE feed_default_tags (
+    feed_id TEXT NOT NULL REFERENCES feeds(id) ON DELETE CASCADE,
+    tag_id TEXT NOT NULL REFERENCES tags(id) ON DELETE RESTRICT,
+    created_at_ms INTEGER NOT NULL CHECK (created_at_ms >= 0),
+    PRIMARY KEY (feed_id, tag_id)
+  )
+  `,
+  `
+  CREATE INDEX entry_tag_assignments_tag_entry_idx
+    ON entry_tag_assignments(tag_id, entry_id)
+  `,
+  `
+  CREATE INDEX feed_default_tags_tag_feed_idx
+    ON feed_default_tags(tag_id, feed_id)
+  `,
+];
+
 export type SchemaMigration = {
   id: string;
   statements: readonly string[];
@@ -176,4 +359,7 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
   { id: FOLDER_EDITING_MIGRATION_ID, statements: FOLDER_EDITING_SQL },
   { id: READING_POSITION_MIGRATION_ID, statements: READING_POSITION_SQL },
   { id: ENTRY_SEARCH_DOCUMENT_MIGRATION_ID, statements: ENTRY_SEARCH_DOCUMENT_SQL },
+  { id: ENTRY_REVISION_MIGRATION_ID, statements: ENTRY_REVISION_SQL },
+  { id: ENTRY_WEB_CONTENT_MIGRATION_ID, statements: ENTRY_WEB_CONTENT_SQL },
+  { id: TAG_ORGANIZATION_MIGRATION_ID, statements: TAG_ORGANIZATION_SQL },
 ];
