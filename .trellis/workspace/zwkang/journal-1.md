@@ -343,7 +343,11 @@
 
 ### Main Changes
 
-(Add details)
+- 以 `0fef0e9` 为固定点审查 2026-07-23 的 34 个 main 提交，并将晚间 P3 分支识别为仅规划文档、排除出产品代码差异。
+- 修正阅读数据 portable schema 对真实 archived + unread / saved-for-later 状态的错误拒绝，并补真实 SQLite 导出测试。
+- 修正“下一篇”未等待当前篇已读确认、归档态隐藏阅读操作、批量选择缺少反向命令的问题。
+- 恢复侧栏固定底栏的本地数据库、版本、平台、服务状态与真实设置入口，移除为旧测试保留的隐藏搜索提交按钮。
+- 同步 reading state / portability / desktop / server / contracts 规范，并清理 demo 与归档任务的格式残留。
 
 ### Git Commits
 
@@ -890,6 +894,44 @@
 ### Testing
 
 - [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
+
+
+## Session 25: Review 昨日提交并修复阅读与侧栏回归
+
+**Date**: 2026-07-24
+**Task**: Review 昨日提交并修复阅读与侧栏回归
+**Package**: desktop
+**Branch**: `main`
+
+### Summary
+
+审查 2026-07-23 的 main 提交，修复阅读数据导出、下一篇已读顺序、归档态操作、批量反向命令与侧栏底部契约；整仓 check、打包及 packaged E2E 通过。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `f04ec1cbd021ee4fee730abe75f1842d8fe46570` | fix: 修复阅读状态与侧栏交互回归 |
+
+### Testing
+
+- [OK] `bun run check`
+- [OK] `git diff --check`
+- [OK] `bun run --filter @agent-collab/desktop package`
+- [OK] `bun run --filter @agent-collab/desktop test:e2e`（2 passed）
+- [OK] 提交前后 `bun run check:residue`
 
 ### Status
 
