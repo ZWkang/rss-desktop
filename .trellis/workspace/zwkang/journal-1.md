@@ -863,3 +863,38 @@
 ### Next Steps
 
 - None - task complete
+
+
+## Session 24: 完成 P2 收尾与蓝图校准
+
+**Date**: 2026-07-23
+**Task**: 完成 P2 收尾与蓝图校准
+**Package**: desktop
+**Branch**: `main`
+
+### Summary
+
+验证文件夹错误契约与归档状态回归，校准蓝图为 P2 已完成、P3 尚未启动；全仓测试、lint、typecheck 与残留检查通过，完整 check 显式保留另一 active task 的三个 demo 格式基线阻断。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `148b47d` | (see git log) |
+| `1b18431` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

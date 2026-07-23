@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 23
+- **Total Sessions**: 24
 - **Last Active**: 2026-07-23
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~865 | Active |
+| `journal-1.md` | ~900 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 24 | 2026-07-23 | 完成 P2 收尾与蓝图校准 | `148b47d`, `1b18431` | `main` |
 | 23 | 2026-07-23 | 接入前端 Skill 路由 | `6ffd2e3` | `main` |
 | 22 | 2026-07-23 | Reader workspace 三栏统一 ScrollArea + spec 沉淀 | `7e00f22` | `main` |
 | 21 | 2026-07-23 | 固化公网仓库隐私门禁 | `1ea8e25` | `main` |
