@@ -3,8 +3,10 @@ import { resolve } from 'node:path';
 import { describe, expect, test } from 'bun:test';
 
 import type { EntryQueryV1 } from '@agent-collab/contracts';
+import { createAdvancedSearchEntryEvaluator } from '@agent-collab/server/advanced-search';
 
 import { createDatabase } from '../db/client';
+import { createReadingRepository } from '../db/reading-repository';
 import { createStoredEntryRevision, insertEntryRevision } from '../revision/materializer';
 import {
   bumpAdvancedSearchFactRevision,
@@ -136,6 +138,155 @@ describe('advanced search query repository', () => {
       expect(state.lexical_status).toBe('unavailable');
       expect(state.lexical_error_code).toBe('SEARCH_LEXICAL_UNAVAILABLE');
       expect(state.lexical_error_message).not.toContain('/');
+    } finally {
+      database.close();
+    }
+  }, 60_000);
+
+  test('evaluates one entry with complete lexical and current-fact filter traces', async () => {
+    const database = createDatabase({ path: ':memory:' });
+    database.initialize();
+    try {
+      seedQueryFixture(database.connection);
+      markAdvancedSearchDocumentsDirty(database.connection, ['entry-a', 'entry-b', 'entry-c'], 'entry-created', 100);
+      await createAdvancedSearchIndexBuilder({
+        connection: database.connection,
+        resourceRoot: RESOURCE_ROOT,
+        now: () => 101,
+      }).rebuild();
+      const evaluator = createAdvancedSearchEntryEvaluator({
+        connection: database.connection,
+        resourceRoot: RESOURCE_ROOT,
+        now: () => 102,
+      });
+      const query: EntryQueryV1 = {
+        queryVersion: 1,
+        text: { value: '长江大桥', retrieval: 'lexical' },
+        filter: {
+          type: 'all',
+          children: [
+            { type: 'scope', scope: { kind: 'unread' } },
+            { type: 'tags-all', tagIds: ['tag-engineering'] },
+          ],
+        },
+        sort: { kind: 'relevance' },
+        limit: 10,
+      };
+
+      const matched = evaluator.evaluate({ entryId: 'entry-a', query });
+      const currentRevision = database.connection
+        .query<{ id: string }, string>('SELECT id FROM entry_revisions WHERE entry_id = ? AND is_current = 1')
+        .get('entry-a');
+      expect(currentRevision).not.toBeNull();
+      expect(matched.matched).toBeTrue();
+      expect(matched.query.text?.value).toBe('长江大桥');
+      expect(matched.lexical).toMatchObject({
+        matched: true,
+        matchedFields: ['title'],
+      });
+      expect(matched.lexical?.bm25).toBeNumber();
+      expect(matched.lexical?.excerpt).toContain('长江大桥');
+      expect(matched.indexedSource).toMatchObject({
+        baseRevisionId: currentRevision?.id,
+        contentSnapshotId: null,
+        contentKind: 'feed-text',
+        tagIds: ['tag-engineering'],
+      });
+      expect(matched.filterTrace).toEqual({
+        type: 'all',
+        matched: true,
+        children: [
+          { type: 'scope', matched: true, scope: { kind: 'unread' } },
+          {
+            type: 'tags-all',
+            matched: true,
+            tagIds: ['tag-engineering'],
+            matchedTagIds: ['tag-engineering'],
+          },
+        ],
+      });
+
+      const unmatched = evaluator.evaluate({ entryId: 'entry-c', query });
+      expect(unmatched).toMatchObject({
+        entryId: 'entry-c',
+        matched: false,
+        lexical: {
+          matched: false,
+          bm25: null,
+          matchedFields: [],
+          excerpt: null,
+        },
+      });
+      expect(unmatched.filterTrace).toEqual({
+        type: 'all',
+        matched: false,
+        children: [
+          { type: 'scope', matched: false, scope: { kind: 'unread' } },
+          {
+            type: 'tags-all',
+            matched: false,
+            tagIds: ['tag-engineering'],
+            matchedTagIds: [],
+          },
+        ],
+      });
+
+      createReadingRepository(database.connection).setReadState('entry-a', 'mark-read', 103);
+      const currentFact = evaluator.evaluate({ entryId: 'entry-a', query });
+      expect(currentFact.matched).toBeFalse();
+      expect(currentFact.lexical?.matched).toBeTrue();
+      expect(currentFact.filterTrace?.matched).toBeFalse();
+      expect(currentFact.filterTrace?.type === 'all' ? currentFact.filterTrace.children[0] : undefined).toEqual({
+        type: 'scope',
+        matched: false,
+        scope: { kind: 'unread' },
+      });
+      expect(currentFact.indexedSource.indexGeneration).not.toBe(matched.indexedSource.indexGeneration);
+
+      const filterOnly = evaluator.evaluate({
+        entryId: 'entry-c',
+        query: {
+          queryVersion: 1,
+          text: null,
+          filter: { type: 'scope', scope: { kind: 'archive' } },
+          sort: { kind: 'created-at', direction: 'desc' },
+          limit: 10,
+        },
+      });
+      expect(filterOnly).toMatchObject({
+        entryId: 'entry-c',
+        matched: true,
+        lexical: null,
+        filterTrace: { type: 'scope', matched: true, scope: { kind: 'archive' } },
+      });
+
+      for (const retrieval of ['semantic', 'hybrid'] as const) {
+        expect(() =>
+          evaluator.evaluate({
+            entryId: 'entry-a',
+            query: {
+              ...query,
+              text: { value: '长江大桥', retrieval },
+            },
+          }),
+        ).toThrow('Rules only support lexical');
+      }
+      expect(() => evaluator.evaluate({ entryId: 'missing-entry', query })).toThrow(
+        expect.objectContaining({ code: 'ENTRY_NOT_FOUND' }),
+      );
+
+      const activeGeneration = readAdvancedSearchIndexState(database.connection).active_lexical_build_generation;
+      expect(activeGeneration).toBeString();
+      database.connection
+        .query(
+          `UPDATE entry_search_lexical_fts
+           SET title = ?
+           WHERE build_generation = ? AND entry_id = ?`,
+        )
+        .run('tampered tokens', activeGeneration, 'entry-a');
+      expect(() => evaluator.evaluate({ entryId: 'entry-a', query })).toThrow(
+        expect.objectContaining({ code: 'SEARCH_INDEX_CORRUPTED' }),
+      );
     } finally {
       database.close();
     }

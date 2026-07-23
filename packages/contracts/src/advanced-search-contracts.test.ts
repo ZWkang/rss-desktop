@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import {
   advancedSearchCursorPayloadSchema,
+  advancedSearchErrorCodeSchema,
   advancedSearchHitSchema,
   advancedSearchResponseSchema,
   advancedSearchStatusSchema,
@@ -90,6 +91,12 @@ describe('advanced search contracts', () => {
         children: [{ type: 'all', children: [scope, tags] }, scope],
       }),
     ).toThrow();
+  });
+
+  test('publishes a stable unsupported query-version error code', () => {
+    expect(advancedSearchErrorCodeSchema.parse('ENTRY_QUERY_VERSION_UNSUPPORTED')).toBe(
+      'ENTRY_QUERY_VERSION_UNSUPPORTED',
+    );
   });
 
   test('accepts deeply nested all/any/not and keeps every branch representable', () => {

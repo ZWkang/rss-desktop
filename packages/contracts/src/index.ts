@@ -1592,6 +1592,7 @@ export const advancedSearchCursorPayloadSchema = z
   .strict();
 
 export const advancedSearchErrorCodeSchema = z.enum([
+  'ENTRY_QUERY_VERSION_UNSUPPORTED',
   'SEARCH_CURSOR_STALE',
   'SEARCH_INDEX_BUILDING',
   'SEARCH_LEXICAL_UNAVAILABLE',
