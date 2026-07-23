@@ -217,6 +217,70 @@ describe('GET /api/reading/search', () => {
     });
   }, 60_000);
 
+  test('distinguishes unsupported query versions from other strict contract failures', async () => {
+    const resourceRoot = resolve(import.meta.dir, '../../resources/advanced-search');
+    const advancedApp = new Hono<AppBindings>();
+    advancedApp.use('*', requestContext);
+    advancedApp.onError(createErrorHandler(logger));
+    advancedApp.route(
+      '/api/reading/search',
+      createSearchRoutes(
+        createSearchService({ repository: createSearchRepository(database.connection) }),
+        createAdvancedSearchService({
+          repository: createAdvancedSearchRepository({
+            connection: database.connection,
+            resourceRoot,
+          }),
+          builder: createAdvancedSearchIndexBuilder({
+            connection: database.connection,
+            resourceRoot,
+          }),
+        }),
+      ),
+    );
+    const validQuery = {
+      queryVersion: 1,
+      text: { value: 'common', retrieval: 'lexical' },
+      filter: null,
+      sort: { kind: 'relevance' },
+      limit: 10,
+    };
+
+    for (const [requestId, queryVersion] of [
+      ['unsupported-number-version', 2],
+      ['unsupported-string-version', '1'],
+      ['unsupported-null-version', null],
+    ] as const) {
+      const unsupported = await advancedApp.request('/api/reading/search', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-request-id': requestId },
+        body: JSON.stringify({ ...validQuery, queryVersion }),
+      });
+      expect(unsupported.status).toBe(400);
+      expect(apiErrorResponseSchema.parse(await unsupported.json()).error).toMatchObject({
+        code: 'ENTRY_QUERY_VERSION_UNSUPPORTED',
+        requestId,
+      });
+    }
+
+    for (const [requestId, body] of [
+      ['missing-version', { ...validQuery, queryVersion: undefined }],
+      ['invalid-version-one', { ...validQuery, limit: 0 }],
+      ['unknown-field-version-one', { ...validQuery, extra: true }],
+    ] as const) {
+      const response = await advancedApp.request('/api/reading/search', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-request-id': requestId },
+        body: JSON.stringify(body),
+      });
+      expect(response.status).toBe(400);
+      expect(apiErrorResponseSchema.parse(await response.json()).error).toMatchObject({
+        code: 'INVALID_REQUEST',
+        requestId,
+      });
+    }
+  });
+
   test('rejects blank queries and bad cursors with request-scoped errors', async () => {
     for (const path of ['/api/reading/search?query=%20%20', '/api/reading/search?query=common&cursor=bad']) {
       const response = await app.request(path, { headers: { 'x-request-id': 'bad-search' } });

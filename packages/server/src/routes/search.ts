@@ -51,6 +51,16 @@ export function createSearchRoutes(
       }
       const query = entryQueryV1Schema.safeParse(body);
       if (!query.success) {
+        if (hasUnsupportedEntryQueryVersion(body)) {
+          return context.json(
+            createErrorResponse({
+              code: 'ENTRY_QUERY_VERSION_UNSUPPORTED',
+              message: 'Entry query version is unsupported',
+              requestId: context.get('requestId'),
+            }),
+            400,
+          );
+        }
         return invalidRequest(context, query.error.issues[0]?.message ?? 'Invalid advanced search query');
       }
       try {
@@ -97,6 +107,16 @@ export function createSearchRoutes(
     });
   }
   return routes;
+}
+
+function hasUnsupportedEntryQueryVersion(body: unknown): boolean {
+  return (
+    typeof body === 'object' &&
+    body !== null &&
+    !Array.isArray(body) &&
+    Object.hasOwn(body, 'queryVersion') &&
+    (body as Record<string, unknown>).queryVersion !== 1
+  );
 }
 
 function invalidRequest(context: Context<AppBindings>, message: string): Response {
