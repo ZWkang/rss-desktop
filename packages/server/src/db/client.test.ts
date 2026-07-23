@@ -42,14 +42,29 @@ describe('createDatabase', () => {
 
       expect(tables.map((table) => table.name)).toEqual([
         'entries',
+        'entry_content_extraction_states',
+        'entry_content_snapshots',
         'entry_reading_positions',
         'entry_reading_states',
         'entry_revisions',
+        'entry_search_dirty_entries',
         'entry_search_documents',
+        'entry_search_embedding_chunks',
+        'entry_search_index_documents',
+        'entry_search_index_state',
+        'entry_search_lexical_fts',
+        'entry_search_lexical_fts_config',
+        'entry_search_lexical_fts_content',
+        'entry_search_lexical_fts_data',
+        'entry_search_lexical_fts_docsize',
+        'entry_search_lexical_fts_idx',
+        'entry_tag_assignments',
+        'feed_default_tags',
         'feeds',
         'folders',
         'reading_scope_positions',
         'schema_migrations',
+        'tags',
       ]);
       expect(migrationCount?.count).toBe(SCHEMA_MIGRATIONS.length);
     } finally {

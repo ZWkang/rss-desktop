@@ -2,7 +2,9 @@ import { apiErrorResponseSchema, healthResponseSchema, serviceIndexResponseSchem
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
 import { createApp } from './app';
+import { createContentService } from './content/service';
 import { createDatabase, type AgentCollabDatabase } from './db/client';
+import { createContentRepository } from './db/content-repository';
 import { createFeedRepository } from './db/feed-repository';
 import { createFolderRepository, type FolderRepository } from './db/folder-repository';
 import { createReadingRepository } from './db/reading-repository';
@@ -19,6 +21,7 @@ import { createReadingService, type ReadingService } from './reading/service';
 import { createReadingDataService } from './reading-data/service';
 import { createRevisionService } from './revision/service';
 import { createSearchService } from './search/service';
+import type { AdvancedSearchService } from './advanced-search/service';
 import type { ServerConfig } from './types';
 
 const testConfig: ServerConfig = {
@@ -65,10 +68,11 @@ beforeAll(() => {
 
 afterAll(() => database.close());
 
-function createTestApp(config: ServerConfig = testConfig) {
+function createTestApp(config: ServerConfig = testConfig, advancedSearchService?: AdvancedSearchService) {
   return createApp({
     config,
     logger: noopLogger,
+    contentService: createContentService({ repository: createContentRepository(database.connection) }),
     feedDiscoveryService: createFeedDiscoveryService(),
     feedService,
     folderRepository,
@@ -83,6 +87,7 @@ function createTestApp(config: ServerConfig = testConfig) {
       repository: createRevisionRepository(database.connection),
     }),
     searchService: createSearchService({ repository: createSearchRepository(database.connection) }),
+    advancedSearchService,
   });
 }
 
@@ -100,6 +105,8 @@ describe('createApp', () => {
       '/api/feed-discovery',
       '/api/feeds',
       '/api/entries',
+      '/api/entries/:entryId/content',
+      '/api/entries/:entryId/content/extraction',
       '/api/entries/:entryId/revisions',
       '/api/entries/:entryId/revisions/:revisionId',
       '/api/folders',
@@ -137,6 +144,8 @@ describe('createApp', () => {
       '/api/feed-discovery',
       '/api/feeds',
       '/api/entries',
+      '/api/entries/:entryId/content',
+      '/api/entries/:entryId/content/extraction',
       '/api/entries/:entryId/revisions',
       '/api/entries/:entryId/revisions/:revisionId',
       '/api/folders',
@@ -161,6 +170,31 @@ describe('createApp', () => {
       '/api/reading/anchor-window',
       '/api/reading/search',
     ]);
+  });
+
+  test('registers advanced search status and rebuild only when the advanced service is mounted', async () => {
+    const advancedSearchService: AdvancedSearchService = {
+      queryEntries: async () => {
+        throw new Error('Advanced query is not requested by the service index test');
+      },
+      getStatus: () => {
+        throw new Error('Advanced status is not requested by the service index test');
+      },
+      rebuild: async () => {
+        throw new Error('Advanced rebuild is not requested by the service index test');
+      },
+    };
+    const root = serviceIndexResponseSchema.parse(
+      await (await createTestApp(testConfig, advancedSearchService).request('/')).json(),
+    );
+    const api = serviceIndexResponseSchema.parse(
+      await (await createTestApp(testConfig, advancedSearchService).request('/api')).json(),
+    );
+
+    expect(root.data.endpoints).toContain('/api/reading/search/status');
+    expect(root.data.endpoints).toContain('/api/reading/search/rebuild');
+    expect(api.data.endpoints).toContain('/api/reading/search/status');
+    expect(api.data.endpoints).toContain('/api/reading/search/rebuild');
   });
 
   test('responds to health checks with real configuration and request context', async () => {

@@ -1,8 +1,21 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { Hono } from 'hono';
+import { resolve } from 'node:path';
 
-import { apiErrorResponseSchema, searchEntriesResponseSchema, type Entry, type Feed } from '@agent-collab/contracts';
+import {
+  advancedSearchRebuildResponseSchema,
+  advancedSearchResponseSchema,
+  advancedSearchStatusResponseSchema,
+  apiErrorResponseSchema,
+  searchEntriesResponseSchema,
+  type Entry,
+  type Feed,
+} from '@agent-collab/contracts';
 
+import { createAdvancedSearchIndexBuilder } from '../advanced-search/index-builder';
+import { markAdvancedSearchDocumentsDirty } from '../advanced-search/generation-state';
+import { createAdvancedSearchRepository } from '../advanced-search/query-repository';
+import { createAdvancedSearchService } from '../advanced-search/service';
 import { createDatabase, type AgentCollabDatabase } from '../db/client';
 import { createFeedRepository } from '../db/feed-repository';
 import { createReadingRepository } from '../db/reading-repository';
@@ -86,6 +99,123 @@ describe('GET /api/reading/search', () => {
       globalThis.fetch = originalFetch;
     }
   });
+
+  test('preserves GET while exposing real POST, status, and explicit rebuild endpoints', async () => {
+    markAdvancedSearchDocumentsDirty(database.connection, [entry.id], 'entry-created', 4);
+    const resourceRoot = resolve(import.meta.dir, '../../resources/advanced-search');
+    const builder = createAdvancedSearchIndexBuilder({
+      connection: database.connection,
+      resourceRoot,
+      now: () => 5,
+    });
+    const advancedRepository = createAdvancedSearchRepository({
+      connection: database.connection,
+      resourceRoot,
+    });
+    const advancedService = createAdvancedSearchService({
+      repository: advancedRepository,
+      builder,
+    });
+    const advancedApp = new Hono<AppBindings>();
+    advancedApp.use('*', requestContext);
+    advancedApp.onError(createErrorHandler(logger));
+    advancedApp.route(
+      '/api/reading/search',
+      createSearchRoutes(
+        createSearchService({ repository: createSearchRepository(database.connection) }),
+        advancedService,
+      ),
+    );
+
+    const building = await advancedApp.request('/api/reading/search', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-request-id': 'building-search' },
+      body: JSON.stringify({
+        queryVersion: 1,
+        text: { value: 'common', retrieval: 'lexical' },
+        filter: null,
+        sort: { kind: 'relevance' },
+        limit: 10,
+      }),
+    });
+    expect(building.status).toBe(503);
+    expect(apiErrorResponseSchema.parse(await building.json()).error).toMatchObject({
+      code: 'SEARCH_INDEX_BUILDING',
+      requestId: 'building-search',
+    });
+
+    const rebuilt = await advancedApp.request('/api/reading/search/rebuild', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+    expect(rebuilt.status).toBe(200);
+    expect(advancedSearchRebuildResponseSchema.parse(await rebuilt.json()).data.hybrid.status).toBe('ready');
+
+    const status = await advancedApp.request('/api/reading/search/status');
+    expect(advancedSearchStatusResponseSchema.parse(await status.json()).data).toMatchObject({
+      dirtyEntryCount: 0,
+      lexical: { status: 'ready' },
+      semantic: { status: 'ready' },
+      hybrid: { status: 'ready' },
+    });
+
+    const response = await advancedApp.request('/api/reading/search', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        queryVersion: 1,
+        text: { value: 'common', retrieval: 'lexical' },
+        filter: null,
+        sort: { kind: 'relevance' },
+        limit: 10,
+      }),
+    });
+    const result = advancedSearchResponseSchema.parse(await response.json());
+    expect(response.status).toBe(200);
+    expect(result.data.hits.map((hit) => hit.entry.entry.id)).toEqual([entry.id]);
+
+    const legacy = await advancedApp.request('/api/reading/search?query=common&limit=10');
+    expect(legacy.status).toBe(200);
+    expect(searchEntriesResponseSchema.parse(await legacy.json()).data.entries).toHaveLength(1);
+
+    const unavailableApp = new Hono<AppBindings>();
+    unavailableApp.use('*', requestContext);
+    unavailableApp.onError(createErrorHandler(logger));
+    const missingResourceRoot = resolve(import.meta.dir, 'missing-search-resources');
+    unavailableApp.route(
+      '/api/reading/search',
+      createSearchRoutes(
+        createSearchService({ repository: createSearchRepository(database.connection) }),
+        createAdvancedSearchService({
+          repository: createAdvancedSearchRepository({
+            connection: database.connection,
+            resourceRoot: missingResourceRoot,
+          }),
+          builder: createAdvancedSearchIndexBuilder({
+            connection: database.connection,
+            resourceRoot: missingResourceRoot,
+          }),
+        }),
+      ),
+    );
+    const unavailable = await unavailableApp.request('/api/reading/search', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-request-id': 'unavailable-search' },
+      body: JSON.stringify({
+        queryVersion: 1,
+        text: { value: 'common', retrieval: 'lexical' },
+        filter: null,
+        sort: { kind: 'relevance' },
+        limit: 10,
+      }),
+    });
+    expect(unavailable.status).toBe(503);
+    expect(apiErrorResponseSchema.parse(await unavailable.json()).error).toMatchObject({
+      code: 'SEARCH_LEXICAL_UNAVAILABLE',
+      requestId: 'unavailable-search',
+    });
+  }, 60_000);
 
   test('rejects blank queries and bad cursors with request-scoped errors', async () => {
     for (const path of ['/api/reading/search?query=%20%20', '/api/reading/search?query=common&cursor=bad']) {

@@ -13,7 +13,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createApp } from '../app';
+import { createContentService } from '../content/service';
 import { createDatabase, type AgentCollabDatabase } from '../db/client';
+import { createContentRepository } from '../db/content-repository';
 import { createFeedRepository, type FeedRepository } from '../db/feed-repository';
 import { createFolderRepository, type FolderRepository } from '../db/folder-repository';
 import { createReadingRepository } from '../db/reading-repository';
@@ -73,6 +75,10 @@ function revisionServiceFor(target: AgentCollabDatabase) {
   return createRevisionService({ repository: createRevisionRepository(target.connection) });
 }
 
+function contentServiceFor(target: AgentCollabDatabase) {
+  return createContentService({ repository: createContentRepository(target.connection) });
+}
+
 beforeEach(() => {
   createCallCount = 0;
   database = createDatabase({ path: ':memory:' });
@@ -91,6 +97,7 @@ beforeEach(() => {
   app = createApp({
     config,
     logger: noopLogger,
+    contentService: contentServiceFor(database),
     feedDiscoveryService,
     feedService,
     folderRepository,
@@ -272,6 +279,7 @@ describe('OPML and folder routes', () => {
       const realApp = createApp({
         config,
         logger: noopLogger,
+        contentService: contentServiceFor(currentDatabase()),
         feedDiscoveryService,
         feedService: realFeedService,
         folderRepository,
@@ -345,6 +353,7 @@ describe('OPML and folder routes', () => {
       const firstApp = createApp({
         config: { ...config, databasePath },
         logger: noopLogger,
+        contentService: contentServiceFor(firstDatabase),
         feedDiscoveryService,
         feedService: firstFeedService,
         folderRepository: firstFolderRepository,
@@ -386,6 +395,7 @@ describe('OPML and folder routes', () => {
       const reopenedApp = createApp({
         config: { ...config, databasePath },
         logger: noopLogger,
+        contentService: contentServiceFor(reopenedDatabase),
         feedDiscoveryService,
         feedService: reopenedFeedService,
         folderRepository: reopenedFolderRepository,
@@ -567,6 +577,7 @@ describe('OPML and folder routes', () => {
     const failingApp = createApp({
       config,
       logger: noopLogger,
+      contentService: contentServiceFor(currentDatabase()),
       feedDiscoveryService,
       feedService: createFeedService({ repository: feedRepository }),
       folderRepository,

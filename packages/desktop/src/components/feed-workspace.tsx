@@ -2,6 +2,10 @@ import {
   DEFAULT_FEED_REFRESH_INTERVAL_MS,
   folderListSchema,
   type AppMetadata,
+  type AdvancedSearchHit,
+  type AdvancedSearchStatus,
+  type EntryQueryV1,
+  type EntrySearchRetrieval,
   type Feed,
   type FeedDiscoveryCandidate,
   type Folder,
@@ -16,6 +20,7 @@ import {
   type RefreshFeedResponse,
   type ReadingScope,
   type ReadingScopeCommandScope,
+  type SearchField,
 } from '@agent-collab/contracts';
 import {
   BookOpenIcon,
@@ -90,12 +95,14 @@ import {
   getReadingCounts,
   getReadingScopePosition,
   getReadingScopeUnreadCount,
+  getSearchStatus,
   listReadingEntries,
   previewReadingScopeCommand,
+  queryEntries,
+  rebuildSearchIndex,
   ReadingActionError,
   saveEntryReadingPosition,
   saveReadingScopePosition,
-  searchEntries,
 } from '@/actions/reading';
 import {
   cancelOpmlImport,
@@ -172,7 +179,7 @@ type WorkspaceSelection =
   | { kind: 'favorite' }
   | { kind: 'later' }
   | { kind: 'archive' }
-  | { kind: 'search'; query: string }
+  | { kind: 'search'; query: string; retrieval: EntrySearchRetrieval }
   | { kind: 'feed'; feedId: string }
   | { kind: 'all-sources'; feedId: string | null }
   | { kind: 'needs-attention'; feedId: string | null }
@@ -228,6 +235,36 @@ type WorkspaceFactsReloadResult = {
 const ENTRY_PAGE_LIMIT = 50;
 const ROOT_FOLDER_VALUE = '__root__';
 
+function advancedEntryQuery(value: string, retrieval: EntrySearchRetrieval): EntryQueryV1 {
+  return {
+    queryVersion: 1,
+    text: { value, retrieval },
+    filter: null,
+    sort: { kind: 'relevance' },
+    limit: ENTRY_PAGE_LIMIT,
+  };
+}
+
+function parseEntrySearchRetrieval(value: string): EntrySearchRetrieval {
+  if (value === 'lexical' || value === 'semantic' || value === 'hybrid') return value;
+  throw new Error(`Unsupported entry search retrieval mode: ${value}`);
+}
+
+function searchModeLabel(retrieval: EntrySearchRetrieval): string {
+  if (retrieval === 'lexical') return '词法';
+  if (retrieval === 'semantic') return '语义';
+  return '混合';
+}
+
+function searchFieldLabel(field: SearchField): string {
+  if (field === 'title') return '标题';
+  if (field === 'author') return '作者';
+  if (field === 'feed-title') return '来源';
+  if (field === 'summary') return '摘要';
+  if (field === 'body') return '正文';
+  return '标签';
+}
+
 const dateTimeFormatter = new Intl.DateTimeFormat('zh-CN', {
   dateStyle: 'medium',
   timeStyle: 'short',
@@ -236,6 +273,11 @@ const dateTimeFormatter = new Intl.DateTimeFormat('zh-CN', {
 const compactDateFormatter = new Intl.DateTimeFormat('zh-CN', {
   month: 'short',
   day: 'numeric',
+});
+
+const searchSimilarityFormatter = new Intl.NumberFormat('zh-CN', {
+  style: 'percent',
+  maximumFractionDigits: 1,
 });
 
 export default function FeedWorkspace({
@@ -252,6 +294,12 @@ export default function FeedWorkspace({
   const [folders, setFolders] = useState(initialFolders);
   const [selection, setSelection] = useState<WorkspaceSelection>({ kind: 'inbox' });
   const [searchInput, setSearchInput] = useState('');
+  const [searchMode, setSearchMode] = useState<EntrySearchRetrieval>('hybrid');
+  const [searchHits, setSearchHits] = useState<Map<string, AdvancedSearchHit>>(() => new Map());
+  const [searchStatus, setSearchStatus] = useState<AdvancedSearchStatus | null>(null);
+  const [searchStatusError, setSearchStatusError] = useState<Notice | null>(null);
+  const [searchRebuildError, setSearchRebuildError] = useState<Notice | null>(null);
+  const [isRebuildingSearch, setIsRebuildingSearch] = useState(false);
   const [entries, setEntries] = useState<ReadingEntry[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [openedEntry, setOpenedEntry] = useState<ReadingEntry | null>(null);
@@ -314,6 +362,8 @@ export default function FeedWorkspace({
   const feedUnreadCountsRequestVersion = useRef(0);
   const folderUnreadCountsRequestVersion = useRef(0);
   const readingListVersion = useRef(0);
+  const searchStatusRequestVersion = useRef(0);
+  const searchStatusRef = useRef<AdvancedSearchStatus | null>(null);
   const pendingReadingEntryIdsRef = useRef(new Set<string>());
   const feedsRef = useRef(initialFeeds);
   const foldersRef = useRef(initialFolders);
@@ -496,6 +546,7 @@ export default function FeedWorkspace({
     setIsLoadingEntries(true);
     setIsLoadingMore(false);
     setEntriesError(null);
+    setSearchHits(new Map());
     const scope = readingScopeFor(selection);
     const loadLatest = async (): Promise<void> => {
       const page = await listReadingEntries({ scope, limit: ENTRY_PAGE_LIMIT });
@@ -583,31 +634,128 @@ export default function FeedWorkspace({
     if (serviceStatus.status !== 'ready' || selection.kind !== 'search') return;
     let cancelled = false;
     const listVersion = ++readingListVersion.current;
+    const contextVersion = readingContextVersion.current;
+    const query = advancedEntryQuery(selection.query, selection.retrieval);
     setIsLoadingEntries(true);
     setIsLoadingMore(false);
     setEntriesError(null);
+    setSearchRebuildError(null);
     setTimelineHasNewerEntries(false);
     setTimelineNotice(null);
     setTimelineSaveFailure(null);
-    void searchEntries({ query: selection.query, limit: ENTRY_PAGE_LIMIT })
-      .then((page) => {
-        if (cancelled || readingListVersion.current !== listVersion) return;
-        setEntries(page.entries);
-        setNextCursor(page.nextCursor);
-      })
-      .catch((error: unknown) => {
-        if (cancelled || readingListVersion.current !== listVersion) return;
+    const queryRequest = queryEntries(query);
+    const statusRequestVersion = ++searchStatusRequestVersion.current;
+    const statusRequest = getSearchStatus();
+    void Promise.allSettled([queryRequest, statusRequest]).then(([queryResult, statusResult]) => {
+      if (cancelled || readingListVersion.current !== listVersion || readingContextVersion.current !== contextVersion) {
+        return;
+      }
+
+      const statusIsCurrent = searchStatusRequestVersion.current === statusRequestVersion;
+      if (statusResult.status === 'fulfilled' && statusIsCurrent) {
+        searchStatusRef.current = statusResult.value;
+        setSearchStatus(statusResult.value);
+        setSearchStatusError(null);
+      } else if (statusResult.status === 'rejected' && statusIsCurrent) {
+        setSearchStatusError(toErrorNotice(statusResult.reason, '读取搜索索引状态失败'));
+      }
+      const comparableStatus =
+        statusResult.status === 'fulfilled' && statusIsCurrent ? statusResult.value : searchStatusRef.current;
+
+      if (queryResult.status === 'fulfilled') {
+        if (comparableStatus !== null && comparableStatus.indexGeneration !== queryResult.value.indexGeneration) {
+          setEntriesVersion((current) => current + 1);
+          return;
+        }
+        setEntries(queryResult.value.hits.map((hit) => hit.entry));
+        setSearchHits(new Map(queryResult.value.hits.map((hit) => [hit.entry.entry.id, hit])));
+        setNextCursor(queryResult.value.nextCursor);
+        setEntriesError(null);
+      } else {
         setEntries([]);
+        setSearchHits(new Map());
         setNextCursor(null);
-        setEntriesError({ ...toErrorNotice(error, '搜索本地文章失败'), title: '搜索本地文章失败' });
-      })
-      .finally(() => {
-        if (!cancelled && readingListVersion.current === listVersion) setIsLoadingEntries(false);
-      });
+        const capability = comparableStatus?.[selection.retrieval] ?? null;
+        if (capability === null || capability.status === 'ready') {
+          setEntriesError({
+            ...toErrorNotice(queryResult.reason, '搜索本地文章失败'),
+            title: '搜索本地文章失败',
+          });
+        } else {
+          setEntriesError(null);
+        }
+      }
+      setIsLoadingEntries(false);
+    });
     return () => {
       cancelled = true;
     };
-  }, [entriesVersion, selection.kind === 'search' ? selection.query : null, serviceStatus.status]);
+  }, [
+    entriesVersion,
+    selection.kind === 'search' ? selection.query : null,
+    selection.kind === 'search' ? selection.retrieval : null,
+    serviceStatus.status,
+  ]);
+
+  useEffect(() => {
+    if (serviceStatus.status !== 'ready' || selection.kind !== 'search') return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const contextVersion = readingContextVersion.current;
+    const retrieval = selection.retrieval;
+
+    const poll = async (): Promise<void> => {
+      const requestVersion = ++searchStatusRequestVersion.current;
+      try {
+        const nextStatus = await getSearchStatus();
+        if (
+          cancelled ||
+          readingContextVersion.current !== contextVersion ||
+          searchStatusRequestVersion.current !== requestVersion
+        ) {
+          return;
+        }
+        const previousStatus = searchStatusRef.current;
+        searchStatusRef.current = nextStatus;
+        setSearchStatus(nextStatus);
+        setSearchStatusError(null);
+        const previousCapability = previousStatus?.[retrieval] ?? null;
+        const nextCapability = nextStatus[retrieval];
+        if (
+          previousCapability !== null &&
+          nextCapability.status === 'ready' &&
+          (previousCapability.status !== 'ready' ||
+            previousCapability.generation !== nextCapability.generation ||
+            previousStatus?.indexGeneration !== nextStatus.indexGeneration)
+        ) {
+          setEntriesVersion((current) => current + 1);
+        }
+      } catch (error) {
+        if (
+          cancelled ||
+          readingContextVersion.current !== contextVersion ||
+          searchStatusRequestVersion.current !== requestVersion
+        ) {
+          return;
+        }
+        setSearchStatusError(toErrorNotice(error, '读取搜索索引状态失败'));
+      }
+      if (!cancelled && readingContextVersion.current === contextVersion) {
+        timer = setTimeout(() => void poll(), 1_000);
+      }
+    };
+
+    timer = setTimeout(() => void poll(), 1_000);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      searchStatusRequestVersion.current += 1;
+    };
+  }, [
+    selection.kind === 'search' ? selection.query : null,
+    selection.kind === 'search' ? selection.retrieval : null,
+    serviceStatus.status,
+  ]);
 
   useEffect(() => {
     if (pendingTimelineAnchor === null) return;
@@ -784,14 +932,33 @@ export default function FeedWorkspace({
     setIsLoadingMore(true);
     setEntriesError(null);
     try {
-      const page =
-        selection.kind === 'search'
-          ? await searchEntries({ query: selection.query, cursor: nextCursor, limit: ENTRY_PAGE_LIMIT })
-          : await listReadingEntries({
-              scope: readingScopeFor(selection),
-              cursor: nextCursor,
-              limit: ENTRY_PAGE_LIMIT,
-            });
+      if (selection.kind === 'search') {
+        const page = await queryEntries({
+          ...advancedEntryQuery(selection.query, selection.retrieval),
+          cursor: nextCursor,
+        });
+        if (readingContextVersion.current !== contextVersion || readingListVersion.current !== listVersion) return;
+        if (searchStatusRef.current !== null && searchStatusRef.current.indexGeneration !== page.indexGeneration) {
+          setEntriesVersion((current) => current + 1);
+          return;
+        }
+        setEntries((current) => {
+          const known = new Set(current.map((item) => item.entry.id));
+          return [...current, ...page.hits.map((hit) => hit.entry).filter((item) => !known.has(item.entry.id))];
+        });
+        setSearchHits((current) => {
+          const next = new Map(current);
+          for (const hit of page.hits) next.set(hit.entry.entry.id, hit);
+          return next;
+        });
+        setNextCursor(page.nextCursor);
+        return;
+      }
+      const page = await listReadingEntries({
+        scope: readingScopeFor(selection),
+        cursor: nextCursor,
+        limit: ENTRY_PAGE_LIMIT,
+      });
       if (readingContextVersion.current !== contextVersion || readingListVersion.current !== listVersion) return;
       setEntries((current) => {
         const known = new Set(current.map((item) => item.entry.id));
@@ -843,10 +1010,23 @@ export default function FeedWorkspace({
     setIsLoadingMore(false);
     if (isEntryListSelection(nextSelection)) {
       setEntries([]);
+      setSearchHits(new Map());
       setNextCursor(null);
       setEntriesError(null);
     }
-    if (nextSelection.kind !== 'search') setSearchInput('');
+    searchStatusRequestVersion.current += 1;
+    if (nextSelection.kind === 'search') {
+      searchStatusRef.current = null;
+      setSearchStatus(null);
+      setSearchStatusError(null);
+      setSearchRebuildError(null);
+    } else {
+      setSearchInput('');
+      searchStatusRef.current = null;
+      setSearchStatus(null);
+      setSearchStatusError(null);
+      setSearchRebuildError(null);
+    }
     setSelection(nextSelection);
   };
 
@@ -854,17 +1034,44 @@ export default function FeedWorkspace({
     event.preventDefault();
     const query = searchInput.trim();
     if (query.length === 0) return;
-    if (selection.kind === 'search' && selection.query === query) {
+    if (selection.kind === 'search' && selection.query === query && selection.retrieval === searchMode) {
       setOpenedEntry(null);
       setEntriesVersion((current) => current + 1);
       return;
     }
-    selectWorkspace({ kind: 'search', query });
+    selectWorkspace({ kind: 'search', query, retrieval: searchMode });
   };
 
   const changeSearchInput = (value: string): void => {
     setSearchInput(value);
     if (value.length === 0 && selection.kind === 'search') selectWorkspace({ kind: 'inbox' });
+  };
+
+  const changeSearchMode = (retrieval: EntrySearchRetrieval): void => {
+    setSearchMode(retrieval);
+    if (selection.kind === 'search') {
+      selectWorkspace({ kind: 'search', query: selection.query, retrieval });
+    }
+  };
+
+  const handleRebuildSearch = async (): Promise<void> => {
+    if (selection.kind !== 'search' || isRebuildingSearch) return;
+    const contextVersion = readingContextVersion.current;
+    setIsRebuildingSearch(true);
+    setSearchRebuildError(null);
+    try {
+      const nextStatus = await rebuildSearchIndex();
+      if (readingContextVersion.current !== contextVersion) return;
+      searchStatusRef.current = nextStatus;
+      setSearchStatus(nextStatus);
+      setSearchStatusError(null);
+      setEntriesVersion((current) => current + 1);
+    } catch (error) {
+      if (readingContextVersion.current !== contextVersion) return;
+      setSearchRebuildError(toErrorNotice(error, '重建搜索索引失败'));
+    } finally {
+      if (readingContextVersion.current === contextVersion) setIsRebuildingSearch(false);
+    }
   };
 
   const toggleEntrySelection = (entryId: string): void => {
@@ -1404,7 +1611,9 @@ export default function FeedWorkspace({
               metadata={metadata}
               movingFeedId={movingFeedId}
               searchInput={searchInput}
+              searchMode={searchMode}
               onSearchInputChange={changeSearchInput}
+              onSearchModeChange={changeSearchMode}
               onSearchSubmit={submitSearch}
               onCreateRootFolder={() => openFolderDialog({ kind: 'create', parentId: null, parentName: null })}
               onFolderAction={openFolderDialog}
@@ -1437,6 +1646,10 @@ export default function FeedWorkspace({
                   allSelectedSaved={selectionStateFlags.allSaved}
                   allSelectedArchived={selectionStateFlags.allArchived}
                   entries={entries}
+                  searchHits={searchHits}
+                  searchStatus={searchStatus}
+                  searchStatusError={searchStatusError}
+                  searchRebuildError={searchRebuildError}
                   batchCommandNotice={batchCommandNotice}
                   commandFailure={
                     readingCommandFailure?.entryId === openedEntry?.entry.id ? null : readingCommandFailure
@@ -1456,6 +1669,7 @@ export default function FeedWorkspace({
                   isLoadingMore={isLoadingMore}
                   isBatchCommandPending={isBatchCommandPending}
                   isRefreshing={readingFeed !== null && refreshingFeedId === readingFeed.id}
+                  isRebuildingSearch={isRebuildingSearch}
                   nextCursor={nextCursor}
                   notice={backgroundPositionFailure ?? notice}
                   timelineHasNewerEntries={timelineHasNewerEntries}
@@ -1470,6 +1684,7 @@ export default function FeedWorkspace({
                     scopeCommandScope === null ? null : () => void openScopeCommandDialog(scopeCommandScope)
                   }
                   onRefresh={readingFeed === null ? null : () => void handleRefresh(readingFeed.id)}
+                  onRebuildSearch={() => void handleRebuildSearch()}
                   onRetry={() => setEntriesVersion((current) => current + 1)}
                   onReturnToLatest={handleReturnToLatest}
                   onRetryTimelineSave={() => {
@@ -1742,7 +1957,7 @@ function workspaceSelectionsEqual(left: WorkspaceSelection, right: WorkspaceSele
     case 'archive':
       return true;
     case 'search':
-      return right.kind === 'search' && left.query === right.query;
+      return right.kind === 'search' && left.query === right.query && left.retrieval === right.retrieval;
     case 'feed':
       return right.kind === 'feed' && left.feedId === right.feedId;
     case 'all-sources':
@@ -1758,6 +1973,9 @@ function upsertReadingEntry(
   entry: ReadingEntry,
   selection: WorkspaceSelection,
 ): ReadingEntry[] {
+  if (selection.kind === 'search') {
+    return entries.map((item) => (item.entry.id === entry.entry.id ? entry : item));
+  }
   const next = entries.filter((item) => item.entry.id !== entry.entry.id);
   next.push(entry);
   return next.toSorted((left, right) => {
@@ -1850,7 +2068,9 @@ type FeedSidebarProps = {
   metadata: AppMetadata;
   movingFeedId: string | null;
   searchInput: string;
+  searchMode: EntrySearchRetrieval;
   onSearchInputChange: (value: string) => void;
+  onSearchModeChange: (retrieval: EntrySearchRetrieval) => void;
   onSearchSubmit: (event: FormEvent<HTMLFormElement>) => void;
   onCreateRootFolder: () => void;
   onFolderAction: (state: FolderDialogState) => void;
@@ -1923,18 +2143,20 @@ function FeedSidebar(props: FeedSidebarProps): ReactElement {
       </div>
 
       <div className="px-3.5 pb-3 pt-1">
-        <form className="flex items-center gap-2" onSubmit={props.onSearchSubmit} role="search">
+        <form className="space-y-2" onSubmit={props.onSearchSubmit} role="search">
           <label className="sr-only" htmlFor="saved-entry-search">
             搜索已保存文章
           </label>
-          <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md border bg-background px-2.5">
+          <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md border bg-background px-2.5 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30">
             <SearchIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
             <input
               className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground placeholder:text-muted-foreground focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
+              autoComplete="off"
               disabled={!props.canAddFeed}
               id="saved-entry-search"
+              name="saved-entry-search"
               onChange={(event) => props.onSearchInputChange(event.target.value)}
-              placeholder="搜索订阅或文章"
+              placeholder="搜索订阅或文章…"
               type="search"
               value={props.searchInput}
             />
@@ -1943,24 +2165,51 @@ function FeedSidebar(props: FeedSidebarProps): ReactElement {
                 ⌘K
               </kbd>
             ) : (
-              <button
+              <Button
                 aria-label="清空搜索"
-                className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted"
+                className="size-5 text-muted-foreground"
                 onClick={() => props.onSearchInputChange('')}
+                size="icon-sm"
                 type="button"
+                variant="ghost"
               >
                 <XIcon aria-hidden="true" className="size-3" />
-              </button>
+              </Button>
             )}
           </div>
-          <button
-            aria-label="提交搜索"
-            className="sr-only"
-            disabled={!props.canAddFeed || props.searchInput.trim().length === 0}
-            type="submit"
-          >
-            提交搜索
-          </button>
+          <div className="flex items-center gap-2">
+            <label
+              className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground"
+              htmlFor="search-mode"
+            >
+              模式
+            </label>
+            <Select
+              disabled={!props.canAddFeed}
+              onValueChange={(value) => props.onSearchModeChange(parseEntrySearchRetrieval(value))}
+              value={props.searchMode}
+            >
+              <SelectTrigger aria-label="搜索模式" className="h-7 min-w-0 flex-1 text-xs" id="search-mode">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  <SelectItem value="lexical">词法</SelectItem>
+                  <SelectItem value="semantic">语义</SelectItem>
+                  <SelectItem value="hybrid">混合</SelectItem>
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+            <Button
+              aria-label="提交搜索"
+              disabled={!props.canAddFeed || props.searchInput.trim().length === 0}
+              size="sm"
+              type="submit"
+              variant="secondary"
+            >
+              搜索
+            </Button>
+          </div>
         </form>
       </div>
 
@@ -2470,6 +2719,10 @@ type EntryListPaneProps = {
   batchCommandNotice: Notice | null;
   commandFailure: ReadingCommandFailure | null;
   entries: ReadingEntry[];
+  searchHits: Map<string, AdvancedSearchHit>;
+  searchStatus: AdvancedSearchStatus | null;
+  searchStatusError: Notice | null;
+  searchRebuildError: Notice | null;
   error: Notice | null;
   feed: Feed | null;
   folder: Folder | null;
@@ -2479,6 +2732,7 @@ type EntryListPaneProps = {
   isLoadingMore: boolean;
   isBatchCommandPending: boolean;
   isRefreshing: boolean;
+  isRebuildingSearch: boolean;
   nextCursor: string | null;
   notice: Notice | null;
   onLoadMore: () => void;
@@ -2486,6 +2740,7 @@ type EntryListPaneProps = {
   onCommandEntry: (entry: ReadingEntry, command: ReadingEntryCommand['command']) => void;
   onMarkAllRead: (() => void) | null;
   onRefresh: (() => void) | null;
+  onRebuildSearch: () => void;
   onRetry: () => void;
   onSelectEntry: (entry: ReadingEntry) => void;
   onToggleEntrySelection: (entryId: string) => void;
@@ -2510,6 +2765,10 @@ type EntryListPaneProps = {
 };
 
 function EntryListPane(props: EntryListPaneProps): ReactElement {
+  const searchCapability =
+    props.selection.kind === 'search' && props.searchStatus !== null
+      ? props.searchStatus[props.selection.retrieval]
+      : null;
   const title =
     props.selection.kind === 'search'
       ? `搜索：${props.selection.query}`
@@ -2532,7 +2791,12 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
       <header className="flex min-h-[66px] items-start gap-3 border-b px-5 py-3.5">
         <div className="min-w-0 flex-1">
           <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Reading</div>
-          <h1 className="truncate font-serif text-xl font-semibold tracking-[-0.02em]">{title}</h1>
+          <div className="flex min-w-0 items-center gap-2">
+            <h1 className="truncate font-serif text-xl font-semibold tracking-[-0.02em]">{title}</h1>
+            {props.selection.kind === 'search' ? (
+              <Badge variant="outline">{searchModeLabel(props.selection.retrieval)}</Badge>
+            ) : null}
+          </div>
         </div>
         <div className="flex shrink-0 gap-1">
           {props.timelineHasNewerEntries ? (
@@ -2607,7 +2871,29 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
           <NoticeAlert notice={props.readingCountsError} />
         </div>
       )}
-      {props.error === null ? null : (
+      {props.selection.kind !== 'search' || searchCapability === null || searchCapability.status === 'ready' ? null : (
+        <div className="border-b p-3">
+          <SearchCapabilityAlert
+            capability={searchCapability}
+            dirtyEntryCount={props.searchStatus?.dirtyEntryCount ?? 0}
+            isRebuilding={props.isRebuildingSearch}
+            onRebuild={props.onRebuildSearch}
+            retrieval={props.selection.retrieval}
+          />
+        </div>
+      )}
+      {props.searchStatusError === null ? null : (
+        <div className="border-b p-3">
+          <NoticeAlert notice={props.searchStatusError} />
+        </div>
+      )}
+      {props.searchRebuildError === null ? null : (
+        <div className="border-b p-3">
+          <NoticeAlert notice={props.searchRebuildError} />
+        </div>
+      )}
+      {props.error === null ||
+      (props.selection.kind === 'search' && searchCapability !== null && searchCapability.status !== 'ready') ? null : (
         <div className="border-b p-3">
           <NoticeAlert notice={props.error} />
           <Button className="mt-2" onClick={props.onRetry} size="sm" variant="outline">
@@ -2618,7 +2904,20 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
       )}
 
       <ScrollArea className="min-h-0 flex-1" viewportRef={props.scrollContainerRef}>
-        {props.isLoading ? (
+        {props.selection.kind === 'search' && searchCapability !== null && searchCapability.status !== 'ready' ? (
+          <div className="flex min-h-full flex-col items-center justify-center px-8 py-12 text-center text-muted-foreground">
+            {searchCapability.status === 'building' ? (
+              <Spinner className="size-6" />
+            ) : (
+              <TriangleAlertIcon aria-hidden="true" className="size-7" />
+            )}
+            <p className="mt-4 max-w-xs text-sm leading-6">
+              {searchCapability.status === 'building'
+                ? '当前 generation 完成发布后，结果会自动刷新。'
+                : '当前模式没有可安全返回的索引结果。'}
+            </p>
+          </div>
+        ) : props.isLoading ? (
           <EntryListSkeleton isSearch={props.selection.kind === 'search'} />
         ) : props.entries.length === 0 ? (
           <EntryListEmpty
@@ -2665,6 +2964,9 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
                     </h2>
                     {entry.summary === null ? null : (
                       <p className="mt-1.5 line-clamp-2 text-xs leading-5 text-muted-foreground">{entry.summary}</p>
+                    )}
+                    {props.selection.kind !== 'search' ? null : (
+                      <SearchHitExplanation hit={props.searchHits.get(entry.id) ?? null} />
                     )}
                     <div className="mt-2.5 flex items-center gap-2 font-mono text-[10px] text-muted-foreground">
                       <span>{state.isRead ? '已读' : '未读'}</span>
@@ -2731,6 +3033,91 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
   );
 }
 
+function SearchCapabilityAlert({
+  capability,
+  dirtyEntryCount,
+  isRebuilding,
+  onRebuild,
+  retrieval,
+}: {
+  capability: AdvancedSearchStatus['lexical'];
+  dirtyEntryCount: number;
+  isRebuilding: boolean;
+  onRebuild: () => void;
+  retrieval: EntrySearchRetrieval;
+}): ReactElement {
+  const mode = searchModeLabel(retrieval);
+  if (capability.status === 'building') {
+    return (
+      <Alert>
+        <Spinner />
+        <AlertTitle>{isRebuilding ? `正在重建${mode}索引` : `${mode}索引构建中`}</AlertTitle>
+        <AlertDescription>
+          {dirtyEntryCount === 0
+            ? '正在校验并发布当前索引 generation，完成前不会返回旧索引结果。'
+            : `还有 ${dirtyEntryCount} 篇文章等待进入当前索引 generation。`}
+        </AlertDescription>
+      </Alert>
+    );
+  }
+
+  const error = capability.error;
+  return (
+    <Alert variant="destructive">
+      <TriangleAlertIcon aria-hidden="true" />
+      <AlertTitle>{capability.status === 'failed' ? `${mode}索引构建失败` : `${mode}搜索不可用`}</AlertTitle>
+      <AlertDescription>
+        <p>{error?.message ?? `${mode}搜索没有可用的本地索引。`}</p>
+        {error === null ? null : <p className="mt-2 font-mono text-[10px]">request {error.requestId}</p>}
+        {capability.status !== 'failed' ? null : (
+          <Button
+            className="mt-3"
+            disabled={isRebuilding}
+            onClick={onRebuild}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            {isRebuilding ? <Spinner aria-hidden="true" /> : <RefreshCwIcon aria-hidden="true" />}
+            {isRebuilding ? '正在重建…' : '重建搜索索引'}
+          </Button>
+        )}
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+function SearchHitExplanation({ hit }: { hit: AdvancedSearchHit | null }): ReactElement | null {
+  if (hit === null) return null;
+  const lexical = hit.ranking.lexical;
+  const semantic = hit.ranking.semantic;
+  const excerpt = lexical?.excerpt ?? semantic?.bestChunk.excerpt ?? null;
+  return (
+    <div
+      aria-label={`搜索解释 排名 ${hit.ranking.overallRank}`}
+      className="mt-2.5 rounded-md border bg-muted/35 px-2.5 py-2"
+    >
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Badge className="tabular-nums" variant="secondary">
+          排名 {hit.ranking.overallRank}
+        </Badge>
+        {lexical === null ? null : (
+          <Badge className="tabular-nums" variant="outline">
+            词法 {lexical.matchedFields.map(searchFieldLabel).join('、')} · #{lexical.rank}
+          </Badge>
+        )}
+        {semantic === null ? null : (
+          <Badge className="tabular-nums" variant="outline">
+            语义 {searchSimilarityFormatter.format(semantic.cosineSimilarity)} · #{semantic.rank}
+          </Badge>
+        )}
+        {hit.filterTrace === null ? null : <Badge variant="outline">筛选条件已匹配</Badge>}
+      </div>
+      {excerpt === null ? null : <p className="mt-1.5 line-clamp-2 text-xs leading-5 text-foreground/80">{excerpt}</p>}
+    </div>
+  );
+}
+
 function EntryListEmpty({
   searchQuery,
   showAddFeed,
@@ -2744,9 +3131,9 @@ function EntryListEmpty({
       <h2 className="mt-5 font-serif text-2xl font-semibold tracking-[-0.025em]">
         {searchQuery === null ? '还没有可阅读的条目' : '没有匹配的本地文章'}
       </h2>
-      <p className="mt-2 max-w-xs text-sm leading-6 text-muted-foreground">
+      <p className="mt-2 max-w-xs break-words text-sm leading-6 text-muted-foreground">
         {searchQuery !== null
-          ? `没有已保存文章包含“${searchQuery}”。`
+          ? `没有找到符合“${searchQuery}”的本地文章。`
           : showAddFeed
             ? '添加一份公开 Feed，真实内容会保存在本地数据库中。'
             : '这个范围当前没有保存的条目。'}

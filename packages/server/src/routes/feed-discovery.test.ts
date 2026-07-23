@@ -6,6 +6,7 @@ import type { FolderRepository } from '../db/folder-repository';
 import { FeedDiscoveryServiceError, type FeedDiscoveryService } from '../feed/discovery-service';
 import { FeedFetchError } from '../feed/fetcher';
 import type { FeedService } from '../feed/service';
+import type { ContentService } from '../content/service';
 import type { Logger } from '../lib/logger';
 import type { MediaService } from '../media/service';
 import type { OpmlService } from '../opml/service';
@@ -123,6 +124,7 @@ function createDiscoveryApp(feedDiscoveryService: FeedDiscoveryService, localApi
   return createApp({
     config,
     logger: noopLogger,
+    contentService: {} as ContentService,
     feedDiscoveryService,
     feedService: {} as FeedService,
     folderRepository: {} as FolderRepository,

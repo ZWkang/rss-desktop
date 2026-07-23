@@ -1,3 +1,5 @@
+import { ADVANCED_SEARCH_CONFIG_HASH } from '../advanced-search/constants';
+
 export const INITIAL_SCHEMA_MIGRATION_ID = '001_repository_foundation';
 
 export const SCHEMA_MIGRATIONS_TABLE_SQL = `
@@ -199,6 +201,376 @@ export const ENTRY_REVISION_SQL: readonly string[] = [
   `,
 ];
 
+export const ENTRY_WEB_CONTENT_MIGRATION_ID = '011_entry_web_content';
+
+export const ENTRY_WEB_CONTENT_SQL: readonly string[] = [
+  `
+  CREATE TABLE entry_content_snapshots (
+    id TEXT PRIMARY KEY,
+    entry_id TEXT NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
+    base_revision_id TEXT NOT NULL REFERENCES entry_revisions(id) ON DELETE CASCADE,
+    extractor_version TEXT NOT NULL CHECK (length(extractor_version) > 0),
+    source_url TEXT NOT NULL CHECK (length(source_url) > 0),
+    final_url TEXT NOT NULL CHECK (length(final_url) > 0),
+    title TEXT,
+    byline TEXT,
+    excerpt TEXT,
+    content_html TEXT NOT NULL CHECK (length(content_html) > 0),
+    content_text TEXT NOT NULL CHECK (length(content_text) > 0),
+    content_hash TEXT NOT NULL CHECK (
+      length(content_hash) = 64
+      AND content_hash NOT GLOB '*[^0-9a-f]*'
+    ),
+    extracted_at_ms INTEGER NOT NULL CHECK (extracted_at_ms >= 0),
+    UNIQUE(base_revision_id, extractor_version, content_hash),
+    UNIQUE(id, entry_id, base_revision_id)
+  )
+  `,
+  `
+  CREATE TABLE entry_content_extraction_states (
+    base_revision_id TEXT PRIMARY KEY REFERENCES entry_revisions(id) ON DELETE CASCADE,
+    entry_id TEXT NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
+    status TEXT NOT NULL CHECK (status IN ('succeeded', 'failed')),
+    last_extractor_version TEXT NOT NULL CHECK (length(last_extractor_version) > 0),
+    last_attempted_at_ms INTEGER NOT NULL CHECK (last_attempted_at_ms >= 0),
+    last_http_status INTEGER CHECK (last_http_status BETWEEN 100 AND 599),
+    last_error_code TEXT,
+    last_error_message TEXT,
+    latest_snapshot_id TEXT,
+    FOREIGN KEY (latest_snapshot_id, entry_id, base_revision_id)
+      REFERENCES entry_content_snapshots(id, entry_id, base_revision_id),
+    CHECK (
+      (status = 'succeeded'
+        AND last_error_code IS NULL
+        AND last_error_message IS NULL
+        AND latest_snapshot_id IS NOT NULL)
+      OR
+      (status = 'failed'
+        AND last_error_code IS NOT NULL
+        AND length(last_error_code) > 0
+        AND last_error_message IS NOT NULL
+        AND length(last_error_message) > 0)
+    )
+  )
+  `,
+  `
+  CREATE INDEX entry_content_snapshots_entry_order_idx
+    ON entry_content_snapshots(entry_id, extracted_at_ms DESC, id DESC)
+  `,
+  `
+  CREATE INDEX entry_content_snapshots_revision_order_idx
+    ON entry_content_snapshots(base_revision_id, extracted_at_ms DESC, id DESC)
+  `,
+  `
+  CREATE TRIGGER entry_content_snapshots_revision_owner_insert
+  BEFORE INSERT ON entry_content_snapshots
+  WHEN NOT EXISTS (
+    SELECT 1 FROM entry_revisions
+    WHERE id = NEW.base_revision_id AND entry_id = NEW.entry_id
+  )
+  BEGIN
+    SELECT RAISE(ABORT, 'entry content snapshot revision owner mismatch');
+  END
+  `,
+  `
+  CREATE TRIGGER entry_content_snapshots_revision_owner_update
+  BEFORE UPDATE OF entry_id, base_revision_id ON entry_content_snapshots
+  WHEN NOT EXISTS (
+    SELECT 1 FROM entry_revisions
+    WHERE id = NEW.base_revision_id AND entry_id = NEW.entry_id
+  )
+  BEGIN
+    SELECT RAISE(ABORT, 'entry content snapshot revision owner mismatch');
+  END
+  `,
+  `
+  CREATE TRIGGER entry_content_states_revision_owner_insert
+  BEFORE INSERT ON entry_content_extraction_states
+  WHEN NOT EXISTS (
+    SELECT 1 FROM entry_revisions
+    WHERE id = NEW.base_revision_id AND entry_id = NEW.entry_id
+  )
+  BEGIN
+    SELECT RAISE(ABORT, 'entry content state revision owner mismatch');
+  END
+  `,
+  `
+  CREATE TRIGGER entry_content_states_revision_owner_update
+  BEFORE UPDATE OF entry_id, base_revision_id ON entry_content_extraction_states
+  WHEN NOT EXISTS (
+    SELECT 1 FROM entry_revisions
+    WHERE id = NEW.base_revision_id AND entry_id = NEW.entry_id
+  )
+  BEGIN
+    SELECT RAISE(ABORT, 'entry content state revision owner mismatch');
+  END
+  `,
+];
+
+export const TAG_ORGANIZATION_MIGRATION_ID = '012_tags_organization';
+
+export const TAG_ORGANIZATION_SQL: readonly string[] = [
+  `
+  CREATE TABLE tags (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL CHECK (length(name) > 0),
+    normalized_name TEXT NOT NULL UNIQUE CHECK (length(normalized_name) > 0),
+    version INTEGER NOT NULL CHECK (version >= 1),
+    created_at_ms INTEGER NOT NULL CHECK (created_at_ms >= 0),
+    updated_at_ms INTEGER NOT NULL CHECK (updated_at_ms >= 0)
+  )
+  `,
+  `
+  CREATE TABLE entry_tag_assignments (
+    entry_id TEXT NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
+    tag_id TEXT NOT NULL REFERENCES tags(id) ON DELETE RESTRICT,
+    assigned_at_ms INTEGER NOT NULL CHECK (assigned_at_ms >= 0),
+    PRIMARY KEY (entry_id, tag_id)
+  )
+  `,
+  `
+  CREATE TABLE feed_default_tags (
+    feed_id TEXT NOT NULL REFERENCES feeds(id) ON DELETE CASCADE,
+    tag_id TEXT NOT NULL REFERENCES tags(id) ON DELETE RESTRICT,
+    created_at_ms INTEGER NOT NULL CHECK (created_at_ms >= 0),
+    PRIMARY KEY (feed_id, tag_id)
+  )
+  `,
+  `
+  CREATE INDEX entry_tag_assignments_tag_entry_idx
+    ON entry_tag_assignments(tag_id, entry_id)
+  `,
+  `
+  CREATE INDEX feed_default_tags_tag_feed_idx
+    ON feed_default_tags(tag_id, feed_id)
+  `,
+];
+
+export const ADVANCED_SEARCH_MIGRATION_ID = '013_advanced_search';
+
+export const ADVANCED_SEARCH_SQL: readonly string[] = [
+  `
+  CREATE TABLE entry_search_index_state (
+    singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1),
+    fact_revision INTEGER NOT NULL CHECK (fact_revision >= 0),
+    document_revision INTEGER NOT NULL CHECK (document_revision >= 0),
+    next_build_number INTEGER NOT NULL CHECK (next_build_number >= 1),
+    active_lexical_build_generation TEXT,
+    active_lexical_document_revision INTEGER CHECK (
+      active_lexical_document_revision IS NULL OR active_lexical_document_revision >= 0
+    ),
+    target_lexical_build_generation TEXT,
+    lexical_status TEXT NOT NULL CHECK (lexical_status IN ('building', 'ready', 'failed', 'unavailable')),
+    lexical_error_code TEXT,
+    lexical_error_message TEXT,
+    lexical_error_request_id TEXT,
+    active_semantic_build_generation TEXT,
+    active_semantic_document_revision INTEGER CHECK (
+      active_semantic_document_revision IS NULL OR active_semantic_document_revision >= 0
+    ),
+    target_semantic_build_generation TEXT,
+    semantic_status TEXT NOT NULL CHECK (semantic_status IN ('building', 'ready', 'failed', 'unavailable')),
+    semantic_error_code TEXT,
+    semantic_error_message TEXT,
+    semantic_error_request_id TEXT,
+    config_hash TEXT NOT NULL CHECK (
+      length(config_hash) = 64
+      AND config_hash NOT GLOB '*[^0-9a-f]*'
+    ),
+    updated_at_ms INTEGER NOT NULL CHECK (updated_at_ms >= 0),
+    CHECK (
+      (lexical_status IN ('building', 'ready')
+        AND lexical_error_code IS NULL
+        AND lexical_error_message IS NULL
+        AND lexical_error_request_id IS NULL)
+      OR
+      (lexical_status IN ('failed', 'unavailable')
+        AND lexical_error_code IS NOT NULL
+        AND length(lexical_error_code) > 0
+        AND lexical_error_message IS NOT NULL
+        AND length(lexical_error_message) > 0
+        AND lexical_error_request_id IS NOT NULL
+        AND length(lexical_error_request_id) > 0)
+    ),
+    CHECK (
+      (semantic_status IN ('building', 'ready')
+        AND semantic_error_code IS NULL
+        AND semantic_error_message IS NULL
+        AND semantic_error_request_id IS NULL)
+      OR
+      (semantic_status IN ('failed', 'unavailable')
+        AND semantic_error_code IS NOT NULL
+        AND length(semantic_error_code) > 0
+        AND semantic_error_message IS NOT NULL
+        AND length(semantic_error_message) > 0
+        AND semantic_error_request_id IS NOT NULL
+        AND length(semantic_error_request_id) > 0)
+    ),
+    CHECK (
+      (lexical_status = 'ready'
+        AND active_lexical_build_generation IS NOT NULL
+        AND active_lexical_document_revision IS NOT NULL
+        AND target_lexical_build_generation IS NULL)
+      OR lexical_status <> 'ready'
+    ),
+    CHECK (
+      (semantic_status = 'ready'
+        AND active_semantic_build_generation IS NOT NULL
+        AND active_semantic_document_revision IS NOT NULL
+        AND target_semantic_build_generation IS NULL)
+      OR semantic_status <> 'ready'
+    )
+  )
+  `,
+  `
+  CREATE TABLE entry_search_dirty_entries (
+    entry_id TEXT PRIMARY KEY REFERENCES entries(id) ON DELETE CASCADE,
+    target_document_revision INTEGER NOT NULL CHECK (target_document_revision >= 1),
+    reason TEXT NOT NULL CHECK (
+      reason IN (
+        'entry-created',
+        'entry-revised',
+        'effective-content-changed',
+        'feed-title-changed',
+        'tag-renamed',
+        'tag-assignment-changed',
+        'config-changed',
+        'integrity-rebuild'
+      )
+    ),
+    queued_at_ms INTEGER NOT NULL CHECK (queued_at_ms >= 0)
+  )
+  `,
+  `
+  CREATE TABLE entry_search_index_documents (
+    build_generation TEXT NOT NULL,
+    entry_id TEXT NOT NULL,
+    base_revision_id TEXT NOT NULL,
+    content_snapshot_id TEXT,
+    content_kind TEXT NOT NULL CHECK (
+      content_kind IN ('web', 'feed-html', 'feed-text', 'summary', 'metadata-only')
+    ),
+    source_hash TEXT NOT NULL CHECK (
+      length(source_hash) = 64
+      AND source_hash NOT GLOB '*[^0-9a-f]*'
+    ),
+    tag_ids_json TEXT NOT NULL CHECK (json_valid(tag_ids_json)),
+    title_text TEXT NOT NULL,
+    author_text TEXT NOT NULL,
+    feed_title_text TEXT NOT NULL,
+    summary_text TEXT NOT NULL,
+    body_text TEXT NOT NULL,
+    tags_text TEXT NOT NULL,
+    title_tokens TEXT NOT NULL,
+    author_tokens TEXT NOT NULL,
+    feed_title_tokens TEXT NOT NULL,
+    summary_tokens TEXT NOT NULL,
+    body_tokens TEXT NOT NULL,
+    tags_tokens TEXT NOT NULL,
+    PRIMARY KEY (build_generation, entry_id)
+  )
+  `,
+  `
+  CREATE INDEX entry_search_index_documents_entry_idx
+    ON entry_search_index_documents(entry_id, build_generation)
+  `,
+  `
+  CREATE VIRTUAL TABLE entry_search_lexical_fts USING fts5(
+    build_generation UNINDEXED,
+    entry_id UNINDEXED,
+    title,
+    author,
+    feed_title,
+    summary,
+    body,
+    tags,
+    tokenize = 'unicode61 remove_diacritics 2'
+  )
+  `,
+  `
+  CREATE TABLE entry_search_embedding_chunks (
+    build_generation TEXT NOT NULL,
+    chunk_id TEXT NOT NULL,
+    entry_id TEXT NOT NULL,
+    ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
+    base_revision_id TEXT NOT NULL,
+    content_snapshot_id TEXT,
+    body_token_start INTEGER NOT NULL CHECK (body_token_start >= 0),
+    body_token_end INTEGER NOT NULL CHECK (body_token_end >= body_token_start),
+    text_hash TEXT NOT NULL CHECK (
+      length(text_hash) = 64
+      AND text_hash NOT GLOB '*[^0-9a-f]*'
+    ),
+    excerpt_text TEXT NOT NULL,
+    model_id TEXT NOT NULL,
+    model_revision TEXT NOT NULL,
+    config_hash TEXT NOT NULL CHECK (
+      length(config_hash) = 64
+      AND config_hash NOT GLOB '*[^0-9a-f]*'
+    ),
+    embedding BLOB NOT NULL CHECK (length(embedding) = 2048),
+    PRIMARY KEY (build_generation, chunk_id),
+    UNIQUE (build_generation, entry_id, ordinal),
+    FOREIGN KEY (build_generation, entry_id)
+      REFERENCES entry_search_index_documents(build_generation, entry_id)
+      ON DELETE CASCADE
+  )
+  `,
+  `
+  CREATE INDEX entry_search_embedding_chunks_entry_idx
+    ON entry_search_embedding_chunks(build_generation, entry_id, ordinal)
+  `,
+  `
+  INSERT INTO entry_search_index_state (
+    singleton_id,
+    fact_revision,
+    document_revision,
+    next_build_number,
+    lexical_status,
+    semantic_status,
+    config_hash,
+    updated_at_ms
+  )
+  SELECT
+    1,
+    CASE WHEN EXISTS (SELECT 1 FROM entries) THEN 1 ELSE 0 END,
+    CASE WHEN EXISTS (SELECT 1 FROM entries) THEN 1 ELSE 0 END,
+    1,
+    'building',
+    'building',
+    '${ADVANCED_SEARCH_CONFIG_HASH}',
+    CAST(unixepoch('subsec') * 1000 AS INTEGER)
+  `,
+  `
+  INSERT INTO entry_search_dirty_entries (
+    entry_id,
+    target_document_revision,
+    reason,
+    queued_at_ms
+  )
+  SELECT
+    entries.id,
+    state.document_revision,
+    'config-changed',
+    state.updated_at_ms
+  FROM entries
+  CROSS JOIN entry_search_index_state AS state
+  `,
+  `
+  CREATE TRIGGER entry_search_entries_delete_revision
+  AFTER DELETE ON entries
+  BEGIN
+    UPDATE entry_search_index_state
+    SET fact_revision = fact_revision + 1,
+        document_revision = document_revision + 1,
+        lexical_status = CASE WHEN lexical_status = 'ready' THEN 'building' ELSE lexical_status END,
+        semantic_status = CASE WHEN semantic_status = 'ready' THEN 'building' ELSE semantic_status END,
+        updated_at_ms = CAST(unixepoch('subsec') * 1000 AS INTEGER)
+    WHERE singleton_id = 1;
+  END
+  `,
+];
+
 export type SchemaMigration = {
   id: string;
   statements: readonly string[];
@@ -215,4 +587,7 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
   { id: READING_POSITION_MIGRATION_ID, statements: READING_POSITION_SQL },
   { id: ENTRY_SEARCH_DOCUMENT_MIGRATION_ID, statements: ENTRY_SEARCH_DOCUMENT_SQL },
   { id: ENTRY_REVISION_MIGRATION_ID, statements: ENTRY_REVISION_SQL },
+  { id: ENTRY_WEB_CONTENT_MIGRATION_ID, statements: ENTRY_WEB_CONTENT_SQL },
+  { id: TAG_ORGANIZATION_MIGRATION_ID, statements: TAG_ORGANIZATION_SQL },
+  { id: ADVANCED_SEARCH_MIGRATION_ID, statements: ADVANCED_SEARCH_SQL },
 ];

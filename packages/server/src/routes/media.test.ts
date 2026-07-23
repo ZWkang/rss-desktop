@@ -6,7 +6,9 @@ import { apiErrorResponseSchema, mediaCacheResponseSchema } from '@agent-collab/
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
 import { createApp } from '../app';
+import { createContentService } from '../content/service';
 import { createDatabase, type AgentCollabDatabase } from '../db/client';
+import { createContentRepository } from '../db/content-repository';
 import { createFeedRepository } from '../db/feed-repository';
 import { createFolderRepository } from '../db/folder-repository';
 import { createReadingRepository } from '../db/reading-repository';
@@ -66,6 +68,7 @@ beforeEach(() => {
   app = createApp({
     config,
     logger: noopLogger,
+    contentService: createContentService({ repository: createContentRepository(database.connection) }),
     feedDiscoveryService: createFeedDiscoveryService(),
     feedService,
     folderRepository,

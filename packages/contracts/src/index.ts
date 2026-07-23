@@ -250,6 +250,245 @@ export const entryRevisionDetailActionResultSchema = z.union([
   apiErrorResponseSchema,
 ]);
 
+const contentHttpUrlSchema = z.url().refine((value) => {
+  if (!URL.canParse(value)) return false;
+  const url = new URL(value);
+  return (
+    (url.protocol === 'http:' || url.protocol === 'https:') && url.username.length === 0 && url.password.length === 0
+  );
+}, 'Expected an HTTP(S) URL without embedded credentials');
+
+export const contentErrorCodeSchema = z.enum([
+  'CONTENT_ENTRY_NOT_FOUND',
+  'CONTENT_SOURCE_URL_MISSING',
+  'CONTENT_URL_BLOCKED',
+  'CONTENT_REDIRECT_BLOCKED',
+  'CONTENT_FETCH_FAILED',
+  'CONTENT_HTTP_ERROR',
+  'CONTENT_TYPE_BLOCKED',
+  'CONTENT_TOO_LARGE',
+  'CONTENT_PARSE_FAILED',
+  'CONTENT_NO_ARTICLE',
+  'CONTENT_BASE_REVISION_CHANGED',
+]);
+
+export const contentErrorSchema = z
+  .object({
+    code: contentErrorCodeSchema,
+    message: z.string().min(1),
+  })
+  .strict();
+
+export const entryContentSnapshotSchema = z
+  .object({
+    id: z.string().min(1),
+    entryId: z.string().min(1),
+    baseRevisionId: z.string().min(1),
+    extractorVersion: z.string().min(1),
+    sourceUrl: contentHttpUrlSchema,
+    finalUrl: contentHttpUrlSchema,
+    title: z.string().min(1).nullable(),
+    byline: z.string().min(1).nullable(),
+    excerpt: z.string().min(1).nullable(),
+    contentHtml: z.string().min(1),
+    contentText: z.string().min(1),
+    contentHash: z
+      .string()
+      .length(64)
+      .regex(/^[0-9a-f]{64}$/),
+    extractedAtMs: unixTimestampMsSchema,
+  })
+  .strict();
+
+const notRequestedContentExtractionStateSchema = z
+  .object({
+    status: z.literal('not-requested'),
+    baseRevisionId: z.string().min(1),
+    currentExtractorVersion: z.string().min(1),
+    latestSnapshot: z.null(),
+  })
+  .strict();
+
+const succeededContentExtractionStateSchema = z
+  .object({
+    status: z.literal('succeeded'),
+    baseRevisionId: z.string().min(1),
+    lastExtractorVersion: z.string().min(1),
+    lastAttemptedAtMs: unixTimestampMsSchema,
+    lastHttpStatus: z.number().int().min(100).max(599).nullable(),
+    latestSnapshot: entryContentSnapshotSchema,
+  })
+  .strict();
+
+const failedContentExtractionStateSchema = z
+  .object({
+    status: z.literal('failed'),
+    baseRevisionId: z.string().min(1),
+    lastExtractorVersion: z.string().min(1),
+    lastAttemptedAtMs: unixTimestampMsSchema,
+    lastHttpStatus: z.number().int().min(100).max(599).nullable(),
+    lastError: contentErrorSchema,
+    latestSnapshot: entryContentSnapshotSchema.nullable(),
+  })
+  .strict();
+
+export const entryContentExtractionStateSchema = z
+  .discriminatedUnion('status', [
+    notRequestedContentExtractionStateSchema,
+    succeededContentExtractionStateSchema,
+    failedContentExtractionStateSchema,
+  ])
+  .superRefine((state, context) => {
+    if (state.latestSnapshot !== null && state.latestSnapshot.baseRevisionId !== state.baseRevisionId) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Latest content snapshot must belong to the extraction state base revision',
+        path: ['latestSnapshot', 'baseRevisionId'],
+      });
+    }
+  });
+
+export const entryEffectiveContentSchema = z.discriminatedUnion('source', [
+  z
+    .object({
+      source: z.literal('web-snapshot'),
+      contentHtml: z.string().min(1),
+      contentText: z.string().min(1),
+      snapshotId: z.string().min(1),
+    })
+    .strict(),
+  z
+    .object({
+      source: z.literal('feed-html'),
+      contentHtml: z.string().min(1),
+      contentText: z.string().min(1).nullable(),
+      snapshotId: z.null(),
+    })
+    .strict(),
+  z
+    .object({
+      source: z.literal('feed-text'),
+      contentHtml: z.null(),
+      contentText: z.string().min(1),
+      snapshotId: z.null(),
+    })
+    .strict(),
+  z
+    .object({
+      source: z.literal('feed-summary'),
+      contentHtml: z.null(),
+      contentText: z.string().min(1),
+      snapshotId: z.null(),
+    })
+    .strict(),
+  z
+    .object({
+      source: z.literal('none'),
+      contentHtml: z.null(),
+      contentText: z.null(),
+      snapshotId: z.null(),
+    })
+    .strict(),
+]);
+
+export const entryContentDetailSchema = z
+  .object({
+    entryId: z.string().min(1),
+    baseRevisionId: z.string().min(1),
+    currentExtractorVersion: z.string().min(1),
+    sourceUrl: contentHttpUrlSchema.nullable(),
+    extractionState: entryContentExtractionStateSchema,
+    effectiveContent: entryEffectiveContentSchema,
+  })
+  .strict()
+  .superRefine((detail, context) => {
+    if (detail.extractionState.baseRevisionId !== detail.baseRevisionId) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Extraction state must belong to the detail base revision',
+        path: ['extractionState', 'baseRevisionId'],
+      });
+    }
+    if (
+      detail.extractionState.status === 'not-requested' &&
+      detail.extractionState.currentExtractorVersion !== detail.currentExtractorVersion
+    ) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Not-requested state must expose the current extractor version',
+        path: ['extractionState', 'currentExtractorVersion'],
+      });
+    }
+
+    const latestSnapshot = detail.extractionState.latestSnapshot;
+    if (
+      latestSnapshot !== null &&
+      (latestSnapshot.entryId !== detail.entryId || latestSnapshot.baseRevisionId !== detail.baseRevisionId)
+    ) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Latest content snapshot must belong to the detail Entry and base revision',
+        path: ['extractionState', 'latestSnapshot'],
+      });
+    }
+    if (latestSnapshot !== null && detail.effectiveContent.source !== 'web-snapshot') {
+      context.addIssue({
+        code: 'custom',
+        message: 'A latest web snapshot must be the effective content source',
+        path: ['effectiveContent', 'source'],
+      });
+    }
+    if (detail.effectiveContent.source === 'web-snapshot') {
+      if (latestSnapshot === null || latestSnapshot.id !== detail.effectiveContent.snapshotId) {
+        context.addIssue({
+          code: 'custom',
+          message: 'Effective web content must reference the latest snapshot',
+          path: ['effectiveContent', 'snapshotId'],
+        });
+      } else if (
+        detail.effectiveContent.contentHtml !== latestSnapshot.contentHtml ||
+        detail.effectiveContent.contentText !== latestSnapshot.contentText
+      ) {
+        context.addIssue({
+          code: 'custom',
+          message: 'Effective web content must match the latest snapshot body',
+          path: ['effectiveContent'],
+        });
+      }
+    }
+  });
+
+export const entryContentDetailResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: entryContentDetailSchema,
+  })
+  .strict();
+
+export const entryContentExtractionStatusSchema = z.enum(['created', 'unchanged']);
+
+export const entryContentExtractionResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: z
+      .object({
+        status: entryContentExtractionStatusSchema,
+        detail: entryContentDetailSchema,
+      })
+      .strict(),
+  })
+  .strict()
+  .refine((response) => response.data.detail.extractionState.status === 'succeeded', {
+    message: 'Successful extraction responses must expose a succeeded extraction state',
+    path: ['data', 'detail', 'extractionState'],
+  });
+
+export const entryContentDetailActionResultSchema = z.union([entryContentDetailResponseSchema, apiErrorResponseSchema]);
+export const entryContentExtractionActionResultSchema = z.union([
+  entryContentExtractionResponseSchema,
+  apiErrorResponseSchema,
+]);
+
 export const createFeedRequestSchema = z.object({
   url: nullableHttpUrlSchema.unwrap(),
 });
@@ -533,11 +772,416 @@ export const readingAnchorWindowActionResultSchema = z.union([
   apiErrorResponseSchema,
 ]);
 
+function codeUnitCompare(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
+function createUniqueNonEmptyIdsSchema(label: string) {
+  return z
+    .array(z.string().min(1))
+    .min(1)
+    .superRefine((ids, context) => {
+      const seen = new Set<string>();
+      for (const [index, id] of ids.entries()) {
+        if (seen.has(id)) {
+          context.addIssue({ code: 'custom', message: `${label} must be unique`, path: [index] });
+        }
+        seen.add(id);
+      }
+    });
+}
+
+const uniqueEntryIdsSchema = createUniqueNonEmptyIdsSchema('Entry ids');
+const canonicalTagIdsRequestSchema = createUniqueNonEmptyIdsSchema('Tag ids').transform((tagIds) =>
+  tagIds.toSorted(codeUnitCompare),
+);
+const canonicalTagIdsResponseSchema = createUniqueNonEmptyIdsSchema('Tag ids').superRefine((tagIds, context) => {
+  for (let index = 1; index < tagIds.length; index += 1) {
+    if (codeUnitCompare(tagIds[index - 1]!, tagIds[index]!) >= 0) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Tag ids must use canonical code-unit order',
+        path: [index],
+      });
+    }
+  }
+});
+
+export const tagSchema = z
+  .object({
+    id: z.string().min(1),
+    name: z.string().min(1),
+    version: z.number().int().positive().safe(),
+    createdAtMs: unixTimestampMsSchema.safe(),
+    updatedAtMs: unixTimestampMsSchema.safe(),
+  })
+  .strict();
+
+export const entryTagAssignmentSchema = z
+  .object({
+    entryId: z.string().min(1),
+    tagId: z.string().min(1),
+    assignedAtMs: unixTimestampMsSchema.safe(),
+  })
+  .strict();
+
+export const feedDefaultTagSchema = z
+  .object({
+    feedId: z.string().min(1),
+    tagId: z.string().min(1),
+    createdAtMs: unixTimestampMsSchema.safe(),
+  })
+  .strict();
+
+export const entryTagItemSchema = z
+  .object({
+    tag: tagSchema,
+    assignment: entryTagAssignmentSchema,
+  })
+  .strict()
+  .refine((value) => value.tag.id === value.assignment.tagId, {
+    message: 'Tag id must match assignment tag id',
+    path: ['assignment', 'tagId'],
+  });
+
+export const feedDefaultTagItemSchema = z
+  .object({
+    tag: tagSchema,
+    defaultTag: feedDefaultTagSchema,
+  })
+  .strict()
+  .refine((value) => value.tag.id === value.defaultTag.tagId, {
+    message: 'Tag id must match Feed default tag id',
+    path: ['defaultTag', 'tagId'],
+  });
+
+export const createTagRequestSchema = z.object({ name: z.string().min(1) }).strict();
+export const renameTagRequestSchema = z
+  .object({
+    name: z.string().min(1),
+    expectedVersion: z.number().int().positive().safe(),
+  })
+  .strict();
+export const deleteTagRequestSchema = z.object({ expectedVersion: z.number().int().positive().safe() }).strict();
+
+export const entryTagCommandSchema = z
+  .object({
+    tagIds: canonicalTagIdsRequestSchema,
+    command: z.enum(['add', 'remove']),
+  })
+  .strict();
+
+export const entryTagBatchCommandSchema = entryTagCommandSchema
+  .extend({
+    entryIds: uniqueEntryIdsSchema,
+  })
+  .strict();
+
+export const feedDefaultTagCommandSchema = z
+  .object({
+    tagIds: canonicalTagIdsRequestSchema,
+    command: z.enum(['add', 'remove']),
+  })
+  .strict();
+
+export const feedDefaultTagBackfillRequestSchema = z.object({ tagIds: canonicalTagIdsRequestSchema }).strict();
+
+export const tagListResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: z
+      .object({
+        tags: z.array(tagSchema).superRefine((tags, context) => {
+          const seen = new Set<string>();
+          for (const [index, item] of tags.entries()) {
+            if (seen.has(item.id)) {
+              context.addIssue({ code: 'custom', message: 'Tag ids must be unique', path: [index, 'id'] });
+            }
+            seen.add(item.id);
+          }
+        }),
+      })
+      .strict(),
+  })
+  .strict();
+
+export const tagMutationResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: z.object({ tag: tagSchema }).strict(),
+  })
+  .strict();
+
+export const deleteTagResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: z
+      .object({
+        tagId: z.string().min(1),
+        expectedVersion: z.number().int().positive().safe(),
+      })
+      .strict(),
+  })
+  .strict();
+
+export const entryTagListResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: z
+      .object({
+        entryId: z.string().min(1),
+        items: z.array(entryTagItemSchema),
+      })
+      .strict()
+      .superRefine((data, context) => {
+        const seen = new Set<string>();
+        for (const [index, item] of data.items.entries()) {
+          if (item.assignment.entryId !== data.entryId) {
+            context.addIssue({
+              code: 'custom',
+              message: 'Assignment entry id must match response entry id',
+              path: ['items', index, 'assignment', 'entryId'],
+            });
+          }
+          if (seen.has(item.tag.id)) {
+            context.addIssue({
+              code: 'custom',
+              message: 'Entry tag ids must be unique',
+              path: ['items', index, 'tag', 'id'],
+            });
+          }
+          seen.add(item.tag.id);
+        }
+      }),
+  })
+  .strict();
+
+export const feedDefaultTagListResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: z
+      .object({
+        feedId: z.string().min(1),
+        items: z.array(feedDefaultTagItemSchema),
+      })
+      .strict()
+      .superRefine((data, context) => {
+        const seen = new Set<string>();
+        for (const [index, item] of data.items.entries()) {
+          if (item.defaultTag.feedId !== data.feedId) {
+            context.addIssue({
+              code: 'custom',
+              message: 'Default tag Feed id must match response Feed id',
+              path: ['items', index, 'defaultTag', 'feedId'],
+            });
+          }
+          if (seen.has(item.tag.id)) {
+            context.addIssue({
+              code: 'custom',
+              message: 'Feed default tag ids must be unique',
+              path: ['items', index, 'tag', 'id'],
+            });
+          }
+          seen.add(item.tag.id);
+        }
+      }),
+  })
+  .strict();
+
+const tagRelationCommandResponseDataSchema = z
+  .object({
+    entryIds: uniqueEntryIdsSchema,
+    tagIds: canonicalTagIdsResponseSchema,
+    command: z.enum(['add', 'remove']),
+    affectedCount: z.number().int().nonnegative().safe(),
+  })
+  .strict()
+  .refine((data) => data.affectedCount <= data.entryIds.length * data.tagIds.length, {
+    message: 'Affected count cannot exceed requested assignment count',
+    path: ['affectedCount'],
+  });
+
+export const entryTagCommandResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: tagRelationCommandResponseDataSchema,
+  })
+  .strict();
+export const entryTagBatchCommandResponseSchema = entryTagCommandResponseSchema;
+
+export const feedDefaultTagCommandResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: z
+      .object({
+        feedId: z.string().min(1),
+        tagIds: canonicalTagIdsResponseSchema,
+        command: z.enum(['add', 'remove']),
+        affectedCount: z.number().int().nonnegative().safe(),
+      })
+      .strict()
+      .refine((data) => data.affectedCount <= data.tagIds.length, {
+        message: 'Affected count cannot exceed requested Feed default count',
+        path: ['affectedCount'],
+      }),
+  })
+  .strict();
+
+export const feedDefaultTagBackfillPreviewResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: z
+      .object({
+        feedId: z.string().min(1),
+        tagIds: canonicalTagIdsResponseSchema,
+        candidateEntryCount: z.number().int().nonnegative().safe(),
+        candidateAssignmentCount: z.number().int().nonnegative().safe(),
+      })
+      .strict()
+      .superRefine((data, context) => {
+        if (
+          data.candidateEntryCount > data.candidateAssignmentCount ||
+          data.candidateAssignmentCount > data.candidateEntryCount * data.tagIds.length
+        ) {
+          context.addIssue({
+            code: 'custom',
+            message: 'Backfill candidate counts must describe real Entry/Tag assignment pairs',
+            path: ['candidateAssignmentCount'],
+          });
+        }
+      }),
+  })
+  .strict();
+
+export const feedDefaultTagBackfillResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: z
+      .object({
+        feedId: z.string().min(1),
+        tagIds: canonicalTagIdsResponseSchema,
+        affectedEntryCount: z.number().int().nonnegative().safe(),
+        affectedAssignmentCount: z.number().int().nonnegative().safe(),
+      })
+      .strict()
+      .superRefine((data, context) => {
+        if (
+          data.affectedEntryCount > data.affectedAssignmentCount ||
+          data.affectedAssignmentCount > data.affectedEntryCount * data.tagIds.length
+        ) {
+          context.addIssue({
+            code: 'custom',
+            message: 'Backfill affected counts must describe real Entry/Tag assignment pairs',
+            path: ['affectedAssignmentCount'],
+          });
+        }
+      }),
+  })
+  .strict();
+
+const tagTypedErrorBaseSchema = z
+  .object({
+    message: z.string().min(1),
+    requestId: z.string().min(1),
+  })
+  .strict();
+
+export const tagNameConflictErrorResponseSchema = z
+  .object({
+    success: z.literal(false),
+    error: tagTypedErrorBaseSchema.extend({
+      code: z.literal('TAG_NAME_CONFLICT'),
+      existingTagId: z.string().min(1),
+    }),
+  })
+  .strict();
+
+export const tagVersionConflictErrorResponseSchema = z
+  .object({
+    success: z.literal(false),
+    error: tagTypedErrorBaseSchema.extend({
+      code: z.literal('TAG_VERSION_CONFLICT'),
+      tagId: z.string().min(1),
+      currentVersion: z.number().int().positive().safe(),
+    }),
+  })
+  .strict();
+
+export const tagInUseErrorResponseSchema = z
+  .object({
+    success: z.literal(false),
+    error: tagTypedErrorBaseSchema.extend({
+      code: z.literal('TAG_IN_USE'),
+      entryAssignmentCount: z.number().int().nonnegative().safe(),
+      feedDefaultCount: z.number().int().nonnegative().safe(),
+    }),
+  })
+  .strict();
+
+export const feedDefaultTagConflictErrorResponseSchema = z
+  .object({
+    success: z.literal(false),
+    error: tagTypedErrorBaseSchema.extend({
+      code: z.literal('FEED_DEFAULT_TAG_CONFLICT'),
+      feedId: z.string().min(1),
+      tagIds: canonicalTagIdsResponseSchema,
+    }),
+  })
+  .strict();
+
+const TAG_TYPED_ERROR_CODES = new Set([
+  'TAG_NAME_CONFLICT',
+  'TAG_VERSION_CONFLICT',
+  'TAG_IN_USE',
+  'FEED_DEFAULT_TAG_CONFLICT',
+]);
+const tagGenericErrorResponseSchema = apiErrorResponseSchema.refine(
+  (response) => !TAG_TYPED_ERROR_CODES.has(response.error.code),
+  {
+    message: 'Typed Tag errors must include their required identity and conflict details',
+    path: ['error'],
+  },
+);
+
+export const tagActionResultSchema = z.union([
+  tagListResponseSchema,
+  tagMutationResponseSchema,
+  deleteTagResponseSchema,
+  tagNameConflictErrorResponseSchema,
+  tagVersionConflictErrorResponseSchema,
+  tagInUseErrorResponseSchema,
+  tagGenericErrorResponseSchema,
+]);
+export const entryTagListActionResultSchema = z.union([entryTagListResponseSchema, tagGenericErrorResponseSchema]);
+export const entryTagCommandActionResultSchema = z.union([
+  entryTagCommandResponseSchema,
+  tagGenericErrorResponseSchema,
+]);
+export const feedDefaultTagListActionResultSchema = z.union([
+  feedDefaultTagListResponseSchema,
+  tagGenericErrorResponseSchema,
+]);
+export const feedDefaultTagCommandActionResultSchema = z.union([
+  feedDefaultTagCommandResponseSchema,
+  tagGenericErrorResponseSchema,
+]);
+export const feedDefaultTagBackfillPreviewActionResultSchema = z.union([
+  feedDefaultTagBackfillPreviewResponseSchema,
+  feedDefaultTagConflictErrorResponseSchema,
+  tagGenericErrorResponseSchema,
+]);
+export const feedDefaultTagBackfillActionResultSchema = z.union([
+  feedDefaultTagBackfillResponseSchema,
+  feedDefaultTagConflictErrorResponseSchema,
+  tagGenericErrorResponseSchema,
+]);
+
 export const readingEntriesQuerySchema = z
   .object({
     scope: readingScopeSchema,
     limit: z.coerce.number().int().min(1).max(100).default(50),
     cursor: z.string().min(1).optional(),
+    tagIds: canonicalTagIdsRequestSchema.optional(),
   })
   .strict();
 
@@ -574,6 +1218,459 @@ export const searchEntriesResponseSchema = z
   .strict();
 
 export const searchEntriesActionResultSchema = z.union([searchEntriesResponseSchema, apiErrorResponseSchema]);
+
+type EntryFilterNodeInput =
+  | { type: 'scope'; scope: z.infer<typeof readingScopeSchema> }
+  | { type: 'tags-all'; tagIds: string[] }
+  | { type: 'all'; children: EntryFilterNodeInput[] }
+  | { type: 'any'; children: EntryFilterNodeInput[] }
+  | { type: 'not'; child: EntryFilterNodeInput };
+
+const canonicalAdvancedSearchTagIdsSchema = createUniqueNonEmptyIdsSchema('Advanced search Tag ids').superRefine(
+  (tagIds, context) => {
+    for (let index = 1; index < tagIds.length; index += 1) {
+      if (codeUnitCompare(tagIds[index - 1]!, tagIds[index]!) >= 0) {
+        context.addIssue({
+          code: 'custom',
+          message: 'Advanced search Tag ids must use canonical code-unit order',
+          path: [index],
+        });
+      }
+    }
+  },
+);
+
+const rawEntryFilterNodeSchema: z.ZodType<EntryFilterNodeInput> = z.lazy(() =>
+  z.discriminatedUnion('type', [
+    z.object({ type: z.literal('scope'), scope: readingScopeSchema }).strict(),
+    z.object({ type: z.literal('tags-all'), tagIds: canonicalAdvancedSearchTagIdsSchema }).strict(),
+    z
+      .object({
+        type: z.literal('all'),
+        children: z.array(rawEntryFilterNodeSchema).min(2),
+      })
+      .strict(),
+    z
+      .object({
+        type: z.literal('any'),
+        children: z.array(rawEntryFilterNodeSchema).min(2),
+      })
+      .strict(),
+    z.object({ type: z.literal('not'), child: rawEntryFilterNodeSchema }).strict(),
+  ]),
+);
+
+export const entryFilterNodeSchema = rawEntryFilterNodeSchema
+  .superRefine((node, context) => {
+    inspectAdvancedSearchFilterDuplicates(node, context);
+  })
+  .transform((node) => canonicalizeEntryFilterNodeUnchecked(node));
+
+export const entrySearchRetrievalSchema = z.enum(['lexical', 'semantic', 'hybrid']);
+export const entrySearchSortSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('relevance') }).strict(),
+  z
+    .object({
+      kind: z.literal('created-at'),
+      direction: z.enum(['asc', 'desc']),
+    })
+    .strict(),
+]);
+
+const entryQueryTextSchema = z
+  .object({
+    value: z.string().transform(normalizeEntryQueryText).pipe(z.string().min(1)),
+    retrieval: entrySearchRetrievalSchema,
+  })
+  .strict();
+
+export const entryQueryV1Schema = z
+  .object({
+    queryVersion: z.literal(1),
+    text: entryQueryTextSchema.nullable(),
+    filter: entryFilterNodeSchema.nullable(),
+    sort: entrySearchSortSchema,
+    limit: z.number().int().min(1).max(100),
+    cursor: z.string().min(1).optional(),
+  })
+  .strict()
+  .superRefine((query, context) => {
+    if (query.text === null && query.filter === null) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Advanced search requires text or a filter',
+        path: ['filter'],
+      });
+    }
+    if (query.text !== null && query.sort.kind !== 'relevance') {
+      context.addIssue({
+        code: 'custom',
+        message: 'Text search requires relevance sort',
+        path: ['sort'],
+      });
+    }
+    if (query.text === null && query.sort.kind !== 'created-at') {
+      context.addIssue({
+        code: 'custom',
+        message: 'Filter-only search requires created-at sort',
+        path: ['sort'],
+      });
+    }
+  });
+
+export const searchFieldSchema = z.enum(['title', 'author', 'feed-title', 'summary', 'body', 'tags']);
+const advancedSearchExcerptSchema = z.string().superRefine((value, context) => {
+  if ([...value].length > 240) {
+    context.addIssue({
+      code: 'custom',
+      message: 'Advanced search excerpts must not exceed 240 Unicode code points',
+    });
+  }
+});
+const canonicalAdvancedSearchTagIdSetSchema = z.array(z.string().min(1)).superRefine((tagIds, context) => {
+  for (let index = 1; index < tagIds.length; index += 1) {
+    if (codeUnitCompare(tagIds[index - 1]!, tagIds[index]!) >= 0) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Advanced search indexed Tag ids must use canonical code-unit order',
+        path: [index],
+      });
+    }
+  }
+});
+
+type EntryFilterTraceInput =
+  | {
+      type: 'scope';
+      matched: boolean;
+      scope: z.infer<typeof readingScopeSchema>;
+    }
+  | {
+      type: 'tags-all';
+      matched: boolean;
+      tagIds: string[];
+      matchedTagIds: string[];
+    }
+  | {
+      type: 'all' | 'any';
+      matched: boolean;
+      children: EntryFilterTraceInput[];
+    }
+  | {
+      type: 'not';
+      matched: boolean;
+      child: EntryFilterTraceInput;
+    };
+
+export const entryFilterTraceSchema: z.ZodType<EntryFilterTraceInput> = z.lazy(() =>
+  z.discriminatedUnion('type', [
+    z
+      .object({
+        type: z.literal('scope'),
+        matched: z.boolean(),
+        scope: readingScopeSchema,
+      })
+      .strict(),
+    z
+      .object({
+        type: z.literal('tags-all'),
+        matched: z.boolean(),
+        tagIds: canonicalAdvancedSearchTagIdsSchema,
+        matchedTagIds: z.array(z.string().min(1)),
+      })
+      .strict()
+      .superRefine((trace, context) => {
+        const expected = trace.tagIds.filter((tagId) => trace.matchedTagIds.includes(tagId));
+        if (
+          expected.length !== trace.matchedTagIds.length ||
+          expected.some((tagId, index) => trace.matchedTagIds[index] !== tagId)
+        ) {
+          context.addIssue({
+            code: 'custom',
+            message: 'Matched Tag ids must be a canonical subset of requested Tag ids',
+            path: ['matchedTagIds'],
+          });
+        }
+        if (trace.matched !== (trace.matchedTagIds.length === trace.tagIds.length)) {
+          context.addIssue({
+            code: 'custom',
+            message: 'Tag trace matched flag must reflect all requested Tag ids',
+            path: ['matched'],
+          });
+        }
+      }),
+    z
+      .object({
+        type: z.literal('all'),
+        matched: z.boolean(),
+        children: z.array(entryFilterTraceSchema).min(2),
+      })
+      .strict()
+      .refine((trace) => trace.matched === trace.children.every((child) => child.matched), {
+        message: 'all trace matched flag must reflect every child',
+        path: ['matched'],
+      }),
+    z
+      .object({
+        type: z.literal('any'),
+        matched: z.boolean(),
+        children: z.array(entryFilterTraceSchema).min(2),
+      })
+      .strict()
+      .refine((trace) => trace.matched === trace.children.some((child) => child.matched), {
+        message: 'any trace matched flag must reflect its children',
+        path: ['matched'],
+      }),
+    z
+      .object({
+        type: z.literal('not'),
+        matched: z.boolean(),
+        child: entryFilterTraceSchema,
+      })
+      .strict()
+      .refine((trace) => trace.matched === !trace.child.matched, {
+        message: 'not trace matched flag must negate its child',
+        path: ['matched'],
+      }),
+  ]),
+);
+
+export const advancedSearchHitSchema = z
+  .object({
+    entry: readingEntrySchema,
+    ranking: z
+      .object({
+        overallRank: z.number().int().positive(),
+        score: z.number().finite().nullable(),
+        lexical: z
+          .object({
+            rank: z.number().int().positive(),
+            bm25: z.number().finite(),
+            matchedFields: z.array(searchFieldSchema).min(1),
+            excerpt: advancedSearchExcerptSchema.nullable(),
+          })
+          .strict()
+          .nullable(),
+        semantic: z
+          .object({
+            rank: z.number().int().positive(),
+            cosineSimilarity: z.number().finite().min(-1).max(1),
+            bestChunk: z
+              .object({
+                chunkId: z.string().min(1),
+                ordinal: z.number().int().nonnegative(),
+                excerpt: advancedSearchExcerptSchema,
+              })
+              .strict(),
+          })
+          .strict()
+          .nullable(),
+      })
+      .strict(),
+    indexedSource: z
+      .object({
+        baseRevisionId: z.string().min(1),
+        contentSnapshotId: z.string().min(1).nullable(),
+        contentKind: z.enum(['web', 'feed-html', 'feed-text', 'summary', 'metadata-only']),
+        tagIds: canonicalAdvancedSearchTagIdSetSchema,
+        indexGeneration: z.string().min(1),
+      })
+      .strict(),
+    filterTrace: entryFilterTraceSchema.nullable(),
+  })
+  .strict();
+
+export const searchCapabilityStatusSchema = z
+  .object({
+    status: z.enum(['building', 'ready', 'failed', 'unavailable']),
+    generation: z.string().min(1).nullable(),
+    error: z
+      .object({
+        code: z.string().min(1),
+        message: z.string().min(1),
+        requestId: z.string().min(1),
+      })
+      .strict()
+      .nullable(),
+  })
+  .strict()
+  .superRefine((capability, context) => {
+    if ((capability.status === 'ready') !== (capability.generation !== null)) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Only ready search capabilities expose a generation',
+        path: ['generation'],
+      });
+    }
+    const mustHaveError = capability.status === 'failed' || capability.status === 'unavailable';
+    if (mustHaveError !== (capability.error !== null)) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Failed and unavailable search capabilities require an error',
+        path: ['error'],
+      });
+    }
+  });
+
+export const advancedSearchStatusSchema = z
+  .object({
+    indexGeneration: z.string().min(1),
+    dirtyEntryCount: z.number().int().nonnegative(),
+    lexical: searchCapabilityStatusSchema,
+    semantic: searchCapabilityStatusSchema,
+    hybrid: searchCapabilityStatusSchema,
+  })
+  .strict();
+
+export const advancedSearchResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: z
+      .object({
+        query: entryQueryV1Schema.refine((query) => query.cursor === undefined, {
+          message: 'Advanced search responses must omit the request cursor',
+          path: ['cursor'],
+        }),
+        queryHash: z
+          .string()
+          .length(64)
+          .regex(/^[0-9a-f]{64}$/),
+        filterHash: z
+          .string()
+          .length(64)
+          .regex(/^[0-9a-f]{64}$/),
+        indexGeneration: z.string().min(1),
+        hits: z.array(advancedSearchHitSchema),
+        nextCursor: z.string().min(1).nullable(),
+      })
+      .strict()
+      .superRefine((data, context) => {
+        for (const [index, hit] of data.hits.entries()) {
+          if (hit.indexedSource.indexGeneration !== data.indexGeneration) {
+            context.addIssue({
+              code: 'custom',
+              message: 'Search hit generation must match response generation',
+              path: ['hits', index, 'indexedSource', 'indexGeneration'],
+            });
+          }
+        }
+      }),
+  })
+  .strict();
+
+export const advancedSearchStatusResponseSchema = z
+  .object({ success: z.literal(true), data: advancedSearchStatusSchema })
+  .strict();
+export const advancedSearchRebuildRequestSchema = z.object({}).strict();
+export const advancedSearchRebuildResponseSchema = advancedSearchStatusResponseSchema;
+export const advancedSearchActionResultSchema = z.union([advancedSearchResponseSchema, apiErrorResponseSchema]);
+export const advancedSearchStatusActionResultSchema = z.union([
+  advancedSearchStatusResponseSchema,
+  apiErrorResponseSchema,
+]);
+export const advancedSearchRebuildActionResultSchema = z.union([
+  advancedSearchRebuildResponseSchema,
+  apiErrorResponseSchema,
+]);
+
+export const advancedSearchCursorPayloadSchema = z
+  .object({
+    version: z.literal(1),
+    queryHash: z
+      .string()
+      .length(64)
+      .regex(/^[0-9a-f]{64}$/),
+    filterHash: z
+      .string()
+      .length(64)
+      .regex(/^[0-9a-f]{64}$/),
+    sort: entrySearchSortSchema,
+    indexGeneration: z.string().min(1),
+    lastRank: z.number().int().positive(),
+    lastEntryId: z.string().min(1),
+  })
+  .strict();
+
+export const advancedSearchErrorCodeSchema = z.enum([
+  'SEARCH_CURSOR_STALE',
+  'SEARCH_INDEX_BUILDING',
+  'SEARCH_LEXICAL_UNAVAILABLE',
+  'SEARCH_SEMANTIC_UNAVAILABLE',
+  'SEARCH_HYBRID_UNAVAILABLE',
+  'SEARCH_INDEX_FAILED',
+  'SEARCH_INDEX_CORRUPTED',
+]);
+
+export function normalizeEntryQueryText(value: string): string {
+  return value.normalize('NFKC').replace(/\s+/gu, ' ').trim();
+}
+
+export function canonicalizeEntryFilterNode(node: EntryFilterNode): EntryFilterNode {
+  return entryFilterNodeSchema.parse(node);
+}
+
+export function canonicalizeEntryQueryV1(query: EntryQueryV1): CanonicalEntryQueryV1 {
+  const parsed = entryQueryV1Schema.parse(query);
+  const { cursor: _cursor, ...canonical } = parsed;
+  return canonical;
+}
+
+export function stableEntryQueryJson(query: EntryQueryV1): string {
+  return JSON.stringify(canonicalizeEntryQueryV1(query));
+}
+
+export function assertEntryQueryAllowedForRule(query: EntryQueryV1): CanonicalEntryQueryV1 {
+  const canonical = canonicalizeEntryQueryV1(query);
+  if (canonical.text !== null && canonical.text.retrieval !== 'lexical') {
+    throw new Error('Rules only support lexical text retrieval');
+  }
+  return canonical;
+}
+
+function canonicalizeEntryFilterNodeUnchecked(node: EntryFilterNodeInput): EntryFilterNodeInput {
+  if (node.type === 'scope' || node.type === 'tags-all') return node;
+  if (node.type === 'not') {
+    return { type: 'not', child: canonicalizeEntryFilterNodeUnchecked(node.child) };
+  }
+  const children = node.children
+    .flatMap((child) => {
+      const canonical = canonicalizeEntryFilterNodeUnchecked(child);
+      return canonical.type === node.type ? canonical.children : [canonical];
+    })
+    .toSorted((left, right) => codeUnitCompare(JSON.stringify(left), JSON.stringify(right)));
+  return { type: node.type, children };
+}
+
+function inspectAdvancedSearchFilterDuplicates(
+  node: EntryFilterNodeInput,
+  context: z.RefinementCtx,
+  path: Array<string | number> = [],
+): void {
+  if (node.type === 'not') {
+    inspectAdvancedSearchFilterDuplicates(node.child, context, [...path, 'child']);
+    return;
+  }
+  if (node.type !== 'all' && node.type !== 'any') return;
+  const canonicalChildren = node.children.flatMap((child) => {
+    const canonical = canonicalizeEntryFilterNodeUnchecked(child);
+    return canonical.type === node.type ? canonical.children : [canonical];
+  });
+  const seen = new Set<string>();
+  for (const [index, child] of canonicalChildren.entries()) {
+    const identity = JSON.stringify(child);
+    if (seen.has(identity)) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Advanced search filter children must be unique',
+        path: [...path, 'children', index],
+      });
+    }
+    seen.add(identity);
+  }
+  for (const [index, child] of node.children.entries()) {
+    inspectAdvancedSearchFilterDuplicates(child, context, [...path, 'children', index]);
+  }
+}
 
 export const readingCountsSchema = z
   .object({
@@ -619,19 +1716,6 @@ export const readingEntryCommandResponseSchema = z
       .strict(),
   })
   .strict();
-
-const uniqueEntryIdsSchema = z
-  .array(z.string().min(1))
-  .min(1)
-  .superRefine((entryIds, context) => {
-    const seen = new Set<string>();
-    for (const [index, entryId] of entryIds.entries()) {
-      if (seen.has(entryId)) {
-        context.addIssue({ code: 'custom', message: 'Entry ids must be unique', path: [index] });
-      }
-      seen.add(entryId);
-    }
-  });
 
 export const readingBatchCommandRequestSchema = z
   .object({
@@ -1128,6 +2212,17 @@ export type EntryRevisionPageResponse = z.infer<typeof entryRevisionPageResponse
 export type EntryRevisionDetailResponse = z.infer<typeof entryRevisionDetailResponseSchema>;
 export type EntryRevisionPageActionResult = z.infer<typeof entryRevisionPageActionResultSchema>;
 export type EntryRevisionDetailActionResult = z.infer<typeof entryRevisionDetailActionResultSchema>;
+export type ContentErrorCode = z.infer<typeof contentErrorCodeSchema>;
+export type ContentError = z.infer<typeof contentErrorSchema>;
+export type EntryContentSnapshot = z.infer<typeof entryContentSnapshotSchema>;
+export type EntryContentExtractionState = z.infer<typeof entryContentExtractionStateSchema>;
+export type EntryEffectiveContent = z.infer<typeof entryEffectiveContentSchema>;
+export type EntryContentDetail = z.infer<typeof entryContentDetailSchema>;
+export type EntryContentDetailResponse = z.infer<typeof entryContentDetailResponseSchema>;
+export type EntryContentExtractionStatus = z.infer<typeof entryContentExtractionStatusSchema>;
+export type EntryContentExtractionResponse = z.infer<typeof entryContentExtractionResponseSchema>;
+export type EntryContentDetailActionResult = z.infer<typeof entryContentDetailActionResultSchema>;
+export type EntryContentExtractionActionResult = z.infer<typeof entryContentExtractionActionResultSchema>;
 export type EntryReadingState = z.infer<typeof entryReadingStateSchema>;
 export type EntriesActionResult = z.infer<typeof entriesActionResultSchema>;
 export type EntriesQuery = z.infer<typeof entriesQuerySchema>;
@@ -1200,6 +2295,39 @@ export type SidecarReadyEvent = z.infer<typeof sidecarReadyEventSchema>;
 export type SidecarStartupStage = z.infer<typeof sidecarStartupStageSchema>;
 export type RefreshFeedResponse = z.infer<typeof refreshFeedResponseSchema>;
 export type RefreshFeedActionResult = z.infer<typeof refreshFeedActionResultSchema>;
+export type Tag = z.infer<typeof tagSchema>;
+export type EntryTagAssignment = z.infer<typeof entryTagAssignmentSchema>;
+export type FeedDefaultTag = z.infer<typeof feedDefaultTagSchema>;
+export type EntryTagItem = z.infer<typeof entryTagItemSchema>;
+export type FeedDefaultTagItem = z.infer<typeof feedDefaultTagItemSchema>;
+export type CreateTagRequest = z.infer<typeof createTagRequestSchema>;
+export type RenameTagRequest = z.infer<typeof renameTagRequestSchema>;
+export type DeleteTagRequest = z.infer<typeof deleteTagRequestSchema>;
+export type EntryTagCommand = z.infer<typeof entryTagCommandSchema>;
+export type EntryTagBatchCommand = z.infer<typeof entryTagBatchCommandSchema>;
+export type FeedDefaultTagCommand = z.infer<typeof feedDefaultTagCommandSchema>;
+export type FeedDefaultTagBackfillRequest = z.infer<typeof feedDefaultTagBackfillRequestSchema>;
+export type TagListResponse = z.infer<typeof tagListResponseSchema>;
+export type TagMutationResponse = z.infer<typeof tagMutationResponseSchema>;
+export type DeleteTagResponse = z.infer<typeof deleteTagResponseSchema>;
+export type EntryTagListResponse = z.infer<typeof entryTagListResponseSchema>;
+export type FeedDefaultTagListResponse = z.infer<typeof feedDefaultTagListResponseSchema>;
+export type EntryTagCommandResponse = z.infer<typeof entryTagCommandResponseSchema>;
+export type EntryTagBatchCommandResponse = z.infer<typeof entryTagBatchCommandResponseSchema>;
+export type FeedDefaultTagCommandResponse = z.infer<typeof feedDefaultTagCommandResponseSchema>;
+export type FeedDefaultTagBackfillPreviewResponse = z.infer<typeof feedDefaultTagBackfillPreviewResponseSchema>;
+export type FeedDefaultTagBackfillResponse = z.infer<typeof feedDefaultTagBackfillResponseSchema>;
+export type TagNameConflictErrorResponse = z.infer<typeof tagNameConflictErrorResponseSchema>;
+export type TagVersionConflictErrorResponse = z.infer<typeof tagVersionConflictErrorResponseSchema>;
+export type TagInUseErrorResponse = z.infer<typeof tagInUseErrorResponseSchema>;
+export type FeedDefaultTagConflictErrorResponse = z.infer<typeof feedDefaultTagConflictErrorResponseSchema>;
+export type TagActionResult = z.infer<typeof tagActionResultSchema>;
+export type EntryTagListActionResult = z.infer<typeof entryTagListActionResultSchema>;
+export type EntryTagCommandActionResult = z.infer<typeof entryTagCommandActionResultSchema>;
+export type FeedDefaultTagListActionResult = z.infer<typeof feedDefaultTagListActionResultSchema>;
+export type FeedDefaultTagCommandActionResult = z.infer<typeof feedDefaultTagCommandActionResultSchema>;
+export type FeedDefaultTagBackfillPreviewActionResult = z.infer<typeof feedDefaultTagBackfillPreviewActionResultSchema>;
+export type FeedDefaultTagBackfillActionResult = z.infer<typeof feedDefaultTagBackfillActionResultSchema>;
 export type ReadingEntry = z.infer<typeof readingEntrySchema>;
 export type ReadingScope = z.infer<typeof readingScopeSchema>;
 export type EntryReadingPosition = z.infer<typeof entryReadingPositionSchema>;
@@ -1221,6 +2349,25 @@ export type ReadingEntriesActionResult = z.infer<typeof readingEntriesActionResu
 export type SearchEntriesQuery = z.infer<typeof searchEntriesQuerySchema>;
 export type SearchEntriesResponse = z.infer<typeof searchEntriesResponseSchema>;
 export type SearchEntriesActionResult = z.infer<typeof searchEntriesActionResultSchema>;
+export type EntryFilterNode = z.output<typeof entryFilterNodeSchema>;
+export type EntrySearchRetrieval = z.infer<typeof entrySearchRetrievalSchema>;
+export type EntrySearchSort = z.infer<typeof entrySearchSortSchema>;
+export type EntryQueryV1 = z.input<typeof entryQueryV1Schema>;
+export type CanonicalEntryQueryV1 = Omit<z.output<typeof entryQueryV1Schema>, 'cursor'>;
+export type SearchField = z.infer<typeof searchFieldSchema>;
+export type EntryFilterTrace = z.infer<typeof entryFilterTraceSchema>;
+export type AdvancedSearchHit = z.infer<typeof advancedSearchHitSchema>;
+export type SearchCapabilityStatus = z.infer<typeof searchCapabilityStatusSchema>;
+export type AdvancedSearchStatus = z.infer<typeof advancedSearchStatusSchema>;
+export type AdvancedSearchResponse = z.infer<typeof advancedSearchResponseSchema>;
+export type AdvancedSearchStatusResponse = z.infer<typeof advancedSearchStatusResponseSchema>;
+export type AdvancedSearchRebuildRequest = z.infer<typeof advancedSearchRebuildRequestSchema>;
+export type AdvancedSearchRebuildResponse = z.infer<typeof advancedSearchRebuildResponseSchema>;
+export type AdvancedSearchActionResult = z.infer<typeof advancedSearchActionResultSchema>;
+export type AdvancedSearchStatusActionResult = z.infer<typeof advancedSearchStatusActionResultSchema>;
+export type AdvancedSearchRebuildActionResult = z.infer<typeof advancedSearchRebuildActionResultSchema>;
+export type AdvancedSearchCursorPayload = z.infer<typeof advancedSearchCursorPayloadSchema>;
+export type AdvancedSearchErrorCode = z.infer<typeof advancedSearchErrorCodeSchema>;
 export type ReadingCounts = z.infer<typeof readingCountsSchema>;
 export type ReadingCountsResponse = z.infer<typeof readingCountsResponseSchema>;
 export type ReadingCountsActionResult = z.infer<typeof readingCountsActionResultSchema>;

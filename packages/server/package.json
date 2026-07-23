@@ -12,6 +12,9 @@
   },
   "sideEffects": true,
   "scripts": {
+    "prepare:search-resources": "bun scripts/prepare-search-resources.ts",
+    "verify:search-resources": "bun scripts/prepare-search-resources.ts --verify-only",
+    "poc:advanced-search": "bun scripts/advanced-search-runtime-poc.ts",
     "build:sidecar": "bun scripts/build-sidecar.ts",
     "dev": "bun --watch src/index.ts",
     "start": "bun src/index.ts",
@@ -21,14 +24,20 @@
   },
   "dependencies": {
     "@agent-collab/contracts": "workspace:*",
+    "@huggingface/transformers": "4.2.0",
+    "@mozilla/readability": "0.6.0",
+    "@node-rs/jieba": "2.0.1",
+    "dompurify": "3.4.12",
     "fast-xml-parser": "5.10.0",
     "feedsmith": "2.9.6",
     "hono": "^4.12.27",
+    "jsdom": "26.1.0",
     "parse5": "8.0.1",
     "saxes": "6.0.0"
   },
   "devDependencies": {
-    "@types/bun": "^1.2.19"
+    "@types/bun": "^1.2.19",
+    "@types/jsdom": "21.1.7"
   },
   "license": "GPL-3.0-or-later"
 }
