@@ -12,7 +12,7 @@
   "assignee": "zwkang",
   "createdAt": "2026-07-23",
   "completedAt": null,
-  "branch": null,
+  "branch": "feat/p3-advanced-search",
   "base_branch": "feat/p3-information-management",
   "worktree_path": null,
   "commit": null,
