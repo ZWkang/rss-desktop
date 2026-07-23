@@ -680,6 +680,435 @@ export const readingEntrySchema = z
     path: ['state', 'entryId'],
   });
 
+const duplicateScoreSchema = z.number().finite().min(0).max(1);
+
+export const duplicateGroupExactReasonSchema = z
+  .object({
+    kind: z.literal('exact-content'),
+    digest: z
+      .string()
+      .length(64)
+      .regex(/^[0-9a-f]{64}$/),
+  })
+  .strict();
+
+export const duplicateGroupNearJaccardReasonSchema = z
+  .object({
+    kind: z.literal('near-jaccard'),
+    score: duplicateScoreSchema,
+    threshold: z.literal(0.82),
+  })
+  .strict();
+
+export const duplicateGroupNearContainmentReasonSchema = z
+  .object({
+    kind: z.literal('near-containment'),
+    score: duplicateScoreSchema,
+    threshold: z.literal(0.94),
+  })
+  .strict();
+
+export const duplicateGroupNearLengthRatioReasonSchema = z
+  .object({
+    kind: z.literal('near-length-ratio'),
+    score: duplicateScoreSchema,
+    threshold: z.literal(0.72),
+  })
+  .strict();
+
+export const duplicateGroupTitleSupportReasonSchema = z
+  .object({
+    kind: z.literal('title-support'),
+    score: duplicateScoreSchema,
+    threshold: z.literal(0.5),
+  })
+  .strict();
+
+export const duplicateGroupCandidateSourceReasonSchema = z
+  .object({
+    kind: z.literal('candidate-source'),
+    source: z.literal('vector'),
+  })
+  .strict();
+
+export const duplicateGroupReasonSchema = z.discriminatedUnion('kind', [
+  duplicateGroupExactReasonSchema,
+  duplicateGroupNearJaccardReasonSchema,
+  duplicateGroupNearContainmentReasonSchema,
+  duplicateGroupNearLengthRatioReasonSchema,
+  duplicateGroupTitleSupportReasonSchema,
+  duplicateGroupCandidateSourceReasonSchema,
+]);
+
+export const duplicateGroupSourceSchema = z
+  .object({
+    feedId: z.string().min(1),
+    feedTitle: z.string().min(1),
+    feedUrl: nullableHttpUrlSchema.unwrap(),
+    entryId: z.string().min(1),
+    sourceKey: z.string().min(1),
+    entryUrl: nullableHttpUrlSchema,
+  })
+  .strict();
+
+export const duplicateGroupMemberSchema = z
+  .object({
+    readingEntry: readingEntrySchema,
+    revisionId: z.string().min(1),
+    source: duplicateGroupSourceSchema,
+    score: duplicateScoreSchema,
+    reasons: z.array(duplicateGroupReasonSchema).min(1),
+  })
+  .strict()
+  .superRefine((member, context) => {
+    const entry = member.readingEntry.entry;
+    if (member.source.entryId !== entry.id) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Duplicate member source must belong to the enclosed Entry',
+        path: ['source', 'entryId'],
+      });
+    }
+    if (member.source.feedId !== entry.feedId) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Duplicate member source Feed must match the enclosed Entry',
+        path: ['source', 'feedId'],
+      });
+    }
+    if (member.source.sourceKey !== entry.sourceKey) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Duplicate member source key must match the enclosed Entry',
+        path: ['source', 'sourceKey'],
+      });
+    }
+    if (member.source.entryUrl !== entry.url) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Duplicate member source URL must match the enclosed Entry',
+        path: ['source', 'entryUrl'],
+      });
+    }
+    const reasonKinds = new Set<string>();
+    for (const [index, reason] of member.reasons.entries()) {
+      if (reasonKinds.has(reason.kind)) {
+        context.addIssue({
+          code: 'custom',
+          message: 'Duplicate member reason kinds must be unique',
+          path: ['reasons', index, 'kind'],
+        });
+      }
+      reasonKinds.add(reason.kind);
+    }
+  });
+
+export const duplicateGroupFailureSchema = z
+  .object({
+    code: z.string().min(1),
+    message: z.string().min(1),
+    failedAtMs: unixTimestampMsSchema,
+  })
+  .strict();
+
+export const duplicateGroupFreshnessSchema = z.enum(['fresh', 'stale']);
+export const duplicateGroupKindSchema = z.enum(['exact', 'near']);
+
+export const duplicateGroupSchema = z
+  .object({
+    groupId: z.string().min(1),
+    generationId: z.string().min(1),
+    algorithmVersion: z.string().min(1),
+    kind: duplicateGroupKindSchema,
+    score: duplicateScoreSchema,
+    representativeTimeMs: unixTimestampMsSchema,
+    representative: duplicateGroupMemberSchema,
+    members: z.array(duplicateGroupMemberSchema).min(2),
+    sources: z.array(duplicateGroupSourceSchema).min(2),
+    freshness: duplicateGroupFreshnessSchema,
+    recentFailure: duplicateGroupFailureSchema.nullable(),
+  })
+  .strict()
+  .superRefine((group, context) => {
+    validateDuplicateFreshness(group, context);
+
+    const memberRevisionIds = new Set<string>();
+    const memberEntryIds = new Set<string>();
+    const memberSourceIds = new Set<string>();
+    for (const [index, member] of group.members.entries()) {
+      const sourceId = duplicateSourceIdentity(member.source);
+      for (const [set, value, message] of [
+        [memberRevisionIds, member.revisionId, 'Duplicate group revision ids must be unique'],
+        [memberEntryIds, member.readingEntry.entry.id, 'Duplicate group Entry ids must be unique'],
+        [memberSourceIds, sourceId, 'Duplicate group member sources must be unique'],
+      ] as const) {
+        if (set.has(value)) {
+          context.addIssue({ code: 'custom', message, path: ['members', index] });
+        }
+        set.add(value);
+      }
+      if (index > 0 && compareCodeUnits(group.members[index - 1]!.revisionId, member.revisionId) >= 0) {
+        context.addIssue({
+          code: 'custom',
+          message: 'Duplicate group members must be ordered by revision id',
+          path: ['members', index, 'revisionId'],
+        });
+      }
+      validateDuplicateReasonSet(group.kind, member, context, ['members', index]);
+      if (group.score > member.score) {
+        context.addIssue({
+          code: 'custom',
+          message: 'Duplicate group score cannot exceed a member score',
+          path: ['score'],
+        });
+      }
+    }
+    if (
+      group.kind === 'near' &&
+      group.members.every((member) => member.reasons.some((reason) => reason.kind === 'exact-content'))
+    ) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Near duplicate groups require at least one near-scored representative relation',
+        path: ['kind'],
+      });
+    }
+
+    const representativeMember = group.members.find(
+      (member) =>
+        member.revisionId === group.representative.revisionId &&
+        member.readingEntry.entry.id === group.representative.readingEntry.entry.id,
+    );
+    if (
+      representativeMember === undefined ||
+      JSON.stringify(representativeMember) !== JSON.stringify(group.representative)
+    ) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Duplicate group representative must be an exact member',
+        path: ['representative'],
+      });
+    }
+    validateDuplicateReasonSet(group.kind, group.representative, context, ['representative']);
+
+    const sourceIds = new Set<string>();
+    for (const [index, source] of group.sources.entries()) {
+      const sourceId = duplicateSourceIdentity(source);
+      if (sourceIds.has(sourceId)) {
+        context.addIssue({
+          code: 'custom',
+          message: 'Duplicate group sources must be unique',
+          path: ['sources', index],
+        });
+      }
+      sourceIds.add(sourceId);
+      if (index > 0 && compareCodeUnits(duplicateSourceIdentity(group.sources[index - 1]!), sourceId) >= 0) {
+        context.addIssue({
+          code: 'custom',
+          message: 'Duplicate group sources must use stable identity order',
+          path: ['sources', index],
+        });
+      }
+    }
+    if (!sameStringSet(sourceIds, memberSourceIds)) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Duplicate group sources must exactly cover every member source',
+        path: ['sources'],
+      });
+    }
+  });
+
+export const duplicateGroupListQuerySchema = z
+  .object({
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+    cursor: z.string().min(1).optional(),
+  })
+  .strict();
+
+export const duplicateGroupCursorPayloadSchema = z
+  .object({
+    generationId: z.string().min(1),
+    representativeTimeMs: unixTimestampMsSchema,
+    groupId: z.string().min(1),
+  })
+  .strict();
+
+export const duplicateGroupPageSchema = z
+  .object({
+    generationId: z.string().min(1),
+    algorithmVersion: z.string().min(1),
+    freshness: duplicateGroupFreshnessSchema,
+    recentFailure: duplicateGroupFailureSchema.nullable(),
+    groups: z.array(duplicateGroupSchema),
+    nextCursor: z.string().min(1).nullable(),
+  })
+  .strict()
+  .superRefine((page, context) => {
+    validateDuplicateFreshness(page, context);
+    const groupIds = new Set<string>();
+    for (const [index, group] of page.groups.entries()) {
+      if (groupIds.has(group.groupId)) {
+        context.addIssue({ code: 'custom', message: 'Duplicate group ids must be unique', path: ['groups', index] });
+      }
+      groupIds.add(group.groupId);
+      if (
+        group.generationId !== page.generationId ||
+        group.algorithmVersion !== page.algorithmVersion ||
+        group.freshness !== page.freshness ||
+        JSON.stringify(group.recentFailure) !== JSON.stringify(page.recentFailure)
+      ) {
+        context.addIssue({
+          code: 'custom',
+          message: 'Duplicate group generation and freshness must match its page',
+          path: ['groups', index],
+        });
+      }
+      if (index > 0 && compareDuplicateGroupOrder(page.groups[index - 1]!, group) >= 0) {
+        context.addIssue({
+          code: 'custom',
+          message: 'Duplicate groups must use representative time and group id descending order',
+          path: ['groups', index],
+        });
+      }
+    }
+  });
+
+export const duplicateGroupPageResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: duplicateGroupPageSchema,
+  })
+  .strict();
+
+export const duplicateGroupPageActionResultSchema = z.union([duplicateGroupPageResponseSchema, apiErrorResponseSchema]);
+
+export const duplicateGroupUnavailableStatusSchema = z
+  .object({
+    availability: z.literal('unavailable'),
+    dirty: z.literal(true),
+    recentFailure: duplicateGroupFailureSchema.nullable(),
+  })
+  .strict();
+
+export const duplicateGroupAvailableStatusSchema = z
+  .object({
+    availability: z.literal('available'),
+    generationId: z.string().min(1),
+    algorithmVersion: z.string().min(1),
+    freshness: duplicateGroupFreshnessSchema,
+    recentFailure: duplicateGroupFailureSchema.nullable(),
+    groupCount: z.number().int().nonnegative(),
+    completedAtMs: unixTimestampMsSchema,
+  })
+  .strict()
+  .superRefine((status, context) => validateDuplicateFreshness(status, context));
+
+export const duplicateGroupStatusSchema = z.discriminatedUnion('availability', [
+  duplicateGroupUnavailableStatusSchema,
+  duplicateGroupAvailableStatusSchema,
+]);
+
+export const duplicateGroupStatusResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: duplicateGroupStatusSchema,
+  })
+  .strict();
+
+export const duplicateGroupRebuildRequestSchema = z.object({}).strict();
+
+export const duplicateGroupRebuildResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: duplicateGroupAvailableStatusSchema,
+  })
+  .strict()
+  .superRefine((response, context) => {
+    if (response.data.freshness !== 'fresh' || response.data.recentFailure !== null) {
+      context.addIssue({
+        code: 'custom',
+        message: 'A successful duplicate rebuild must publish a fresh generation',
+        path: ['data', 'freshness'],
+      });
+    }
+  });
+
+export const duplicateGroupStatusActionResultSchema = z.union([
+  duplicateGroupStatusResponseSchema,
+  apiErrorResponseSchema,
+]);
+export const duplicateGroupRebuildActionResultSchema = z.union([
+  duplicateGroupRebuildResponseSchema,
+  apiErrorResponseSchema,
+]);
+
+function validateDuplicateFreshness(
+  value: { freshness: z.infer<typeof duplicateGroupFreshnessSchema>; recentFailure: unknown | null },
+  context: z.RefinementCtx,
+): void {
+  if (value.freshness === 'fresh' && value.recentFailure !== null) {
+    context.addIssue({
+      code: 'custom',
+      message: 'Fresh duplicate data must not have a recent build failure',
+      path: ['recentFailure'],
+    });
+  }
+}
+
+function validateDuplicateReasonSet(
+  kind: z.infer<typeof duplicateGroupKindSchema>,
+  member: z.infer<typeof duplicateGroupMemberSchema>,
+  context: z.RefinementCtx,
+  path: PropertyKey[],
+): void {
+  const reasonKinds = new Set(member.reasons.map((reason) => reason.kind));
+  if (kind === 'exact') {
+    if (member.score !== 1 || reasonKinds.size !== 1 || !reasonKinds.has('exact-content')) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Exact duplicate members require score 1 and one exact-content reason',
+        path,
+      });
+    }
+    return;
+  }
+  const requiredNearReasons = ['near-jaccard', 'near-containment', 'near-length-ratio', 'title-support'] as const;
+  const exactWithinNearGroup = member.score === 1 && reasonKinds.size === 1 && reasonKinds.has('exact-content');
+  if (
+    !exactWithinNearGroup &&
+    (reasonKinds.has('exact-content') || requiredNearReasons.some((reason) => !reasonKinds.has(reason)))
+  ) {
+    context.addIssue({
+      code: 'custom',
+      message: 'Near duplicate members require every deterministic score reason and no exact reason',
+      path,
+    });
+  }
+}
+
+function duplicateSourceIdentity(source: z.infer<typeof duplicateGroupSourceSchema>): string {
+  return JSON.stringify([source.feedId, source.entryId, source.sourceKey]);
+}
+
+function sameStringSet(left: ReadonlySet<string>, right: ReadonlySet<string>): boolean {
+  return left.size === right.size && [...left].every((value) => right.has(value));
+}
+
+function compareCodeUnits(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
+function compareDuplicateGroupOrder(
+  left: z.infer<typeof duplicateGroupSchema>,
+  right: z.infer<typeof duplicateGroupSchema>,
+): number {
+  if (left.representativeTimeMs !== right.representativeTimeMs) {
+    return right.representativeTimeMs - left.representativeTimeMs;
+  }
+  return -compareCodeUnits(left.groupId, right.groupId);
+}
+
 export const readingScopeCommandScopeSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('inbox') }).strict(),
   z.object({ kind: z.literal('unread') }).strict(),
@@ -2896,6 +3325,26 @@ export type EntryContentExtractionResponse = z.infer<typeof entryContentExtracti
 export type EntryContentDetailActionResult = z.infer<typeof entryContentDetailActionResultSchema>;
 export type EntryContentExtractionActionResult = z.infer<typeof entryContentExtractionActionResultSchema>;
 export type EntryReadingState = z.infer<typeof entryReadingStateSchema>;
+export type DuplicateGroupReason = z.infer<typeof duplicateGroupReasonSchema>;
+export type DuplicateGroupSource = z.infer<typeof duplicateGroupSourceSchema>;
+export type DuplicateGroupMember = z.infer<typeof duplicateGroupMemberSchema>;
+export type DuplicateGroupFailure = z.infer<typeof duplicateGroupFailureSchema>;
+export type DuplicateGroupFreshness = z.infer<typeof duplicateGroupFreshnessSchema>;
+export type DuplicateGroupKind = z.infer<typeof duplicateGroupKindSchema>;
+export type DuplicateGroup = z.infer<typeof duplicateGroupSchema>;
+export type DuplicateGroupListQuery = z.infer<typeof duplicateGroupListQuerySchema>;
+export type DuplicateGroupCursorPayload = z.infer<typeof duplicateGroupCursorPayloadSchema>;
+export type DuplicateGroupPage = z.infer<typeof duplicateGroupPageSchema>;
+export type DuplicateGroupPageResponse = z.infer<typeof duplicateGroupPageResponseSchema>;
+export type DuplicateGroupPageActionResult = z.infer<typeof duplicateGroupPageActionResultSchema>;
+export type DuplicateGroupUnavailableStatus = z.infer<typeof duplicateGroupUnavailableStatusSchema>;
+export type DuplicateGroupAvailableStatus = z.infer<typeof duplicateGroupAvailableStatusSchema>;
+export type DuplicateGroupStatus = z.infer<typeof duplicateGroupStatusSchema>;
+export type DuplicateGroupStatusResponse = z.infer<typeof duplicateGroupStatusResponseSchema>;
+export type DuplicateGroupRebuildRequest = z.infer<typeof duplicateGroupRebuildRequestSchema>;
+export type DuplicateGroupRebuildResponse = z.infer<typeof duplicateGroupRebuildResponseSchema>;
+export type DuplicateGroupStatusActionResult = z.infer<typeof duplicateGroupStatusActionResultSchema>;
+export type DuplicateGroupRebuildActionResult = z.infer<typeof duplicateGroupRebuildActionResultSchema>;
 export type EntriesActionResult = z.infer<typeof entriesActionResultSchema>;
 export type EntriesQuery = z.infer<typeof entriesQuerySchema>;
 export type EntriesResponse = z.infer<typeof entriesResponseSchema>;

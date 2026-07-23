@@ -13,6 +13,7 @@ import { createReadingRoutes } from './reading';
 import { createReadingDataRoutes } from './reading-data';
 import { createEntryRevisionRoutes } from './revisions';
 import { createSearchRoutes } from './search';
+import { createDuplicateGroupRoutes } from './duplicate-groups';
 import { createSavedSearchRoutes } from './saved-searches';
 import { createRuleRoutes } from './rules';
 import type { FolderRepository } from '../db/folder-repository';
@@ -30,6 +31,7 @@ import type { AdvancedSearchService } from '../advanced-search/service';
 import type { SavedSearchService } from '../saved-search/service';
 import type { RuleService } from '../rule/service';
 import type { RuleEvaluationService } from '../rule/evaluation-service';
+import type { DuplicateGroupService } from '../duplicate/service';
 import type { AppBindings, ServerConfig } from '../types';
 
 export function createApiRoutes(
@@ -45,6 +47,7 @@ export function createApiRoutes(
   revisionService: RevisionService,
   searchService: SearchService,
   advancedSearchService?: AdvancedSearchService,
+  duplicateGroupService?: DuplicateGroupService,
   savedSearchService?: SavedSearchService,
   ruleService?: RuleService,
   ruleEvaluationService?: RuleEvaluationService,
@@ -89,6 +92,9 @@ export function createApiRoutes(
           '/api/reading/anchor-window',
           '/api/reading/search',
           ...(advancedSearchService === undefined ? [] : ['/api/reading/search/status', '/api/reading/search/rebuild']),
+          ...(duplicateGroupService === undefined
+            ? []
+            : ['/api/duplicate-groups', '/api/duplicate-groups/status', '/api/duplicate-groups/rebuild']),
           ...(savedSearchService === undefined
             ? []
             : [
@@ -126,6 +132,9 @@ export function createApiRoutes(
   routes.route('/reading-data', createReadingDataRoutes(readingDataService));
   routes.route('/reading', createReadingRoutes(readingService));
   routes.route('/reading/search', createSearchRoutes(searchService, advancedSearchService));
+  if (duplicateGroupService !== undefined) {
+    routes.route('/duplicate-groups', createDuplicateGroupRoutes(duplicateGroupService));
+  }
   if (savedSearchService !== undefined) {
     routes.route('/saved-searches', createSavedSearchRoutes(savedSearchService));
   }

@@ -22,6 +22,7 @@ import { createReadingDataService } from './reading-data/service';
 import { createRevisionService } from './revision/service';
 import { createSearchService } from './search/service';
 import type { AdvancedSearchService } from './advanced-search/service';
+import { createDuplicateGroupService, type DuplicateGroupService } from './duplicate/service';
 import type { ServerConfig } from './types';
 
 const testConfig: ServerConfig = {
@@ -68,7 +69,11 @@ beforeAll(() => {
 
 afterAll(() => database.close());
 
-function createTestApp(config: ServerConfig = testConfig, advancedSearchService?: AdvancedSearchService) {
+function createTestApp(
+  config: ServerConfig = testConfig,
+  advancedSearchService?: AdvancedSearchService,
+  duplicateGroupService?: DuplicateGroupService,
+) {
   return createApp({
     config,
     logger: noopLogger,
@@ -88,6 +93,7 @@ function createTestApp(config: ServerConfig = testConfig, advancedSearchService?
     }),
     searchService: createSearchService({ repository: createSearchRepository(database.connection) }),
     advancedSearchService,
+    duplicateGroupService,
   });
 }
 
@@ -195,6 +201,21 @@ describe('createApp', () => {
     expect(root.data.endpoints).toContain('/api/reading/search/rebuild');
     expect(api.data.endpoints).toContain('/api/reading/search/status');
     expect(api.data.endpoints).toContain('/api/reading/search/rebuild');
+  });
+
+  test('registers duplicate group list, status, and rebuild only when the service is mounted', async () => {
+    const duplicateGroupService = createDuplicateGroupService({ connection: database.connection });
+    const root = serviceIndexResponseSchema.parse(
+      await (await createTestApp(testConfig, undefined, duplicateGroupService).request('/')).json(),
+    );
+    const api = serviceIndexResponseSchema.parse(
+      await (await createTestApp(testConfig, undefined, duplicateGroupService).request('/api')).json(),
+    );
+
+    for (const endpoint of ['/api/duplicate-groups', '/api/duplicate-groups/status', '/api/duplicate-groups/rebuild']) {
+      expect(root.data.endpoints).toContain(endpoint);
+      expect(api.data.endpoints).toContain(endpoint);
+    }
   });
 
   test('responds to health checks with real configuration and request context', async () => {

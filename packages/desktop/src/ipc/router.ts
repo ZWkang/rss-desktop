@@ -1,5 +1,6 @@
 import { app } from './app';
 import { content } from './content';
+import { duplicateGroup } from './duplicate-group';
 import { feed } from './feed';
 import { folder } from './folder';
 import { media } from './media';
@@ -17,6 +18,7 @@ import { window } from './window';
 export const router = {
   app,
   content,
+  duplicateGroup,
   feed,
   folder,
   media,
