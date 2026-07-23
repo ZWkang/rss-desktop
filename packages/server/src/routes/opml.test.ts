@@ -13,11 +13,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createApp } from '../app';
+import { createContentService } from '../content/service';
 import { createDatabase, type AgentCollabDatabase } from '../db/client';
+import { createContentRepository } from '../db/content-repository';
 import { createFeedRepository, type FeedRepository } from '../db/feed-repository';
 import { createFolderRepository, type FolderRepository } from '../db/folder-repository';
 import { createReadingRepository } from '../db/reading-repository';
 import { createReadingDataRepository } from '../db/reading-data-repository';
+import { createRevisionRepository } from '../db/revision-repository';
 import { createSearchRepository } from '../db/search-repository';
 import { createFeedDiscoveryService } from '../feed/discovery-service';
 import { createFeedService, type FeedService } from '../feed/service';
@@ -28,6 +31,7 @@ import { OPML_MAX_DOCUMENT_BYTES, parseOpmlDocument } from '../opml/document';
 import { createOpmlService, type OpmlService } from '../opml/service';
 import { createReadingService } from '../reading/service';
 import { createReadingDataService, type ReadingDataService } from '../reading-data/service';
+import { createRevisionService } from '../revision/service';
 import { createSearchService } from '../search/service';
 import type { App, ServerConfig } from '../types';
 
@@ -67,6 +71,14 @@ function readingDataServiceFor(target: AgentCollabDatabase): ReadingDataService 
   });
 }
 
+function revisionServiceFor(target: AgentCollabDatabase) {
+  return createRevisionService({ repository: createRevisionRepository(target.connection) });
+}
+
+function contentServiceFor(target: AgentCollabDatabase) {
+  return createContentService({ repository: createContentRepository(target.connection) });
+}
+
 beforeEach(() => {
   createCallCount = 0;
   database = createDatabase({ path: ':memory:' });
@@ -85,6 +97,7 @@ beforeEach(() => {
   app = createApp({
     config,
     logger: noopLogger,
+    contentService: contentServiceFor(database),
     feedDiscoveryService,
     feedService,
     folderRepository,
@@ -92,6 +105,7 @@ beforeEach(() => {
     readingDataService: readingDataServiceFor(database),
     mediaService,
     readingService: createReadingService({ repository: createReadingRepository(database.connection) }),
+    revisionService: revisionServiceFor(database),
     searchService: createSearchService({ repository: createSearchRepository(database.connection) }),
   });
 });
@@ -134,8 +148,16 @@ function persistFeed(
     },
     [],
     { folderPath, validators: { etag: null, lastModified: null } },
-  );
-  return { feed, status: 'unchanged', checkedAtMs: now, insertedEntryCount: 0 };
+  ).feed;
+  return {
+    feed,
+    status: 'unchanged',
+    checkedAtMs: now,
+    insertedEntryCount: 0,
+    revisedEntryCount: 0,
+    unchangedEntryCount: 0,
+    ruleEvaluationStatus: 'not-needed',
+  };
 }
 
 function databaseCounts(): { feeds: number; folders: number; entries: number } {
@@ -258,6 +280,7 @@ describe('OPML and folder routes', () => {
       const realApp = createApp({
         config,
         logger: noopLogger,
+        contentService: contentServiceFor(currentDatabase()),
         feedDiscoveryService,
         feedService: realFeedService,
         folderRepository,
@@ -265,6 +288,7 @@ describe('OPML and folder routes', () => {
         readingDataService: readingDataServiceFor(currentDatabase()),
         mediaService,
         readingService: createReadingService({ repository: createReadingRepository(currentDatabase().connection) }),
+        revisionService: revisionServiceFor(currentDatabase()),
         searchService: createSearchService({ repository: createSearchRepository(currentDatabase().connection) }),
       });
       const document = `<opml version="2.0"><body><outline text="Tech"><outline text="Route Fixture" xmlUrl="http://${upstream.hostname}:${upstream.port}/feed.xml" /></outline></body></opml>`;
@@ -330,6 +354,7 @@ describe('OPML and folder routes', () => {
       const firstApp = createApp({
         config: { ...config, databasePath },
         logger: noopLogger,
+        contentService: contentServiceFor(firstDatabase),
         feedDiscoveryService,
         feedService: firstFeedService,
         folderRepository: firstFolderRepository,
@@ -341,6 +366,7 @@ describe('OPML and folder routes', () => {
         readingDataService: readingDataServiceFor(firstDatabase),
         mediaService,
         readingService: createReadingService({ repository: createReadingRepository(firstDatabase.connection) }),
+        revisionService: revisionServiceFor(firstDatabase),
         searchService: createSearchService({ repository: createSearchRepository(firstDatabase.connection) }),
       });
       const fixtureUrl = `http://${upstream.hostname}:${upstream.port}/feed.xml`;
@@ -370,6 +396,7 @@ describe('OPML and folder routes', () => {
       const reopenedApp = createApp({
         config: { ...config, databasePath },
         logger: noopLogger,
+        contentService: contentServiceFor(reopenedDatabase),
         feedDiscoveryService,
         feedService: reopenedFeedService,
         folderRepository: reopenedFolderRepository,
@@ -381,6 +408,7 @@ describe('OPML and folder routes', () => {
         readingDataService: readingDataServiceFor(reopenedDatabase),
         mediaService,
         readingService: createReadingService({ repository: createReadingRepository(reopenedDatabase.connection) }),
+        revisionService: revisionServiceFor(reopenedDatabase),
         searchService: createSearchService({ repository: createSearchRepository(reopenedDatabase.connection) }),
       });
 
@@ -550,6 +578,7 @@ describe('OPML and folder routes', () => {
     const failingApp = createApp({
       config,
       logger: noopLogger,
+      contentService: contentServiceFor(currentDatabase()),
       feedDiscoveryService,
       feedService: createFeedService({ repository: feedRepository }),
       folderRepository,
@@ -557,6 +586,7 @@ describe('OPML and folder routes', () => {
       readingDataService: readingDataServiceFor(currentDatabase()),
       mediaService,
       readingService: createReadingService({ repository: createReadingRepository(currentDatabase().connection) }),
+      revisionService: revisionServiceFor(currentDatabase()),
       searchService: createSearchService({ repository: createSearchRepository(currentDatabase().connection) }),
     });
 

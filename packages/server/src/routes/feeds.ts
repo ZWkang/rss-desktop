@@ -1,6 +1,8 @@
 import {
   createFeedRequestSchema,
+  createFeedResponseSchema,
   feedEntriesQuerySchema,
+  refreshFeedResponseSchema,
   type CreateFeedResponse,
   type FeedAlreadyExistsErrorResponse,
   type FeedEntriesResponse,
@@ -31,7 +33,10 @@ export function createFeedRoutes(service: FeedService): Hono<AppBindings> {
     }
 
     try {
-      const response: CreateFeedResponse = { success: true, data: await service.createFeed(request.data) };
+      const response: CreateFeedResponse = createFeedResponseSchema.parse({
+        success: true,
+        data: await service.createFeed(request.data),
+      });
       return context.json(response, 201);
     } catch (error) {
       return handleServiceError(context, error);
@@ -45,10 +50,10 @@ export function createFeedRoutes(service: FeedService): Hono<AppBindings> {
 
   routes.post('/:feedId/refresh', async (context) => {
     try {
-      const response: RefreshFeedResponse = {
+      const response: RefreshFeedResponse = refreshFeedResponseSchema.parse({
         success: true,
         data: await service.refreshFeed(context.req.param('feedId')),
-      };
+      });
       return context.json(response);
     } catch (error) {
       return handleServiceError(context, error);

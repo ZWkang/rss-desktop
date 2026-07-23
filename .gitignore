@@ -1,4 +1,6 @@
 node_modules/
+!packages/server/resources/advanced-search/jieba/node_modules/
+!packages/server/resources/advanced-search/jieba/node_modules/**
 dist/
 .vite/
 out/

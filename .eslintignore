@@ -11,3 +11,4 @@ test-results/
 .codex/
 .trellis/
 packages/desktop/src/routeTree.gen.ts
+packages/server/resources/advanced-search/

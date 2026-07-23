@@ -132,7 +132,7 @@ describe('feed repository', () => {
     }
   });
 
-  test('synchronizes a changed Feed title for old and new documents while preserving duplicate entry content', () => {
+  test('synchronizes a changed Feed title while revising changed duplicate entry content', () => {
     const database = createDatabase({ path: ':memory:' });
     database.initialize();
     const repository = createFeedRepository(database.connection);
@@ -152,7 +152,7 @@ describe('feed repository', () => {
           .all(),
       ).toEqual([
         { entry_id: 'entry-1', title_text: 'first', feed_title_text: 'renamed feed' },
-        { entry_id: 'entry-2', title_text: 'second', feed_title_text: 'renamed feed' },
+        { entry_id: 'entry-2', title_text: 'duplicate must not replace', feed_title_text: 'renamed feed' },
       ]);
     } finally {
       database.close();
@@ -256,7 +256,7 @@ describe('feed repository', () => {
       expect(
         firstRepository.createFeed(FEED, ENTRIES, {
           validators: { etag: '"fixture-v1"', lastModified: 'Wed, 16 Jul 2025 00:00:00 GMT' },
-        }).entryCount,
+        }).feed.entryCount,
       ).toBe(2);
       firstDatabase.close();
 
@@ -308,12 +308,12 @@ describe('feed repository', () => {
         folderPath: ['Tech', 'Nested'],
         validators: { etag: null, lastModified: null },
       });
-      expect(created.folderId).not.toBeNull();
+      expect(created.feed.folderId).not.toBeNull();
 
       const folders = database.connection.query<{ name: string; id: string }, []>('SELECT id, name FROM folders').all();
       const nested = folders.find((folder) => folder.name === 'Nested');
-      expect(created.folderId).toBe(nested?.id ?? '');
-      expect(repository.getFeed(FEED.id)?.folderId).toBe(created.folderId);
+      expect(created.feed.folderId).toBe(nested?.id ?? '');
+      expect(repository.getFeed(FEED.id)?.folderId).toBe(created.feed.folderId);
     } finally {
       database.close();
     }
@@ -377,7 +377,11 @@ describe('feed repository', () => {
         repository.recordSuccessfulFetch(refreshedFeed, ENTRIES, { etag: '"fixture-v2"', lastModified: null }),
       ).toEqual({
         feed: { ...refreshedFeed, entryCount: 2 },
-        insertedEntryCount: 1,
+        changeSet: {
+          insertedEntryIds: [ENTRIES[1].id],
+          revisedEntryIds: [],
+          unchangedEntryIds: [ENTRIES[0].id],
+        },
       });
       expect(repository.getFeedFetchState(FEED.id)?.validators).toEqual({
         etag: '"fixture-v2"',

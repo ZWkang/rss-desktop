@@ -2,6 +2,7 @@ import type { ServiceIndexResponse } from '@agent-collab/contracts';
 import { Hono } from 'hono';
 
 import { createHealthRoutes } from './health';
+import { createEntryContentRoutes } from './content';
 import { createEntryRoutes } from './entries';
 import { createFeedDiscoveryRoutes } from './feed-discovery';
 import { createFeedRoutes } from './feeds';
@@ -10,8 +11,12 @@ import { createMediaRoutes } from './media';
 import { createOpmlRoutes } from './opml';
 import { createReadingRoutes } from './reading';
 import { createReadingDataRoutes } from './reading-data';
+import { createEntryRevisionRoutes } from './revisions';
 import { createSearchRoutes } from './search';
+import { createSavedSearchRoutes } from './saved-searches';
+import { createRuleRoutes } from './rules';
 import type { FolderRepository } from '../db/folder-repository';
+import type { ContentService } from '../content/service';
 import type { FeedDiscoveryService } from '../feed/discovery-service';
 import type { FeedService } from '../feed/service';
 import { createFolderService } from '../folder/service';
@@ -19,11 +24,17 @@ import type { MediaService } from '../media/service';
 import type { OpmlService } from '../opml/service';
 import type { ReadingDataService } from '../reading-data/service';
 import type { ReadingService } from '../reading/service';
+import type { RevisionService } from '../revision/service';
 import type { SearchService } from '../search/service';
+import type { AdvancedSearchService } from '../advanced-search/service';
+import type { SavedSearchService } from '../saved-search/service';
+import type { RuleService } from '../rule/service';
+import type { RuleEvaluationService } from '../rule/evaluation-service';
 import type { AppBindings, ServerConfig } from '../types';
 
 export function createApiRoutes(
   config: ServerConfig,
+  contentService: ContentService,
   feedDiscoveryService: FeedDiscoveryService,
   feedService: FeedService,
   folderRepository: FolderRepository,
@@ -31,7 +42,12 @@ export function createApiRoutes(
   opmlService: OpmlService,
   readingDataService: ReadingDataService,
   readingService: ReadingService,
+  revisionService: RevisionService,
   searchService: SearchService,
+  advancedSearchService?: AdvancedSearchService,
+  savedSearchService?: SavedSearchService,
+  ruleService?: RuleService,
+  ruleEvaluationService?: RuleEvaluationService,
 ): Hono<AppBindings> {
   const routes = new Hono<AppBindings>();
   const folderService = createFolderService({ repository: folderRepository });
@@ -47,6 +63,10 @@ export function createApiRoutes(
           '/api/feed-discovery',
           '/api/feeds',
           '/api/entries',
+          '/api/entries/:entryId/content',
+          '/api/entries/:entryId/content/extraction',
+          '/api/entries/:entryId/revisions',
+          '/api/entries/:entryId/revisions/:revisionId',
           '/api/folders',
           '/api/folders/:folderId',
           '/api/feeds/:feedId/folder',
@@ -68,6 +88,25 @@ export function createApiRoutes(
           '/api/reading/scope-position',
           '/api/reading/anchor-window',
           '/api/reading/search',
+          ...(advancedSearchService === undefined ? [] : ['/api/reading/search/status', '/api/reading/search/rebuild']),
+          ...(savedSearchService === undefined
+            ? []
+            : [
+                '/api/saved-searches',
+                '/api/saved-searches/:savedSearchId',
+                '/api/saved-searches/:savedSearchId/entries',
+              ]),
+          ...(ruleService === undefined || ruleEvaluationService === undefined
+            ? []
+            : [
+                '/api/rules',
+                '/api/rules/:ruleId',
+                '/api/rules/order',
+                '/api/rules/evaluations/preview',
+                '/api/rules/evaluations',
+                '/api/rules/evaluations/:runId',
+                '/api/entries/:entryId/rule-decision',
+              ]),
         ],
         requestId: context.get('requestId'),
       },
@@ -79,12 +118,20 @@ export function createApiRoutes(
   routes.route('/feeds', createFeedRoutes(feedService));
   routes.route('/feeds', createFeedFolderRoutes(folderService));
   routes.route('/entries', createEntryRoutes(feedService));
+  routes.route('/entries', createEntryContentRoutes(contentService));
+  routes.route('/entries', createEntryRevisionRoutes(revisionService));
   routes.route('/folders', createFolderRoutes(folderService));
   routes.route('/media', createMediaRoutes(mediaService));
   routes.route('/opml', createOpmlRoutes(opmlService));
   routes.route('/reading-data', createReadingDataRoutes(readingDataService));
   routes.route('/reading', createReadingRoutes(readingService));
-  routes.route('/reading/search', createSearchRoutes(searchService));
+  routes.route('/reading/search', createSearchRoutes(searchService, advancedSearchService));
+  if (savedSearchService !== undefined) {
+    routes.route('/saved-searches', createSavedSearchRoutes(savedSearchService));
+  }
+  if (ruleService !== undefined && ruleEvaluationService !== undefined) {
+    routes.route('/', createRuleRoutes(ruleService, ruleEvaluationService));
+  }
 
   return routes;
 }

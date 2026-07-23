@@ -214,7 +214,15 @@ describe('shared contracts', () => {
     expect(
       createFeedResponseSchema.parse({
         success: true,
-        data: { feed, status: 'updated', checkedAtMs: feed.lastCheckedAtMs, insertedEntryCount: 1 },
+        data: {
+          feed,
+          status: 'updated',
+          checkedAtMs: feed.lastCheckedAtMs,
+          insertedEntryCount: 1,
+          revisedEntryCount: 0,
+          unchangedEntryCount: 0,
+          ruleEvaluationStatus: 'pending',
+        },
       }).data.feed,
     ).toEqual(feed);
     expect(feedListResponseSchema.parse({ success: true, data: { feeds: [feed] } }).data.feeds).toHaveLength(1);
@@ -222,13 +230,29 @@ describe('shared contracts', () => {
     expect(
       refreshFeedResponseSchema.parse({
         success: true,
-        data: { feed, status: 'unchanged', checkedAtMs: feed.lastCheckedAtMs, insertedEntryCount: 0 },
+        data: {
+          feed,
+          status: 'unchanged',
+          checkedAtMs: feed.lastCheckedAtMs,
+          insertedEntryCount: 0,
+          revisedEntryCount: 0,
+          unchangedEntryCount: 1,
+          ruleEvaluationStatus: 'not-needed',
+        },
       }).data.status,
     ).toBe('unchanged');
     expect(
       refreshFeedResponseSchema.parse({
         success: true,
-        data: { feed: { ...feed, lastHttpStatus: 304 }, status: 'not-modified', checkedAtMs: 1, insertedEntryCount: 0 },
+        data: {
+          feed: { ...feed, lastHttpStatus: 304 },
+          status: 'not-modified',
+          checkedAtMs: 1,
+          insertedEntryCount: 0,
+          revisedEntryCount: 0,
+          unchangedEntryCount: 0,
+          ruleEvaluationStatus: 'not-needed',
+        },
       }).data.status,
     ).toBe('not-modified');
     expect(

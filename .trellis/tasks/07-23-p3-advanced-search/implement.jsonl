@@ -1,2 +1,10 @@
-{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `python3 .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
-{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"检查公网发布、提交身份、本机路径与 Git 历史卫生。"}
+{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"确保规划、依赖资源、提交身份和后续产物符合公网仓库卫生。"}
+{"file":".trellis/spec/shared/index.md","reason":"遵守跨包契约、显式失败、migration 与全仓质量门。"}
+{"file":".trellis/spec/shared/local-search.md","reason":"保留 P2 GET contains、migration 009、搜索 UI 与零网络兼容边界。"}
+{"file":".trellis/spec/contracts/backend/index.md","reason":"先定义并测试 EntryQuery、SearchHit、状态和错误共享契约。"}
+{"file":".trellis/spec/contracts/frontend/index.md","reason":"确保 Desktop 对 IPC success 二次解析且不建立平行类型。"}
+{"file":".trellis/spec/server/backend/index.md","reason":"落实 migration 013、真实 SQLite、路由和显式失败规则。"}
+{"file":".trellis/spec/desktop/frontend/index.md","reason":"在唯一 Search selection 中接入状态与解释，不破坏现有阅读行为。"}
+{"file":".trellis/spec/guides/code-reuse-thinking-guide.md","reason":"复用现有 ReadingScope、Tag predicate、HTTP error 与 IPC/action 模式。"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"按 Contracts 到 Server、IPC、Desktop 的完整数据流实施与验收。"}
+{"file":".trellis/tasks/07-23-p3-advanced-search/research/search-runtime-selection.md","reason":"加载 FTS5/Jieba/BGE/Transformers.js/sqlite-vec/RRF 选型证据与打包依赖门。"}

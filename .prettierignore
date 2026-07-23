@@ -9,6 +9,7 @@ test-results/
 bun.lock
 **/routeTree.gen.ts
 packages/desktop/src/components/ui/
+packages/server/resources/advanced-search/
 
 .agents/
 .claude/

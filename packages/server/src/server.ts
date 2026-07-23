@@ -1,14 +1,28 @@
 import type { SidecarReadyEvent, SidecarStartupStage } from '@agent-collab/contracts';
+import { resolve } from 'node:path';
 
+import { createAdvancedSearchIndexBuilder } from './advanced-search/index-builder';
+import { createAdvancedSearchFeedTransactionConsumer } from './advanced-search/feed-consumer';
+import { createAdvancedSearchIndexWorker } from './advanced-search/index-worker';
+import { createAdvancedSearchRepository } from './advanced-search/query-repository';
+import { createAdvancedSearchEntryEvaluator } from './advanced-search/query-repository';
+import { createAdvancedSearchService } from './advanced-search/service';
 import { createApp } from './app';
 import { loadServerConfig } from './config/env';
 import { createDatabase } from './db/client';
+import { createContentRepository } from './db/content-repository';
 import { createFeedRepository } from './db/feed-repository';
 import { createFolderRepository } from './db/folder-repository';
 import { createReadingRepository } from './db/reading-repository';
 import { createReadingDataRepository } from './db/reading-data-repository';
+import { createRevisionRepository } from './db/revision-repository';
 import { createSearchRepository } from './db/search-repository';
+import { createTagFeedTransactionConsumer } from './db/tag-repository';
+import { createSavedSearchRuleRepository } from './db/saved-search-rule-repository';
+import { createRuleEvaluationRepository } from './db/rule-evaluation-repository';
 import { createFeedDiscoveryService } from './feed/discovery-service';
+import { fetchContentDocument, type ContentAddressPolicy } from './content/fetcher';
+import { createContentService } from './content/service';
 import { normalizeFeedUrl, type FeedAddressPolicy } from './feed/fetcher';
 import {
   createFeedRefreshScheduler,
@@ -22,12 +36,17 @@ import { createMediaService } from './media/service';
 import { createOpmlService } from './opml/service';
 import { createReadingService } from './reading/service';
 import { createReadingDataService } from './reading-data/service';
+import { createRevisionService } from './revision/service';
 import { createSearchService } from './search/service';
+import { createSavedSearchService } from './saved-search/service';
+import { createRuleService } from './rule/service';
+import { createRuleEvaluationService } from './rule/evaluation-service';
 import type { Logger } from './lib/logger';
 import type { RunningServer, ServerConfig } from './types';
 
 export type StartServerOptions = {
   logger?: Logger;
+  contentAddressPolicy?: ContentAddressPolicy;
   feedAddressPolicy?: FeedAddressPolicy;
   scheduler?: Omit<FeedRefreshSchedulerOptions, 'repository' | 'feedService' | 'logger'>;
 };
@@ -69,14 +88,62 @@ export async function startServer(
     });
   }
 
-  const feedRepository = createFeedRepository(database.connection);
+  const searchResourceRoot = config.searchResourcesPath ?? resolve(import.meta.dir, '../resources/advanced-search');
+  const definitions = createSavedSearchRuleRepository(database.connection);
+  const evaluationRepository = createRuleEvaluationRepository(database.connection, definitions);
+  const advancedSearchRepository = createAdvancedSearchRepository({
+    connection: database.connection,
+    resourceRoot: searchResourceRoot,
+  });
+  const advancedSearchBuilder = createAdvancedSearchIndexBuilder({
+    connection: database.connection,
+    resourceRoot: searchResourceRoot,
+  });
+  const advancedSearchService = createAdvancedSearchService({
+    repository: advancedSearchRepository,
+    builder: advancedSearchBuilder,
+  });
+  const ruleEvaluationService = createRuleEvaluationService({
+    repository: evaluationRepository,
+    definitions,
+    evaluator: createAdvancedSearchEntryEvaluator({
+      connection: database.connection,
+      resourceRoot: searchResourceRoot,
+    }),
+    advancedSearchService,
+  });
+  const feedRepository = createFeedRepository(database.connection, {
+    transactionConsumers: [createTagFeedTransactionConsumer(), createAdvancedSearchFeedTransactionConsumer()],
+  });
+  const contentRepository = createContentRepository(database.connection);
   const folderRepository = createFolderRepository(database.connection);
   const feedDiscoveryService = createFeedDiscoveryService({ addressPolicy: options.feedAddressPolicy });
-  const feedService = createFeedService({ repository: feedRepository, addressPolicy: options.feedAddressPolicy });
+  const feedService = createFeedService({
+    repository: feedRepository,
+    addressPolicy: options.feedAddressPolicy,
+    enqueueRuleEvaluation: (changeSet) => {
+      ruleEvaluationService.enqueue(changeSet);
+    },
+  });
   const readingService = createReadingService({ repository: createReadingRepository(database.connection) });
+  const advancedSearchWorker = createAdvancedSearchIndexWorker({
+    repository: advancedSearchRepository,
+    builder: advancedSearchBuilder,
+    logger: logger.child('advanced-search-worker'),
+    onCurrentIndexReady: () => {
+      ruleEvaluationService.evaluatePending();
+    },
+  });
   const app = createApp({
     config,
     logger,
+    contentService: createContentService({
+      repository: contentRepository,
+      fetchDocument: (url) =>
+        fetchContentDocument(url, {
+          addressPolicy: options.contentAddressPolicy,
+        }),
+    }),
     feedDiscoveryService,
     feedService,
     folderRepository,
@@ -87,7 +154,17 @@ export async function startServer(
       normalizeFeedUrl,
     }),
     readingService,
+    revisionService: createRevisionService({
+      repository: createRevisionRepository(database.connection),
+    }),
     searchService: createSearchService({ repository: createSearchRepository(database.connection) }),
+    advancedSearchService,
+    savedSearchService: createSavedSearchService({
+      repository: definitions,
+      advancedSearchService,
+    }),
+    ruleService: createRuleService({ repository: definitions }),
+    ruleEvaluationService,
   });
   let server: ReturnType<typeof Bun.serve>;
   try {
@@ -112,6 +189,7 @@ export async function startServer(
   const schedulerLogger = logger.child('feed-refresh-scheduler');
   let scheduler: FeedRefreshScheduler;
   try {
+    advancedSearchWorker.start();
     scheduler = createFeedRefreshScheduler({
       repository: feedRepository,
       feedService,
@@ -127,6 +205,11 @@ export async function startServer(
     } catch (stopError) {
       logger.error('server_startup_listener_cleanup_failed', { error: stopError });
       cleanupErrors.push(stopError);
+    }
+    try {
+      await advancedSearchWorker.stop();
+    } catch (workerStopError) {
+      cleanupErrors.push(workerStopError);
     }
     try {
       database.close();
@@ -170,6 +253,12 @@ export async function startServer(
           await server.stop();
         } catch (error) {
           logger.error('server_listener_stop_failed', { error });
+          errors.push(error);
+        }
+        try {
+          await advancedSearchWorker.stop();
+        } catch (error) {
+          logger.error('advanced_search_worker_stop_failed', { error });
           errors.push(error);
         }
         try {
