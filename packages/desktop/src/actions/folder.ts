@@ -3,10 +3,12 @@ import {
   folderListActionResultSchema,
   folderMutationActionResultSchema,
   moveFeedToFolderActionResultSchema,
+  type ApiErrorResponse,
   type CreateFolderRequest,
   type DeleteFolderRequest,
   type DeleteFolderResponse,
   type Folder,
+  type FolderNotEmptyErrorResponse,
   type MoveFeedToFolderRequest,
   type MoveFeedToFolderResponse,
   type MoveFolderRequest,
@@ -54,7 +56,11 @@ export async function moveFeedToFolder(
   return unwrap(moveFeedToFolderActionResultSchema.parse(await ipc.client.folder.moveFeedToFolder(request))).assignment;
 }
 
-function unwrap<T>(result: { success: true; data: T } | { success: false; error: ErrorPayload }): T {
+function unwrap<T>(
+  result:
+    | { success: true; data: T }
+    | { success: false; error: ApiErrorResponse['error'] | FolderNotEmptyErrorResponse['error'] },
+): T {
   if (result.success) return result.data;
   throw new FolderActionError(
     result.error.code,
@@ -64,11 +70,3 @@ function unwrap<T>(result: { success: true; data: T } | { success: false; error:
     'directChildFolderCount' in result.error ? result.error.directChildFolderCount : undefined,
   );
 }
-
-type ErrorPayload = {
-  code: string;
-  message: string;
-  requestId: string;
-  directFeedCount?: number;
-  directChildFolderCount?: number;
-};

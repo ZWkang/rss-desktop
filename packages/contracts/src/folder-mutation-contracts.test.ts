@@ -75,4 +75,35 @@ describe('folder mutation contracts', () => {
       }),
     ).toThrow();
   });
+
+  test('rejects malformed non-empty blockers from the delete action result', () => {
+    const blockerError = {
+      code: 'FOLDER_NOT_EMPTY' as const,
+      message: 'Folder is not empty',
+      requestId: 'request-1',
+    };
+
+    for (const malformed of [
+      { success: false, error: blockerError },
+      { success: false, error: { ...blockerError, directFeedCount: 1 } },
+      { success: false, error: { ...blockerError, directChildFolderCount: 1 } },
+      { success: false, error: { ...blockerError, directFeedCount: -1, directChildFolderCount: 0 } },
+      { success: false, error: { ...blockerError, directFeedCount: 0, directChildFolderCount: 1.5 } },
+    ]) {
+      expect(deleteFolderActionResultSchema.safeParse(malformed).success).toBe(false);
+    }
+  });
+
+  test('accepts other generic delete errors', () => {
+    const notFound = {
+      success: false as const,
+      error: {
+        code: 'FOLDER_NOT_FOUND',
+        message: 'Folder was not found',
+        requestId: 'request-2',
+      },
+    };
+
+    expect(deleteFolderActionResultSchema.parse(notFound)).toEqual(notFound);
+  });
 });

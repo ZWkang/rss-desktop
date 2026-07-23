@@ -238,9 +238,19 @@ describe('reading repository', () => {
         savedForLaterAtMs: null,
         archivedAtMs: 1_100,
       });
+      expect(repository.setReadState('entry-a', 'mark-unread', 1_101).state).toMatchObject({
+        isRead: false,
+        readAtMs: null,
+        isArchived: true,
+      });
+      expect(repository.setReadState('entry-a', 'save-for-later', 1_102).state).toMatchObject({
+        isSavedForLater: true,
+        savedForLaterAtMs: 1_102,
+        isArchived: true,
+      });
       expect(repository.setReadState('entry-a', 'unarchive', 1_200).state).toMatchObject({
         isRead: true,
-        readAtMs: 1_100,
+        readAtMs: 1_200,
         isStarred: true,
         starredAtMs: 300,
         isSavedForLater: false,
