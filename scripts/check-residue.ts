@@ -1,8 +1,11 @@
-import { readFile } from 'node:fs/promises';
+import { lstat, readFile, readlink } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
+
+export const APPROVED_GIT_NAME = 'zwkang';
+export const APPROVED_GIT_EMAIL = 'ZWkang@users.noreply.github.com';
 
 export type ResidueFinding = {
   file: string;
@@ -14,24 +17,14 @@ export type ResidueFinding = {
 type ResidueRule = {
   name: string;
   pattern: RegExp;
+  redact?: boolean;
+  isAllowed?: (value: string) => boolean;
 };
 
 const allowedDefinitionFiles = new Set(['scripts/check-residue.ts', 'tests/residue.test.ts']);
-const ignoredRoots = ['.agents/', '.claude/', '.codebuddy/', '.codex/', '.trellis/'];
 const ignoredFiles = new Set(['LICENSE', 'bun.lock', 'skills-lock.json']);
-const textExtensions = new Set([
-  '.css',
-  '.html',
-  '.js',
-  '.json',
-  '.jsx',
-  '.md',
-  '.mjs',
-  '.ts',
-  '.tsx',
-  '.yaml',
-  '.yml',
-]);
+const allowedEmailDomains = new Set(['example.com', 'example.net', 'example.org', 'users.noreply.github.com']);
+const allowedEmailAddresses = new Set(['noreply@anthropic.com']);
 
 const residueRules: readonly ResidueRule[] = [
   { name: 'legacy-brand', pattern: /StockBuddy|stockbuddy/giu },
@@ -40,6 +33,29 @@ const residueRules: readonly ResidueRule[] = [
   { name: 'legacy-market-table', pattern: /market_(?:quote|candle|overview)_cache/gu },
   { name: 'legacy-watchlist-table', pattern: /watchlists|watchlist_items/gu },
   { name: 'legacy-chinese-domain', pattern: /自选股|持仓|行情|股票分析|A\s*股/gu },
+  {
+    name: 'non-public-email',
+    pattern: /\b[A-Z0-9._%+-]+@([A-Z0-9.-]+\.[A-Z]{2,})\b/giu,
+    redact: true,
+    isAllowed: (value) => {
+      if (allowedEmailAddresses.has(value.toLowerCase())) {
+        return true;
+      }
+
+      const domain = value.slice(value.lastIndexOf('@') + 1).toLowerCase();
+      return allowedEmailDomains.has(domain);
+    },
+  },
+  {
+    name: 'absolute-user-path',
+    pattern: /(?<![A-Za-z0-9/])\/(?:Users|home)\/(?![<$])[^/\s"'`<>(),;]+(?:\/[^\s"'`<>(),;]+)*/gu,
+    redact: true,
+  },
+  {
+    name: 'absolute-user-path',
+    pattern: /(?<![A-Za-z0-9])(?:[A-Za-z]:[\\/]+Users[\\/]+)(?![<$])[^\\/\s"'`<>(),;]+(?:[\\/]+[^\s"'`<>(),;]+)*/gu,
+    redact: true,
+  },
 ] as const;
 
 export function findResidueInText(relativePath: string, content: string): ResidueFinding[] {
@@ -53,31 +69,46 @@ export function findResidueInText(relativePath: string, content: string): Residu
     const pattern = new RegExp(rule.pattern.source, rule.pattern.flags);
     for (const match of content.matchAll(pattern)) {
       const matchIndex = match.index;
-      const value = match[0];
-      if (matchIndex === undefined || value === undefined) {
+      const matchedValue = match[0];
+      if (matchIndex === undefined || matchedValue === undefined) {
         throw new Error(`Residue rule ${rule.name} produced an invalid match.`);
       }
 
+      if (rule.isAllowed?.(matchedValue) === true) {
+        continue;
+      }
+
       const line = content.slice(0, matchIndex).split('\n').length;
-      findings.push({ file: relativePath, line, rule: rule.name, value });
+      findings.push({
+        file: relativePath,
+        line,
+        rule: rule.name,
+        value: rule.redact === true ? '<redacted>' : matchedValue,
+      });
     }
   }
 
   return findings;
 }
 
-function runGitLsFiles(rootDirectory: string, arguments_: string[]): string[] {
-  const result = spawnSync('git', ['ls-files', ...arguments_], {
+function runGit(rootDirectory: string, arguments_: string[], allowedStatuses: readonly number[] = [0]): string {
+  const result = spawnSync('git', arguments_, {
     cwd: rootDirectory,
     encoding: 'utf8',
   });
 
-  if (result.status !== 0) {
-    const message = result.stderr.trim() || 'git ls-files failed without stderr output';
-    throw new Error(`Unable to enumerate repository files: ${message}`);
+  if (result.status === null || !allowedStatuses.includes(result.status)) {
+    const message = result.stderr.trim() || `git ${arguments_[0] ?? '<unknown>'} failed without stderr output`;
+    throw new Error(`Unable to inspect repository: ${message}`);
   }
 
-  return result.stdout.split('\0').filter((file) => file.length > 0);
+  return result.stdout;
+}
+
+function runGitLsFiles(rootDirectory: string, arguments_: string[]): string[] {
+  const stdout = runGit(rootDirectory, ['ls-files', ...arguments_]);
+
+  return stdout.split('\0').filter((file) => file.length > 0);
 }
 
 function listRepositoryFiles(rootDirectory: string): string[] {
@@ -88,11 +119,7 @@ function listRepositoryFiles(rootDirectory: string): string[] {
 }
 
 function shouldScan(relativePath: string): boolean {
-  if (ignoredFiles.has(relativePath) || ignoredRoots.some((root) => relativePath.startsWith(root))) {
-    return false;
-  }
-
-  return textExtensions.has(path.extname(relativePath));
+  return !ignoredFiles.has(relativePath);
 }
 
 export async function scanRepository(rootDirectory: string): Promise<ResidueFinding[]> {
@@ -100,16 +127,215 @@ export async function scanRepository(rootDirectory: string): Promise<ResidueFind
   const findings: ResidueFinding[] = [];
 
   for (const relativePath of files) {
-    const content = await readFile(path.join(rootDirectory, relativePath), 'utf8');
+    const absolutePath = path.join(rootDirectory, relativePath);
+    const fileStat = await lstat(absolutePath);
+    if (fileStat.isSymbolicLink()) {
+      findings.push(...findResidueInText(relativePath, await readlink(absolutePath)));
+      continue;
+    }
+    if (!fileStat.isFile()) {
+      continue;
+    }
+
+    const buffer = await readFile(absolutePath);
+    if (buffer.includes(0)) {
+      continue;
+    }
+
+    const content = buffer.toString('utf8');
     findings.push(...findResidueInText(relativePath, content));
   }
 
   return findings;
 }
 
+function readLocalGitConfig(rootDirectory: string, key: string): string | null {
+  const result = spawnSync('git', ['config', '--local', '--get', key], {
+    cwd: rootDirectory,
+    encoding: 'utf8',
+  });
+
+  if (result.status === 1) {
+    return null;
+  }
+
+  if (result.status !== 0) {
+    const message = result.stderr.trim() || `git config ${key} failed without stderr output`;
+    throw new Error(`Unable to inspect repository-local Git identity: ${message}`);
+  }
+
+  return result.stdout.trim();
+}
+
+export function scanGitIdentity(rootDirectory: string): ResidueFinding[] {
+  const findings: ResidueFinding[] = [];
+  const name = readLocalGitConfig(rootDirectory, 'user.name');
+  const email = readLocalGitConfig(rootDirectory, 'user.email');
+
+  if (name !== APPROVED_GIT_NAME) {
+    findings.push({
+      file: '.git/config',
+      line: 1,
+      rule: 'git-identity-name',
+      value: '<redacted>',
+    });
+  }
+
+  if (email?.toLowerCase() !== APPROVED_GIT_EMAIL.toLowerCase()) {
+    findings.push({
+      file: '.git/config',
+      line: 1,
+      rule: 'git-identity-email',
+      value: '<redacted>',
+    });
+  }
+
+  return findings;
+}
+
+function scanGitCommitMetadata(rootDirectory: string): ResidueFinding[] {
+  const logOutput = runGit(rootDirectory, [
+    'log',
+    '--branches',
+    '--tags',
+    '--format=%H%x00%an%x00%ae%x00%cn%x00%ce%x00%B%x00%x1e',
+  ]);
+  const findings: ResidueFinding[] = [];
+
+  for (const record of logOutput.split('\x1e')) {
+    const normalizedRecord = record.replace(/^\n+|\n+$/gu, '');
+    if (normalizedRecord.length === 0) {
+      continue;
+    }
+
+    const [commit, authorName, authorEmail, committerName, committerEmail, commitMessage] =
+      normalizedRecord.split('\0');
+    if (
+      commit === undefined ||
+      authorName === undefined ||
+      authorEmail === undefined ||
+      committerName === undefined ||
+      committerEmail === undefined ||
+      commitMessage === undefined
+    ) {
+      throw new Error('Unable to parse Git commit metadata while checking public repository hygiene.');
+    }
+
+    if (authorName !== APPROVED_GIT_NAME) {
+      findings.push({
+        file: `commit:${commit}`,
+        line: 1,
+        rule: 'git-author-name',
+        value: '<redacted>',
+      });
+    }
+
+    if (authorEmail.toLowerCase() !== APPROVED_GIT_EMAIL.toLowerCase()) {
+      findings.push({
+        file: `commit:${commit}`,
+        line: 1,
+        rule: 'git-author-email',
+        value: '<redacted>',
+      });
+    }
+
+    if (committerName !== APPROVED_GIT_NAME) {
+      findings.push({
+        file: `commit:${commit}`,
+        line: 1,
+        rule: 'git-committer-name',
+        value: '<redacted>',
+      });
+    }
+
+    if (committerEmail.toLowerCase() !== APPROVED_GIT_EMAIL.toLowerCase()) {
+      findings.push({
+        file: `commit:${commit}`,
+        line: 1,
+        rule: 'git-committer-email',
+        value: '<redacted>',
+      });
+    }
+
+    for (const finding of findResidueInText('commit-message', commitMessage)) {
+      if (finding.rule !== 'non-public-email' && finding.rule !== 'absolute-user-path') {
+        continue;
+      }
+
+      findings.push({
+        ...finding,
+        file: `commit:${commit}:message`,
+      });
+    }
+  }
+
+  return findings;
+}
+
+function scanGitCommitContent(rootDirectory: string): ResidueFinding[] {
+  const commits = runGit(rootDirectory, ['rev-list', '--branches', '--tags'])
+    .split('\n')
+    .filter((commit) => commit.length > 0);
+
+  if (commits.length === 0) {
+    return [];
+  }
+
+  const grepOutput = runGit(
+    rootDirectory,
+    [
+      'grep',
+      '-n',
+      '-I',
+      '-E',
+      '-e',
+      '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}',
+      '-e',
+      '/Users/|/home/|[A-Za-z]:[\\\\/]+Users[\\\\/]',
+      ...commits,
+    ],
+    [0, 1],
+  );
+  const findings: ResidueFinding[] = [];
+
+  for (const outputLine of grepOutput.split('\n')) {
+    const match = outputLine.match(/^([0-9a-f]{40,64}):(.+?):([0-9]+):(.*)$/u);
+    if (match === null) {
+      continue;
+    }
+
+    const [, commit, relativePath, lineText, content] = match;
+    if (commit === undefined || relativePath === undefined || lineText === undefined || content === undefined) {
+      throw new Error('Unable to parse Git history content while checking public repository hygiene.');
+    }
+
+    for (const finding of findResidueInText(relativePath, content)) {
+      if (finding.rule !== 'non-public-email' && finding.rule !== 'absolute-user-path') {
+        continue;
+      }
+
+      findings.push({
+        ...finding,
+        file: `${commit}:${relativePath}`,
+        line: Number(lineText),
+      });
+    }
+  }
+
+  return findings;
+}
+
+export function scanGitHistory(rootDirectory: string): ResidueFinding[] {
+  return [...scanGitCommitMetadata(rootDirectory), ...scanGitCommitContent(rootDirectory)];
+}
+
 async function main(): Promise<void> {
   const rootDirectory = path.resolve(import.meta.dirname, '..');
-  const findings = await scanRepository(rootDirectory);
+  const findings = [
+    ...(await scanRepository(rootDirectory)),
+    ...scanGitIdentity(rootDirectory),
+    ...scanGitHistory(rootDirectory),
+  ];
 
   if (findings.length === 0) {
     process.stdout.write('领域残留检查通过。\n');

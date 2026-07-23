@@ -45,6 +45,12 @@
 
 正确做法：保持 `design.md` 原文不变，把 Electron 约束写入 `.trellis/spec/desktop/`，让实现代码适配设计源文件。
 
+### 公网仓库卫生
+
+- 源码、文档、任务记录、提交消息和 Git 元数据必须遵守[公网仓库隐私与历史卫生](./public-repository-hygiene.md)。
+- 真实个人/企业邮箱和用户目录绝对路径都是发布阻断项；不能用 `.mailmap`、删除当前文件或只改 Git 配置伪装成历史已清理。
+- 根 `bun run check:residue` 同时验证当前候选文件、仓库本地 Git identity 和全部可发布分支历史。
+
 ## 质量门
 
 提交前至少执行：

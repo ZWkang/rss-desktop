@@ -32,6 +32,7 @@ Managed by Trellis. Edits outside this block are preserved; edits inside may be 
 - 失败必须显式暴露；禁止模拟成功、静默降级、吞错或仅为通过测试而放宽边界。
 - 应用包之间不直接导入私有实现，跨边界数据统一由 `@agent-collab/contracts` 定义。
 - 不为路线图能力提前创建空包、占位端点、占位命令或不可用按钮。
+- 任何源码、文档、Trellis 任务、提交消息和 Git 元数据都不得包含个人/企业邮箱或真实用户目录、工作区绝对路径；提交身份统一使用项目批准的 GitHub noreply，路径统一写成 `<repo-root>`、`<ui-worktree-root>` 或 `<home>`。
 - 优先执行最窄的包级验证，收尾必须运行 `bun run check` 与 `git diff --check`。
 
 ## 浏览器自动化
