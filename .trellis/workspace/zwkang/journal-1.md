@@ -829,3 +829,37 @@
 ### Next Steps
 
 - None - task complete
+
+
+## Session 23: 接入前端 Skill 路由
+
+**Date**: 2026-07-23
+**Task**: 接入前端 Skill 路由
+**Package**: desktop
+**Branch**: `main`
+
+### Summary
+
+按 Trellis 官方 Skill Routing 表接入 8 个前端 Skill，并新增 Desktop 条件路由、冲突优先级与阶段门槛规范。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `6ffd2e3` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
