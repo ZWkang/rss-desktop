@@ -20,6 +20,7 @@ import type { ReadingService } from './reading/service';
 import type { RevisionService } from './revision/service';
 import type { SearchService } from './search/service';
 import type { AdvancedSearchService } from './advanced-search/service';
+import type { TagService } from './tag/service';
 import type { App, AppBindings, ServerConfig } from './types';
 
 export type CreateAppOptions = {
@@ -35,6 +36,7 @@ export type CreateAppOptions = {
   revisionService: RevisionService;
   searchService: SearchService;
   advancedSearchService?: AdvancedSearchService;
+  tagService?: TagService;
   logger?: Logger;
 };
 
@@ -63,6 +65,19 @@ export function createApp(options: CreateAppOptions): App {
           '/api/entries/:entryId/content/extraction',
           '/api/entries/:entryId/revisions',
           '/api/entries/:entryId/revisions/:revisionId',
+          ...(options.tagService === undefined
+            ? []
+            : [
+                '/api/tags',
+                '/api/tags/:tagId',
+                '/api/entries/:entryId/tags',
+                '/api/entries/:entryId/tags/commands',
+                '/api/entries/tags/batch-commands',
+                '/api/feeds/:feedId/default-tags',
+                '/api/feeds/:feedId/default-tags/commands',
+                '/api/feeds/:feedId/default-tags/backfill/preview',
+                '/api/feeds/:feedId/default-tags/backfill',
+              ]),
           '/api/folders',
           '/api/folders/:folderId',
           '/api/feeds/:feedId/folder',
@@ -108,6 +123,7 @@ export function createApp(options: CreateAppOptions): App {
       options.revisionService,
       options.searchService,
       options.advancedSearchService,
+      options.tagService,
     ),
   );
   app.notFound((context) =>

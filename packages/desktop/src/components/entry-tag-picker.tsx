@@ -1,4 +1,4 @@
-import type { EntryTagItem, Tag } from '@agent-collab/contracts';
+import type { EntryTagCommandResponse, EntryTagItem, Tag } from '@agent-collab/contracts';
 import { RotateCcwIcon, TagsIcon } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 
@@ -45,6 +45,7 @@ export type EntryTagPickerProps = {
   loadTags?: typeof listTagsAction;
   loadEntryTags?: typeof listEntryTagsAction;
   commandEntryTags?: typeof commandEntryTagsAction;
+  onConfirmed?: (result: EntryTagCommandResponse['data']) => void;
 };
 
 export function EntryTagPicker({
@@ -53,6 +54,7 @@ export function EntryTagPicker({
   loadTags = listTagsAction,
   loadEntryTags = listEntryTagsAction,
   commandEntryTags = commandEntryTagsAction,
+  onConfirmed,
 }: EntryTagPickerProps): ReactElement {
   const [open, setOpen] = useState(false);
   const [tags, setTags] = useState<Tag[]>([]);
@@ -111,7 +113,8 @@ export function EntryTagPicker({
     setFailure(null);
     setFailureStage(null);
     try {
-      await commandEntryTags(entryId, { tagIds: [...selectedTagIds], command });
+      const result = await commandEntryTags(entryId, { tagIds: [...selectedTagIds], command });
+      onConfirmed?.(result);
       let confirmed: EntryTagItem[];
       try {
         confirmed = await loadEntryTags(entryId);

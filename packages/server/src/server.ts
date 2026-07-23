@@ -16,7 +16,7 @@ import { createReadingRepository } from './db/reading-repository';
 import { createReadingDataRepository } from './db/reading-data-repository';
 import { createRevisionRepository } from './db/revision-repository';
 import { createSearchRepository } from './db/search-repository';
-import { createTagFeedTransactionConsumer } from './db/tag-repository';
+import { createTagFeedTransactionConsumer, createTagRepository } from './db/tag-repository';
 import { createFeedDiscoveryService } from './feed/discovery-service';
 import { fetchContentDocument, type ContentAddressPolicy } from './content/fetcher';
 import { createContentService } from './content/service';
@@ -35,6 +35,7 @@ import { createReadingService } from './reading/service';
 import { createReadingDataService } from './reading-data/service';
 import { createRevisionService } from './revision/service';
 import { createSearchService } from './search/service';
+import { createTagService } from './tag/service';
 import type { Logger } from './lib/logger';
 import type { RunningServer, ServerConfig } from './types';
 
@@ -133,6 +134,7 @@ export async function startServer(
     }),
     searchService: createSearchService({ repository: createSearchRepository(database.connection) }),
     advancedSearchService,
+    tagService: createTagService({ repository: createTagRepository(database.connection) }),
   });
   let server: ReturnType<typeof Bun.serve>;
   try {

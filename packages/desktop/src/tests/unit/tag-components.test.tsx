@@ -75,6 +75,8 @@ describe('Tag standalone components', () => {
     render(<TagManager loadTags={loadTags} />);
 
     expect(screen.getByText('正在读取标签')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: '新标签名称' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '创建' })).toBeDisabled();
     expect(await screen.findByText(/标签暂不可用.*request-tags/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '重试' }));
     expect(await screen.findByText(/暂无标签/)).toBeInTheDocument();
@@ -209,6 +211,42 @@ describe('Tag standalone components', () => {
     expect(await screen.findByText(TAG.name)).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(loadEntryTags).toHaveBeenCalledTimes(3);
+  });
+
+  test('entry picker reports a committed command even when its follow-up read fails', async () => {
+    const user = userEvent.setup();
+    const result = {
+      entryIds: ['entry-1'],
+      tagIds: [TAG.id],
+      command: 'add' as const,
+      affectedCount: 1,
+    };
+    const onConfirmed = vi.fn();
+    const loadEntryTags = vi
+      .fn()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(new TagActionError('INTERNAL_SERVER_ERROR', '重新读取失败', 'request-refresh'));
+
+    render(
+      <EntryTagPicker
+        commandEntryTags={vi.fn().mockResolvedValue(result)}
+        entryId="entry-1"
+        loadEntryTags={loadEntryTags}
+        loadTags={vi.fn().mockResolvedValue([TAG])}
+        onConfirmed={onConfirmed}
+      />,
+    );
+
+    await screen.findByText('暂无标签');
+    await user.click(screen.getByRole('button', { name: '管理文章标签' }));
+    await user.click(await screen.findByRole('checkbox', { name: '选择标签 Tech' }));
+    await user.click(screen.getByRole('button', { name: '添加所选' }));
+
+    await waitFor(() => expect(onConfirmed).toHaveBeenCalledOnce());
+    expect(onConfirmed).toHaveBeenCalledWith(result);
+    expect(await screen.findByText(/标签命令已提交，但重新读取失败.*request-refresh/)).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: '选择标签 Tech' })).toBeChecked();
   });
 
   test('Feed default loading retries explicitly and identity changes clear stale pending state', async () => {

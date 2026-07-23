@@ -4,6 +4,7 @@ import {
   type AppMetadata,
   type AdvancedSearchHit,
   type AdvancedSearchStatus,
+  type EntryContentDetail,
   type EntryQueryV1,
   type EntrySearchRetrieval,
   type Feed,
@@ -49,6 +50,7 @@ import {
   ServerIcon,
   SettingsIcon,
   StarIcon,
+  TagsIcon,
   TriangleAlertIcon,
   Trash2Icon,
   UploadIcon,
@@ -64,6 +66,7 @@ import {
   type DragEvent,
   type MouseEvent,
   type ReactElement,
+  type ReactNode,
   type RefObject,
   type SyntheticEvent,
 } from 'react';
@@ -77,6 +80,7 @@ import {
   listFeeds,
   refreshFeed,
 } from '@/actions/feed';
+import { ContentActionError, extractEntryContent, getEntryContent } from '@/actions/content';
 import {
   createFolder,
   deleteFolder,
@@ -149,9 +153,13 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
 import { ArticleTopbar } from '@/components/article-topbar';
+import { BatchTagDialog } from '@/components/batch-tag-dialog';
+import { EntryTagPicker } from '@/components/entry-tag-picker';
+import { FeedDefaultTagPanel } from '@/components/feed-default-tag-panel';
 import { RevisionHistoryDialog } from '@/components/revision-history-dialog';
 import { SelectionActionBar } from '@/components/selection-action-bar';
 import { SourcesHeader } from '@/components/sources-header';
+import { TagWorkspaceDialog } from '@/components/tag-workspace-dialog';
 import ToggleTheme from '@/components/toggle-theme';
 import WindowControls from '@/components/window-controls';
 import { sanitizeEntryContent } from '@/lib/entry-content';
@@ -235,11 +243,15 @@ type WorkspaceFactsReloadResult = {
 const ENTRY_PAGE_LIMIT = 50;
 const ROOT_FOLDER_VALUE = '__root__';
 
-function advancedEntryQuery(value: string, retrieval: EntrySearchRetrieval): EntryQueryV1 {
+function advancedEntryQuery(
+  value: string,
+  retrieval: EntrySearchRetrieval,
+  tagIds: readonly string[] = [],
+): EntryQueryV1 {
   return {
     queryVersion: 1,
     text: { value, retrieval },
-    filter: null,
+    filter: tagIds.length === 0 ? null : { type: 'tags-all', tagIds: [...tagIds].sort() },
     sort: { kind: 'relevance' },
     limit: ENTRY_PAGE_LIMIT,
   };
@@ -300,6 +312,7 @@ export default function FeedWorkspace({
   const [searchStatusError, setSearchStatusError] = useState<Notice | null>(null);
   const [searchRebuildError, setSearchRebuildError] = useState<Notice | null>(null);
   const [isRebuildingSearch, setIsRebuildingSearch] = useState(false);
+  const [activeTagIds, setActiveTagIds] = useState<string[]>([]);
   const [entries, setEntries] = useState<ReadingEntry[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [openedEntry, setOpenedEntry] = useState<ReadingEntry | null>(null);
@@ -397,10 +410,11 @@ export default function FeedWorkspace({
       allArchived: selectedItems.every((item) => item.state.isArchived),
     };
   }, [entries, selectedEntryIds]);
-  const scopeCommandScope = readingScopeCommandScopeFor(selection);
+  const scopeCommandScope = activeTagIds.length === 0 ? readingScopeCommandScopeFor(selection) : null;
   const managementTitle = selection.kind === 'needs-attention' ? '需要处理' : '全部来源';
   const feedIdsKey = feeds.map((feed) => feed.id).join('\u0000');
   const folderIdsKey = folders.map((folder) => folder.id).join('\u0000');
+  const activeTagIdsKey = activeTagIds.join('\u0000');
 
   const refreshFeedUnreadCounts = async (targetFeeds: Feed[]): Promise<boolean> => {
     const requestVersion = ++feedUnreadCountsRequestVersion.current;
@@ -549,7 +563,11 @@ export default function FeedWorkspace({
     setSearchHits(new Map());
     const scope = readingScopeFor(selection);
     const loadLatest = async (): Promise<void> => {
-      const page = await listReadingEntries({ scope, limit: ENTRY_PAGE_LIMIT });
+      const page = await listReadingEntries({
+        scope,
+        limit: ENTRY_PAGE_LIMIT,
+        ...(activeTagIds.length === 0 ? {} : { tagIds: activeTagIds }),
+      });
       if (cancelled || readingListVersion.current !== listVersion) return;
       setEntries(page.entries);
       setNextCursor(page.nextCursor);
@@ -558,7 +576,8 @@ export default function FeedWorkspace({
     };
     const latestTimelineScope = latestTimelineLoadRef.current;
     latestTimelineLoadRef.current = null;
-    const skipRestore = latestTimelineScope !== null && readingScopesMatch(latestTimelineScope, scope);
+    const skipRestore =
+      activeTagIds.length > 0 || (latestTimelineScope !== null && readingScopesMatch(latestTimelineScope, scope));
 
     void (async () => {
       try {
@@ -593,14 +612,12 @@ export default function FeedWorkspace({
             if (cancelled || readingListVersion.current !== listVersion) return;
             setTimelineNotice(toErrorNotice(error, '读取时间线位置失败，已回到最新'));
           }
-        } else {
+        } else if (activeTagIds.length === 0) {
           setTimelineNotice(null);
         }
         await loadLatest();
       } catch (error) {
         if (cancelled || readingListVersion.current !== listVersion) return;
-        setEntries([]);
-        setNextCursor(null);
         setEntriesError(toErrorNotice(error, '读取条目失败'));
       } finally {
         if (!cancelled && readingListVersion.current === listVersion) setIsLoadingEntries(false);
@@ -628,6 +645,7 @@ export default function FeedWorkspace({
     readingFeedId,
     selection.kind === 'folder' ? selection.folderId : null,
     serviceStatus.status,
+    activeTagIdsKey,
   ]);
 
   useEffect(() => {
@@ -635,7 +653,7 @@ export default function FeedWorkspace({
     let cancelled = false;
     const listVersion = ++readingListVersion.current;
     const contextVersion = readingContextVersion.current;
-    const query = advancedEntryQuery(selection.query, selection.retrieval);
+    const query = advancedEntryQuery(selection.query, selection.retrieval, activeTagIds);
     setIsLoadingEntries(true);
     setIsLoadingMore(false);
     setEntriesError(null);
@@ -695,6 +713,7 @@ export default function FeedWorkspace({
     selection.kind === 'search' ? selection.query : null,
     selection.kind === 'search' ? selection.retrieval : null,
     serviceStatus.status,
+    activeTagIdsKey,
   ]);
 
   useEffect(() => {
@@ -755,6 +774,7 @@ export default function FeedWorkspace({
     selection.kind === 'search' ? selection.query : null,
     selection.kind === 'search' ? selection.retrieval : null,
     serviceStatus.status,
+    activeTagIdsKey,
   ]);
 
   useEffect(() => {
@@ -768,6 +788,10 @@ export default function FeedWorkspace({
 
   useEffect(() => {
     if (!isReadingSelection(selection)) return;
+    if (activeTagIds.length > 0) {
+      visibleTimelineAnchorRef.current = null;
+      return;
+    }
     const root = entriesScrollRef.current;
     if (entries.length === 0) {
       visibleTimelineAnchorRef.current = null;
@@ -801,7 +825,13 @@ export default function FeedWorkspace({
       active = false;
       observer.disconnect();
     };
-  }, [entries, selection.kind, readingFeedId, selection.kind === 'folder' ? selection.folderId : null]);
+  }, [
+    entries,
+    selection.kind,
+    readingFeedId,
+    selection.kind === 'folder' ? selection.folderId : null,
+    activeTagIdsKey,
+  ]);
 
   useEffect(() => {
     if (serviceStatus.status !== 'ready') return;
@@ -934,7 +964,7 @@ export default function FeedWorkspace({
     try {
       if (selection.kind === 'search') {
         const page = await queryEntries({
-          ...advancedEntryQuery(selection.query, selection.retrieval),
+          ...advancedEntryQuery(selection.query, selection.retrieval, activeTagIds),
           cursor: nextCursor,
         });
         if (readingContextVersion.current !== contextVersion || readingListVersion.current !== listVersion) return;
@@ -958,6 +988,7 @@ export default function FeedWorkspace({
         scope: readingScopeFor(selection),
         cursor: nextCursor,
         limit: ENTRY_PAGE_LIMIT,
+        ...(activeTagIds.length === 0 ? {} : { tagIds: activeTagIds }),
       });
       if (readingContextVersion.current !== contextVersion || readingListVersion.current !== listVersion) return;
       setEntries((current) => {
@@ -998,7 +1029,7 @@ export default function FeedWorkspace({
 
   const selectWorkspace = (nextSelection: WorkspaceSelection): void => {
     if (workspaceSelectionsEqual(selection, nextSelection)) return;
-    if (isReadingSelection(selection) && visibleTimelineAnchorRef.current !== null) {
+    if (activeTagIds.length === 0 && isReadingSelection(selection) && visibleTimelineAnchorRef.current !== null) {
       void persistTimelineAnchor(readingScopeFor(selection), visibleTimelineAnchorRef.current);
     }
     visibleTimelineAnchorRef.current = null;
@@ -1015,6 +1046,7 @@ export default function FeedWorkspace({
       setEntriesError(null);
     }
     searchStatusRequestVersion.current += 1;
+    setIsRebuildingSearch(false);
     if (nextSelection.kind === 'search') {
       searchStatusRef.current = null;
       setSearchStatus(null);
@@ -1028,6 +1060,32 @@ export default function FeedWorkspace({
       setSearchRebuildError(null);
     }
     setSelection(nextSelection);
+  };
+
+  const applyTagFilter = (nextTagIds: string[]): void => {
+    const canonicalTagIds = [...new Set(nextTagIds)].sort();
+    if (activeTagIdsKey === canonicalTagIds.join('\u0000')) return;
+    if (activeTagIds.length === 0 && isReadingSelection(selection) && visibleTimelineAnchorRef.current !== null) {
+      void persistTimelineAnchor(readingScopeFor(selection), visibleTimelineAnchorRef.current);
+    }
+    visibleTimelineAnchorRef.current = null;
+    readingContextVersion.current += 1;
+    readingListVersion.current += 1;
+    searchStatusRequestVersion.current += 1;
+    setIsRebuildingSearch(false);
+    setActiveTagIds(canonicalTagIds);
+    setOpenedEntry(null);
+    setEntries([]);
+    setSearchHits(new Map());
+    setNextCursor(null);
+    setEntriesError(null);
+    setTimelineNotice(null);
+    setTimelineSaveFailure(null);
+    setTimelineHasNewerEntries(false);
+    setPendingTimelineAnchor(null);
+    setSelectedEntryIds(new Set());
+    setIsLoadingMore(false);
+    setEntriesVersion((current) => current + 1);
   };
 
   const submitSearch = (event: FormEvent<HTMLFormElement>): void => {
@@ -1610,6 +1668,7 @@ export default function FeedWorkspace({
               folders={folders}
               metadata={metadata}
               movingFeedId={movingFeedId}
+              activeTagIds={activeTagIds}
               searchInput={searchInput}
               searchMode={searchMode}
               onSearchInputChange={changeSearchInput}
@@ -1618,6 +1677,7 @@ export default function FeedWorkspace({
               onCreateRootFolder={() => openFolderDialog({ kind: 'create', parentId: null, parentName: null })}
               onFolderAction={openFolderDialog}
               onMoveFeed={(feedId, folderId) => void handleDropFeedIntoFolder(feedId, folderId)}
+              onApplyTagFilter={applyTagFilter}
               onOpenSettings={onOpenSettings}
               onSelectInbox={() => selectWorkspace({ kind: 'inbox' })}
               onSelectUnread={() => selectWorkspace({ kind: 'unread' })}
@@ -1645,6 +1705,7 @@ export default function FeedWorkspace({
                   allSelectedStarred={selectionStateFlags.allStarred}
                   allSelectedSaved={selectionStateFlags.allSaved}
                   allSelectedArchived={selectionStateFlags.allArchived}
+                  activeTagCount={activeTagIds.length}
                   entries={entries}
                   searchHits={searchHits}
                   searchStatus={searchStatus}
@@ -1679,6 +1740,32 @@ export default function FeedWorkspace({
                   readingCountsError={readingCountsError}
                   onLoadMore={() => void handleLoadMore()}
                   onBatchCommand={(command) => void runReadingBatchCommand(command)}
+                  tagAction={
+                    <BatchTagDialog
+                      entryIds={[...selectedEntryIds]}
+                      onConfirmed={(result) => {
+                        toast.success('批量标签已更新', {
+                          description: `已修改 ${result.affectedCount} 个文章标签关联。`,
+                        });
+                        setSelectedEntryIds(new Set());
+                        if (selection.kind === 'search' || activeTagIds.length > 0) {
+                          setEntriesVersion((current) => current + 1);
+                        }
+                      }}
+                      trigger={
+                        <Button
+                          aria-label="批量标签"
+                          className="h-7 gap-1.5 whitespace-nowrap rounded-full px-2.5 text-xs"
+                          disabled={isBatchCommandPending}
+                          size="sm"
+                          variant="ghost"
+                        >
+                          <TagsIcon />
+                          标签
+                        </Button>
+                      }
+                    />
+                  }
                   onCommandEntry={(entry, command) => void runReadingCommand(entry, command)}
                   onMarkAllRead={
                     scopeCommandScope === null ? null : () => void openScopeCommandDialog(scopeCommandScope)
@@ -1730,6 +1817,12 @@ export default function FeedWorkspace({
                       void runReadingCommand(openedEntry, 'mark-read');
                     }
                   }}
+                  onTagsChanged={() => {
+                    toast.success('文章标签已更新');
+                    if (selection.kind === 'search' || activeTagIds.length > 0) {
+                      setEntriesVersion((current) => current + 1);
+                    }
+                  }}
                 />
               </>
             ) : (
@@ -1762,6 +1855,12 @@ export default function FeedWorkspace({
                   onRead={(feedId) => selectWorkspace({ kind: 'feed', feedId })}
                   onRefresh={(feedId) => void handleRefresh(feedId)}
                   onMove={(feed) => openFolderDialog({ kind: 'move-feed', feed })}
+                  onBackfillConfirmed={(result) => {
+                    toast.success('历史文章标签已回填', {
+                      description: `已更新 ${result.affectedEntryCount} 篇文章的 ${result.affectedAssignmentCount} 个标签关联。`,
+                    });
+                    setEntriesVersion((current) => current + 1);
+                  }}
                 />
               </>
             )}
@@ -2059,6 +2158,7 @@ function AppTitlebar({
 }
 
 type FeedSidebarProps = {
+  activeTagIds: string[];
   attentionCount: number;
   canAddFeed: boolean;
   feeds: Feed[];
@@ -2072,6 +2172,7 @@ type FeedSidebarProps = {
   onSearchInputChange: (value: string) => void;
   onSearchModeChange: (retrieval: EntrySearchRetrieval) => void;
   onSearchSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  onApplyTagFilter: (tagIds: string[]) => void;
   onCreateRootFolder: () => void;
   onFolderAction: (state: FolderDialogState) => void;
   onMoveFeed: (feedId: string, folderId: string | null) => void;
@@ -2211,6 +2312,13 @@ function FeedSidebar(props: FeedSidebarProps): ReactElement {
             </Button>
           </div>
         </form>
+        <div className="mt-2">
+          <TagWorkspaceDialog
+            activeTagIds={props.activeTagIds}
+            disabled={!props.canAddFeed}
+            onApply={props.onApplyTagFilter}
+          />
+        </div>
       </div>
 
       <ScrollArea className="min-h-0 flex-1">
@@ -2712,6 +2820,7 @@ function SidebarNavButton({
 }
 
 type EntryListPaneProps = {
+  activeTagCount: number;
   allSelectedRead: boolean;
   allSelectedStarred: boolean;
   allSelectedSaved: boolean;
@@ -2737,6 +2846,7 @@ type EntryListPaneProps = {
   notice: Notice | null;
   onLoadMore: () => void;
   onBatchCommand: (command: ReadingEntryCommand['command']) => void;
+  tagAction: ReactNode;
   onCommandEntry: (entry: ReadingEntry, command: ReadingEntryCommand['command']) => void;
   onMarkAllRead: (() => void) | null;
   onRefresh: (() => void) | null;
@@ -2796,6 +2906,7 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
             {props.selection.kind === 'search' ? (
               <Badge variant="outline">{searchModeLabel(props.selection.retrieval)}</Badge>
             ) : null}
+            {props.activeTagCount === 0 ? null : <Badge variant="secondary">标签 × {props.activeTagCount}</Badge>}
           </div>
         </div>
         <div className="flex shrink-0 gap-1">
@@ -3027,6 +3138,7 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
           isBatchCommandPending={props.isBatchCommandPending}
           onBatchCommand={props.onBatchCommand}
           onExitSelection={props.onExitSelectionMode}
+          tagAction={props.tagAction}
         />
       ) : null}
     </section>
@@ -3174,11 +3286,16 @@ type ArticlePaneProps = {
   onCommand: (command: ReadingEntryCommand['command']) => void;
   onOpenNext: () => void;
   onPositionFlushFailure: (notice: Notice) => void;
+  onTagsChanged: () => void;
 };
 
 function ArticlePane(props: ArticlePaneProps): ReactElement {
   const [linkError, setLinkError] = useState<string | null>(null);
   const [positionNotice, setPositionNotice] = useState<Notice | null>(null);
+  const [contentDetail, setContentDetail] = useState<EntryContentDetail | null>(null);
+  const [contentNotice, setContentNotice] = useState<Notice | null>(null);
+  const [isLoadingContent, setIsLoadingContent] = useState(false);
+  const [isExtractingContent, setIsExtractingContent] = useState(false);
   const [revisionHistoryEntryId, setRevisionHistoryEntryId] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -3188,16 +3305,52 @@ function ArticlePane(props: ArticlePaneProps): ReactElement {
   const restoredScrollTopRef = useRef<number | null>(null);
   const restoredProgressRef = useRef<number | null>(null);
   const imageReapplyUsedRef = useRef(false);
+  const contentRequestVersionRef = useRef(0);
   const article = props.entry?.entry ?? null;
   const content = useMemo(() => {
     if (article === null) return null;
+    const effectiveContent = contentDetail?.effectiveContent;
+    const effectiveHtml =
+      effectiveContent === undefined || effectiveContent.source === 'none'
+        ? null
+        : (effectiveContent.contentHtml ?? textAsHtml(effectiveContent.contentText ?? ''));
     return sanitizeEntryContent({
-      html: article.contentHtml ?? textAsHtml(article.contentText ?? article.summary ?? ''),
-      baseUrl: article.url,
+      html:
+        contentDetail === null
+          ? (article.contentHtml ?? textAsHtml(article.contentText ?? article.summary ?? ''))
+          : (effectiveHtml ?? ''),
+      baseUrl: contentDetail?.sourceUrl ?? article.url,
       imageMode: 'automatic',
     });
-  }, [article]);
+  }, [article, contentDetail]);
   const sanitizedHtml = useMemo(() => ({ __html: content?.html ?? '' }), [content?.html]);
+
+  useEffect(() => {
+    const requestVersion = ++contentRequestVersionRef.current;
+    setContentDetail(null);
+    setContentNotice(null);
+    setIsExtractingContent(false);
+    if (article === null) {
+      setIsLoadingContent(false);
+      return;
+    }
+    setIsLoadingContent(true);
+    void getEntryContent(article.id)
+      .then((detail) => {
+        if (contentRequestVersionRef.current !== requestVersion) return;
+        setContentDetail(detail);
+      })
+      .catch((error: unknown) => {
+        if (contentRequestVersionRef.current !== requestVersion) return;
+        setContentNotice(toErrorNotice(error, '读取正文状态失败'));
+      })
+      .finally(() => {
+        if (contentRequestVersionRef.current === requestVersion) setIsLoadingContent(false);
+      });
+    return () => {
+      contentRequestVersionRef.current += 1;
+    };
+  }, [article?.id]);
 
   const applyRestoredProgress = (progress: number): void => {
     const scroller = scrollRef.current;
@@ -3304,6 +3457,41 @@ function ArticlePane(props: ArticlePaneProps): ReactElement {
     applyRestoredProgress(progress);
   };
 
+  const handleExtractContent = async (): Promise<void> => {
+    if (article === null || isExtractingContent || isLoadingContent) return;
+    const requestVersion = ++contentRequestVersionRef.current;
+    setIsExtractingContent(true);
+    setContentNotice(null);
+    try {
+      const result = await extractEntryContent(article.id);
+      if (contentRequestVersionRef.current !== requestVersion) return;
+      setContentDetail(result.detail);
+      toast.success(result.status === 'created' ? '网页正文已保存' : '网页正文未变化');
+      const progress = restoredProgressRef.current;
+      if (progress !== null && !userScrolledRef.current) {
+        queueMicrotask(() => applyRestoredProgress(progress));
+      }
+    } catch (error) {
+      if (contentRequestVersionRef.current !== requestVersion) return;
+      const extractionNotice = toErrorNotice(error, '提取网页正文失败');
+      try {
+        const latestDetail = await getEntryContent(article.id);
+        if (contentRequestVersionRef.current !== requestVersion) return;
+        setContentDetail(latestDetail);
+        setContentNotice(extractionNotice);
+      } catch (refreshError) {
+        if (contentRequestVersionRef.current !== requestVersion) return;
+        const refreshNotice = toErrorNotice(refreshError, '重新读取正文状态失败');
+        setContentNotice({
+          ...extractionNotice,
+          description: `${extractionNotice.description}；命令失败状态可能已持久化，但重新读取失败：${refreshNotice.description}`,
+        });
+      }
+    } finally {
+      if (contentRequestVersionRef.current === requestVersion) setIsExtractingContent(false);
+    }
+  };
+
   const revisionHistoryOpen = article !== null && revisionHistoryEntryId === article.id;
 
   return (
@@ -3335,6 +3523,58 @@ function ArticlePane(props: ArticlePaneProps): ReactElement {
               onOpenRevisionHistory: () => setRevisionHistoryEntryId(article.id),
             }}
           />
+          <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2.5">
+            <Badge variant="outline">
+              {isLoadingContent
+                ? '正文状态读取中…'
+                : contentNotice !== null && contentDetail === null
+                  ? 'Feed 本地回退'
+                  : contentSourceLabel(contentDetail)}
+            </Badge>
+            {contentDetail === null ? null : (
+              <span className="text-xs text-muted-foreground">{contentExtractionLabel(contentDetail)}</span>
+            )}
+            <Button
+              className="ml-auto"
+              disabled={
+                isLoadingContent ||
+                isExtractingContent ||
+                (contentDetail !== null && contentDetail.sourceUrl === null) ||
+                (contentDetail === null && article.url === null)
+              }
+              onClick={() => void handleExtractContent()}
+              size="sm"
+              variant="outline"
+            >
+              {isExtractingContent ? <Spinner /> : <FileTextIcon />}
+              {isExtractingContent
+                ? '正在提取…'
+                : contentDetail?.extractionState.status === 'failed'
+                  ? '重试网页正文'
+                  : contentDetail === null || contentDetail.extractionState.latestSnapshot === null
+                    ? '提取网页正文'
+                    : '重新提取网页正文'}
+            </Button>
+          </div>
+          {contentNotice === null ? null : (
+            <div className="border-b p-3">
+              <NoticeAlert notice={contentNotice} />
+            </div>
+          )}
+          {contentNotice !== null || contentDetail?.extractionState.status !== 'failed' ? null : (
+            <div className="border-b p-3">
+              <Alert variant="destructive">
+                <TriangleAlertIcon />
+                <AlertTitle>{contentDetail.extractionState.lastError.code}</AlertTitle>
+                <AlertDescription>
+                  <p>{contentDetail.extractionState.lastError.message}</p>
+                  <p className="mt-2 font-mono text-[10px]">
+                    最近尝试于 {formatTimestamp(contentDetail.extractionState.lastAttemptedAtMs)}
+                  </p>
+                </AlertDescription>
+              </Alert>
+            </div>
+          )}
           {positionNotice === null ? null : (
             <div className="border-b p-3">
               <NoticeAlert notice={positionNotice} />
@@ -3382,6 +3622,9 @@ function ArticlePane(props: ArticlePaneProps): ReactElement {
                   </a>
                 )}
               </div>
+              <div className="mt-6">
+                <EntryTagPicker entryId={article.id} onConfirmed={props.onTagsChanged} />
+              </div>
               {props.commandFailure === null ? null : (
                 <div className="mt-6">
                   <NoticeAlert notice={props.commandFailure} />
@@ -3409,7 +3652,13 @@ function ArticlePane(props: ArticlePaneProps): ReactElement {
                   <AlertDescription>{linkError}</AlertDescription>
                 </Alert>
               )}
-              <div className="entry-article mt-10" dangerouslySetInnerHTML={sanitizedHtml} />
+              {content.html.length === 0 ? (
+                <div className="mt-10 rounded-md border border-dashed p-6 text-sm text-muted-foreground">
+                  当前条目没有可显示的正文。
+                </div>
+              ) : (
+                <div className="entry-article mt-10" dangerouslySetInnerHTML={sanitizedHtml} />
+              )}
             </article>
           </ScrollArea>
         </>
@@ -3421,6 +3670,29 @@ function ArticlePane(props: ArticlePaneProps): ReactElement {
       />
     </section>
   );
+}
+
+function contentSourceLabel(detail: EntryContentDetail | null): string {
+  if (detail === null) return 'Feed 正文';
+  switch (detail.effectiveContent.source) {
+    case 'web-snapshot':
+      return '网页正文';
+    case 'feed-html':
+      return 'Feed HTML';
+    case 'feed-text':
+      return 'Feed 文本';
+    case 'feed-summary':
+      return 'Feed 摘要';
+    case 'none':
+      return '无正文';
+  }
+}
+
+function contentExtractionLabel(detail: EntryContentDetail): string {
+  const state = detail.extractionState;
+  if (state.status === 'not-requested') return `尚未提取 · ${state.currentExtractorVersion}`;
+  if (state.status === 'failed') return `最近提取失败 · ${state.lastExtractorVersion}`;
+  return `提取于 ${formatTimestamp(state.lastAttemptedAtMs)} · ${state.lastExtractorVersion}`;
 }
 
 function readingCommandLabel(command: ReadingEntryCommand['command']): string {
@@ -3566,6 +3838,7 @@ function SourceDetailPane({
   feed,
   isRefreshing,
   notice,
+  onBackfillConfirmed,
   onMove,
   onRead,
   onRefresh,
@@ -3573,6 +3846,7 @@ function SourceDetailPane({
   feed: Feed | null;
   isRefreshing: boolean;
   notice: Notice | null;
+  onBackfillConfirmed: (result: { affectedEntryCount: number; affectedAssignmentCount: number }) => void;
   onMove: (feed: Feed) => void;
   onRead: (feedId: string) => void;
   onRefresh: (feedId: string) => void;
@@ -3620,6 +3894,11 @@ function SourceDetailPane({
             <NoticeAlert notice={notice} />
           </div>
         )}
+
+        <Separator className="my-8" />
+        <div className="max-w-2xl text-sm">
+          <FeedDefaultTagPanel feedId={feed.id} onBackfillConfirmed={onBackfillConfirmed} />
+        </div>
 
         <Separator className="my-8" />
         <dl className="grid max-w-2xl grid-cols-2 gap-x-8 gap-y-6 text-sm">
@@ -4341,6 +4620,7 @@ function NoticeAlert({ notice }: { notice: Notice }): ReactElement {
 
 function toErrorNotice(error: unknown, title: string): Notice {
   if (
+    error instanceof ContentActionError ||
     error instanceof FeedActionError ||
     error instanceof FolderActionError ||
     error instanceof OpmlActionError ||

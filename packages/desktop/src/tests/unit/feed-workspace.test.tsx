@@ -4,6 +4,7 @@ import {
   type AdvancedSearchResponse,
   type AdvancedSearchStatus,
   type Entry,
+  type EntryContentDetail,
   type EntrySearchRetrieval,
   type Feed,
   type Folder,
@@ -11,6 +12,7 @@ import {
   type ReadingEntry,
   type ReadingEntryCommand,
   type ReadingScope,
+  type Tag,
 } from '@agent-collab/contracts';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -69,6 +71,23 @@ const revisionActions = vi.hoisted(() => ({
   getEntryRevision: vi.fn(),
   listEntryRevisions: vi.fn(),
 }));
+const contentActions = vi.hoisted(() => ({
+  extractEntryContent: vi.fn(),
+  getEntryContent: vi.fn(),
+}));
+const tagActions = vi.hoisted(() => ({
+  commandEntryTags: vi.fn(),
+  commandEntryTagsBatch: vi.fn(),
+  commandFeedDefaultTags: vi.fn(),
+  confirmFeedDefaultTagBackfill: vi.fn(),
+  createTag: vi.fn(),
+  deleteTag: vi.fn(),
+  listEntryTags: vi.fn(),
+  listFeedDefaultTags: vi.fn(),
+  listTags: vi.fn(),
+  previewFeedDefaultTagBackfill: vi.fn(),
+  renameTag: vi.fn(),
+}));
 const toastActions = vi.hoisted(() => ({ info: vi.fn(), success: vi.fn() }));
 
 vi.mock('@/actions/feed', async (importOriginal) => {
@@ -96,8 +115,17 @@ vi.mock('@/actions/revision', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/actions/revision')>();
   return { ...original, ...revisionActions };
 });
+vi.mock('@/actions/content', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/actions/content')>();
+  return { ...original, ...contentActions };
+});
+vi.mock('@/actions/tag', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/actions/tag')>();
+  return { ...original, ...tagActions };
+});
 vi.mock('sonner', () => ({ toast: toastActions }));
 
+import { ContentActionError } from '@/actions/content';
 import { FeedActionError } from '@/actions/feed';
 import { FolderActionError } from '@/actions/folder';
 import { OpmlActionError } from '@/actions/opml';
@@ -210,6 +238,98 @@ const SECOND_ENTRY: Entry = {
   title: 'A second real article',
   publishedAtMs: 1_752_559_999_000,
 };
+
+const TAG: Tag = {
+  id: 'tag-focus',
+  name: '重点',
+  version: 1,
+  createdAtMs: 1,
+  updatedAtMs: 1,
+};
+
+function feedContentDetail(entry: Entry): EntryContentDetail {
+  return {
+    entryId: entry.id,
+    baseRevisionId: `${entry.id}:revision`,
+    currentExtractorVersion: 'readability-v1',
+    sourceUrl: entry.url,
+    extractionState: {
+      status: 'not-requested',
+      baseRevisionId: `${entry.id}:revision`,
+      currentExtractorVersion: 'readability-v1',
+      latestSnapshot: null,
+    },
+    effectiveContent:
+      entry.contentHtml !== null
+        ? {
+            source: 'feed-html',
+            contentHtml: entry.contentHtml,
+            contentText: entry.contentText,
+            snapshotId: null,
+          }
+        : entry.contentText !== null
+          ? { source: 'feed-text', contentHtml: null, contentText: entry.contentText, snapshotId: null }
+          : entry.summary !== null
+            ? { source: 'feed-summary', contentHtml: null, contentText: entry.summary, snapshotId: null }
+            : { source: 'none', contentHtml: null, contentText: null, snapshotId: null },
+  };
+}
+
+function webContentDetail(entry: Entry): EntryContentDetail {
+  const baseRevisionId = `${entry.id}:revision`;
+  const snapshot = {
+    id: `${entry.id}:snapshot`,
+    entryId: entry.id,
+    baseRevisionId,
+    extractorVersion: 'readability-v1',
+    sourceUrl: entry.url!,
+    finalUrl: entry.url!,
+    title: entry.title,
+    byline: entry.author,
+    excerpt: entry.summary,
+    contentHtml: '<p>网页提取后的完整正文。</p>',
+    contentText: '网页提取后的完整正文。',
+    contentHash: 'c'.repeat(64),
+    extractedAtMs: 2,
+  };
+  return {
+    entryId: entry.id,
+    baseRevisionId,
+    currentExtractorVersion: 'readability-v1',
+    sourceUrl: entry.url,
+    extractionState: {
+      status: 'succeeded',
+      baseRevisionId,
+      lastExtractorVersion: 'readability-v1',
+      lastAttemptedAtMs: 2,
+      lastHttpStatus: 200,
+      latestSnapshot: snapshot,
+    },
+    effectiveContent: {
+      source: 'web-snapshot',
+      contentHtml: snapshot.contentHtml,
+      contentText: snapshot.contentText,
+      snapshotId: snapshot.id,
+    },
+  };
+}
+
+function failedWebContentDetail(entry: Entry): EntryContentDetail {
+  const succeeded = webContentDetail(entry);
+  if (succeeded.extractionState.status !== 'succeeded') throw new Error('Expected succeeded content fixture');
+  return {
+    ...succeeded,
+    extractionState: {
+      status: 'failed',
+      baseRevisionId: succeeded.baseRevisionId,
+      lastExtractorVersion: 'readability-v1',
+      lastAttemptedAtMs: 3,
+      lastHttpStatus: 502,
+      lastError: { code: 'CONTENT_FETCH_FAILED', message: '网页正文获取失败' },
+      latestSnapshot: succeeded.extractionState.latestSnapshot,
+    },
+  };
+}
 
 function readingEntry(entry: Entry, isRead = false, readAtMs: number | null = isRead ? 1 : null): ReadingEntry {
   return { entry, state: readingState(entry.id, { isRead, readAtMs }) };
@@ -335,6 +455,19 @@ beforeEach(() => {
   folderActions.moveFeedToFolder.mockReset();
   folderActions.moveFolder.mockReset();
   folderActions.renameFolder.mockReset();
+  contentActions.extractEntryContent.mockReset();
+  contentActions.getEntryContent.mockReset();
+  tagActions.commandEntryTags.mockReset();
+  tagActions.commandEntryTagsBatch.mockReset();
+  tagActions.commandFeedDefaultTags.mockReset();
+  tagActions.confirmFeedDefaultTagBackfill.mockReset();
+  tagActions.createTag.mockReset();
+  tagActions.deleteTag.mockReset();
+  tagActions.listEntryTags.mockReset();
+  tagActions.listFeedDefaultTags.mockReset();
+  tagActions.listTags.mockReset();
+  tagActions.previewFeedDefaultTagBackfill.mockReset();
+  tagActions.renameTag.mockReset();
   localStorage.clear();
   feedActions.getLocalServiceStatus.mockResolvedValue({ status: 'ready' });
   feedActions.discoverFeed.mockResolvedValue({
@@ -376,6 +509,12 @@ beforeEach(() => {
   folderActions.listFolders.mockResolvedValue([]);
   opmlActions.exportOpmlToFile.mockResolvedValue({ status: 'canceled' });
   readingDataActions.exportReadingDataToFile.mockResolvedValue({ status: 'canceled' });
+  contentActions.getEntryContent.mockImplementation(async (entryId: string) =>
+    feedContentDetail(entryId === SECOND_ENTRY.id ? SECOND_ENTRY : ENTRY),
+  );
+  tagActions.listTags.mockResolvedValue([]);
+  tagActions.listEntryTags.mockResolvedValue([]);
+  tagActions.listFeedDefaultTags.mockResolvedValue([]);
   shellActions.openExternalLink.mockResolvedValue(undefined);
 });
 
@@ -750,6 +889,125 @@ describe('FeedWorkspace', () => {
     expect(screen.queryByRole('button', { name: '清空图片缓存' })).not.toBeInTheDocument();
     expect(readingActions.listReadingEntries).toHaveBeenCalledWith({ scope: { kind: 'inbox' }, limit: 50 });
     expect(readingActions.commandReadingEntry).toHaveBeenCalledWith(ENTRY.id, { command: 'mark-read' });
+  });
+
+  test('reads the effective content state and replaces Feed HTML only after confirmed web extraction', async () => {
+    const user = userEvent.setup();
+    readingActions.listReadingEntries.mockResolvedValue({ entries: [readingEntry(ENTRY)], nextCursor: null });
+    contentActions.extractEntryContent.mockResolvedValue({
+      status: 'created',
+      detail: webContentDetail(ENTRY),
+    });
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` }));
+    await waitFor(() => expect(contentActions.getEntryContent).toHaveBeenCalledWith(ENTRY.id));
+    expect(await screen.findByText('Feed HTML')).toBeInTheDocument();
+    expect(screen.getByTestId('article-pane')).toHaveTextContent('Article body with an external link.');
+
+    await user.click(screen.getByRole('button', { name: '提取网页正文' }));
+
+    expect(contentActions.extractEntryContent).toHaveBeenCalledWith(ENTRY.id);
+    expect(await screen.findByText('网页正文')).toBeInTheDocument();
+    expect(screen.getByTestId('article-pane')).toHaveTextContent('网页提取后的完整正文。');
+    expect(screen.getByTestId('article-pane')).not.toHaveTextContent('Article body with an external link.');
+    expect(toastActions.success).toHaveBeenCalledWith('网页正文已保存');
+  });
+
+  test('re-reads persisted extraction failure while retaining the latest successful snapshot', async () => {
+    const user = userEvent.setup();
+    readingActions.listReadingEntries.mockResolvedValue({ entries: [readingEntry(ENTRY)], nextCursor: null });
+    contentActions.getEntryContent
+      .mockResolvedValueOnce(webContentDetail(ENTRY))
+      .mockResolvedValueOnce(failedWebContentDetail(ENTRY));
+    contentActions.extractEntryContent.mockRejectedValue(
+      new ContentActionError('CONTENT_FETCH_FAILED', '网页正文获取失败', 'request-content-failure'),
+    );
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` }));
+    expect(await screen.findByText('网页正文')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '重新提取网页正文' }));
+
+    expect(await screen.findByRole('button', { name: '重试网页正文' })).toBeInTheDocument();
+    expect(contentActions.getEntryContent).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('CONTENT_FETCH_FAILED')).toBeInTheDocument();
+    expect(screen.getAllByText('网页正文获取失败')).toHaveLength(1);
+    expect(screen.getByText('request request-content-failure')).toBeInTheDocument();
+    expect(screen.getByTestId('article-pane')).toHaveTextContent('网页提取后的完整正文。');
+  });
+
+  test('applies an AND tag filter to reading and search without using scope position or scope-wide commands', async () => {
+    const user = userEvent.setup();
+    tagActions.listTags.mockResolvedValue([TAG]);
+    readingActions.listReadingEntries.mockResolvedValue({ entries: [readingEntry(ENTRY)], nextCursor: null });
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` });
+    readingActions.getReadingScopePosition.mockClear();
+    readingActions.saveReadingScopePosition.mockClear();
+    await user.click(screen.getByRole('button', { name: '标签筛选' }));
+    const dialog = await screen.findByRole('dialog', { name: '标签筛选与管理' });
+    await user.click(await within(dialog).findByRole('checkbox', { name: `选择标签 ${TAG.name}` }));
+    await user.click(within(dialog).getByRole('button', { name: '应用筛选' }));
+
+    await waitFor(() =>
+      expect(readingActions.listReadingEntries).toHaveBeenLastCalledWith({
+        scope: { kind: 'inbox' },
+        limit: 50,
+        tagIds: [TAG.id],
+      }),
+    );
+    expect(screen.getByText('标签 × 1')).toBeInTheDocument();
+    expect(readingActions.getReadingScopePosition).not.toHaveBeenCalled();
+    expect(readingActions.saveReadingScopePosition).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: '全部标记已读' })).not.toBeInTheDocument();
+
+    await user.type(screen.getByRole('searchbox', { name: '搜索已保存文章' }), 'article');
+    await user.click(screen.getByRole('button', { name: '提交搜索' }));
+    await waitFor(() =>
+      expect(readingActions.queryEntries).toHaveBeenLastCalledWith({
+        queryVersion: 1,
+        text: { value: 'article', retrieval: 'hybrid' },
+        filter: { type: 'tags-all', tagIds: [TAG.id] },
+        sort: { kind: 'relevance' },
+        limit: 50,
+      }),
+    );
+  });
+
+  test('mounts article, batch, and Feed-default tag workflows in their production surfaces', async () => {
+    const user = userEvent.setup();
+    tagActions.listTags.mockResolvedValue([TAG]);
+    tagActions.commandEntryTagsBatch.mockResolvedValue({
+      entryIds: [ENTRY.id],
+      tagIds: [TAG.id],
+      command: 'add',
+      affectedCount: 1,
+    });
+    readingActions.listReadingEntries.mockResolvedValue({ entries: [readingEntry(ENTRY)], nextCursor: null });
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` }));
+    expect(await screen.findByRole('button', { name: '管理文章标签' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '选择' }));
+    await user.click(await screen.findByRole('checkbox', { name: `选择 ${ENTRY.title}` }));
+    await user.click(screen.getByRole('button', { name: '批量标签' }));
+    const batchDialog = await screen.findByRole('dialog', { name: '批量整理标签' });
+    await user.click(await within(batchDialog).findByRole('checkbox', { name: `选择标签 ${TAG.name}` }));
+    await user.click(within(batchDialog).getByRole('button', { name: '批量添加' }));
+    await waitFor(() =>
+      expect(tagActions.commandEntryTagsBatch).toHaveBeenCalledWith({
+        entryIds: [ENTRY.id],
+        tagIds: [TAG.id],
+        command: 'add',
+      }),
+    );
+
+    await user.click(screen.getByRole('button', { name: '全部来源 1' }));
+    expect(await screen.findByRole('heading', { name: 'Feed 默认标签' })).toBeInTheDocument();
+    expect(tagActions.listFeedDefaultTags).toHaveBeenCalledWith(FEED.id);
   });
 
   test('keeps the row action icon stable while opening an unread entry marks it read', async () => {

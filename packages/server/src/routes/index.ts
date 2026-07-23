@@ -13,6 +13,7 @@ import { createReadingRoutes } from './reading';
 import { createReadingDataRoutes } from './reading-data';
 import { createEntryRevisionRoutes } from './revisions';
 import { createSearchRoutes } from './search';
+import { createTagRoutes } from './tags';
 import type { FolderRepository } from '../db/folder-repository';
 import type { ContentService } from '../content/service';
 import type { FeedDiscoveryService } from '../feed/discovery-service';
@@ -25,6 +26,7 @@ import type { ReadingService } from '../reading/service';
 import type { RevisionService } from '../revision/service';
 import type { SearchService } from '../search/service';
 import type { AdvancedSearchService } from '../advanced-search/service';
+import type { TagService } from '../tag/service';
 import type { AppBindings, ServerConfig } from '../types';
 
 export function createApiRoutes(
@@ -40,6 +42,7 @@ export function createApiRoutes(
   revisionService: RevisionService,
   searchService: SearchService,
   advancedSearchService?: AdvancedSearchService,
+  tagService?: TagService,
 ): Hono<AppBindings> {
   const routes = new Hono<AppBindings>();
   const folderService = createFolderService({ repository: folderRepository });
@@ -59,6 +62,19 @@ export function createApiRoutes(
           '/api/entries/:entryId/content/extraction',
           '/api/entries/:entryId/revisions',
           '/api/entries/:entryId/revisions/:revisionId',
+          ...(tagService === undefined
+            ? []
+            : [
+                '/api/tags',
+                '/api/tags/:tagId',
+                '/api/entries/:entryId/tags',
+                '/api/entries/:entryId/tags/commands',
+                '/api/entries/tags/batch-commands',
+                '/api/feeds/:feedId/default-tags',
+                '/api/feeds/:feedId/default-tags/commands',
+                '/api/feeds/:feedId/default-tags/backfill/preview',
+                '/api/feeds/:feedId/default-tags/backfill',
+              ]),
           '/api/folders',
           '/api/folders/:folderId',
           '/api/feeds/:feedId/folder',
@@ -94,6 +110,7 @@ export function createApiRoutes(
   routes.route('/entries', createEntryRoutes(feedService));
   routes.route('/entries', createEntryContentRoutes(contentService));
   routes.route('/entries', createEntryRevisionRoutes(revisionService));
+  if (tagService !== undefined) routes.route('/', createTagRoutes(tagService));
   routes.route('/folders', createFolderRoutes(folderService));
   routes.route('/media', createMediaRoutes(mediaService));
   routes.route('/opml', createOpmlRoutes(opmlService));

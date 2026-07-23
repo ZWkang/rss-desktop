@@ -70,6 +70,10 @@ test.describe.serial('packaged local application', () => {
     expect(sidebarBrandBox?.y).toBeGreaterThanOrEqual(36);
     expect(titlebarContentBox?.x).toBeGreaterThanOrEqual(84);
     await expect(page.getByRole('heading', { level: 2, name: '还没有可阅读的条目' })).toBeVisible();
+    await page.getByRole('button', { name: '标签筛选' }).click();
+    const tagDialog = page.getByRole('dialog', { name: '标签筛选与管理' });
+    await expect(tagDialog.getByText('暂无标签。创建第一个标签后即可整理文章。')).toBeVisible();
+    await page.keyboard.press('Escape');
     await page.getByRole('button', { name: '设置' }).click();
     await expect(page.getByRole('heading', { level: 1, name: '设置' })).toBeVisible();
     await expect(page.getByTestId('app-version')).toHaveText(`v${packageJson.version}`);
@@ -110,6 +114,13 @@ test.describe.serial('packaged local application', () => {
     await expect(subscriptionToast.getByText(/新增 \d+ 篇条目/)).toBeVisible();
     await subscriptionToast.getByRole('button', { name: '关闭提醒' }).click();
     await expect(subscriptionToast).not.toBeVisible();
+    await expect(page.getByTestId('article-pane').getByRole('button', { name: '管理文章标签' })).toBeVisible();
+    await expect(
+      page
+        .getByTestId('article-pane')
+        .getByText(/Feed HTML|Feed 文本|Feed 摘要|无正文/)
+        .first(),
+    ).toBeVisible({ timeout: 30_000 });
 
     await page.getByTestId('sidebar-add-feed').click();
     const duplicateDialog = page.getByRole('dialog', { name: '添加订阅' });
@@ -125,6 +136,8 @@ test.describe.serial('packaged local application', () => {
       .filter({ hasText: /服务器确认没有更新|完成检查，没有内容变化|新增 \d+ 篇条目/ });
     await expect(refreshNotice).toBeVisible({ timeout: 30_000 });
     await expect(refreshNotice).not.toBeVisible({ timeout: 5_000 });
+    await page.getByRole('button', { name: '全部来源 1' }).click();
+    await expect(page.getByRole('heading', { name: 'Feed 默认标签' })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('p1-feed-subscription.png'), fullPage: true });
 
     await closePackagedApp(browser, packagedApp);

@@ -28,6 +28,7 @@ export type TagManagerProps = {
   createTag?: typeof createTagAction;
   renameTag?: typeof renameTagAction;
   deleteTag?: typeof deleteTagAction;
+  onTagsChange?: (tags: Tag[]) => void;
 };
 
 export function TagManager({
@@ -35,6 +36,7 @@ export function TagManager({
   createTag = createTagAction,
   renameTag = renameTagAction,
   deleteTag = deleteTagAction,
+  onTagsChange,
 }: TagManagerProps): ReactElement {
   const [tags, setTags] = useState<Tag[] | null>(null);
   const [loading, setLoading] = useState(true);
@@ -45,6 +47,8 @@ export function TagManager({
   const [editingName, setEditingName] = useState('');
   const [pending, setPending] = useState<string | null>(null);
   const loadVersionRef = useRef(0);
+  const onTagsChangeRef = useRef(onTagsChange);
+  onTagsChangeRef.current = onTagsChange;
 
   const load = useCallback(async (): Promise<void> => {
     const version = ++loadVersionRef.current;
@@ -52,7 +56,10 @@ export function TagManager({
     setLoadFailure(null);
     try {
       const nextTags = await loadTags();
-      if (version === loadVersionRef.current) setTags(nextTags);
+      if (version === loadVersionRef.current) {
+        setTags(nextTags);
+        onTagsChangeRef.current?.(nextTags);
+      }
     } catch (error) {
       if (version === loadVersionRef.current) setLoadFailure(tagErrorMessage(error));
     } finally {
@@ -68,7 +75,7 @@ export function TagManager({
   }, [load]);
 
   const submitCreate = async (): Promise<void> => {
-    if (newName.length === 0 || pending !== null) return;
+    if (newName.length === 0 || tags === null || loading || pending !== null) return;
     loadVersionRef.current += 1;
     setLoading(false);
     setLoadFailure(null);
@@ -76,7 +83,9 @@ export function TagManager({
     setMutationFailure(null);
     try {
       const confirmed = await createTag({ name: newName });
-      setTags((current) => sortTagsByName([...(current ?? []), confirmed]));
+      const nextTags = sortTagsByName([...(tags ?? []), confirmed]);
+      setTags(nextTags);
+      onTagsChangeRef.current?.(nextTags);
       setNewName('');
     } catch (error) {
       setMutationFailure(tagErrorMessage(error));
@@ -94,7 +103,9 @@ export function TagManager({
     setMutationFailure(null);
     try {
       const confirmed = await renameTag(tag.id, { name: editingName, expectedVersion: tag.version });
-      setTags((current) => sortTagsByName((current ?? []).map((item) => (item.id === tag.id ? confirmed : item))));
+      const nextTags = sortTagsByName((tags ?? []).map((item) => (item.id === tag.id ? confirmed : item)));
+      setTags(nextTags);
+      onTagsChangeRef.current?.(nextTags);
       setEditingTagId(null);
       setEditingName('');
     } catch (error) {
@@ -137,13 +148,13 @@ export function TagManager({
         <Input
           aria-label="新标签名称"
           autoComplete="off"
-          disabled={pending !== null}
+          disabled={tags === null || loading || pending !== null}
           name="new-tag-name"
           onChange={(event) => setNewName(event.currentTarget.value)}
           placeholder="输入标签名称…"
           value={newName}
         />
-        <Button disabled={newName.length === 0 || pending !== null} type="submit">
+        <Button disabled={newName.length === 0 || tags === null || loading || pending !== null} type="submit">
           {pending === 'create' ? <Spinner /> : <PlusIcon />}
           创建
         </Button>
@@ -230,7 +241,11 @@ export function TagManager({
                     onConfirm={async () => {
                       await remove(tag);
                     }}
-                    onDeleted={() => setTags((current) => (current ?? []).filter((item) => item.id !== tag.id))}
+                    onDeleted={() => {
+                      const nextTags = (tags ?? []).filter((item) => item.id !== tag.id);
+                      setTags(nextTags);
+                      onTagsChangeRef.current?.(nextTags);
+                    }}
                     tag={tag}
                   />
                 </>

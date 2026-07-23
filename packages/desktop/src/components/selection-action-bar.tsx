@@ -11,7 +11,7 @@ import {
   XIcon,
   type LucideIcon,
 } from 'lucide-react';
-import type { ReactElement } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
@@ -26,6 +26,7 @@ export type SelectionActionBarProps = {
   isBatchCommandPending: boolean;
   onBatchCommand: (command: ReadingEntryCommand['command']) => void;
   onExitSelection: () => void;
+  tagAction?: ReactNode;
 };
 
 type ActionSpec = {
@@ -102,6 +103,7 @@ export function SelectionActionBar(props: SelectionActionBarProps): ReactElement
           {spec.label}
         </Button>
       ))}
+      {props.tagAction}
       <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-border" />
       <Button
         aria-label="清空选择"

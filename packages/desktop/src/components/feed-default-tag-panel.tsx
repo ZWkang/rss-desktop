@@ -1,4 +1,4 @@
-import type { FeedDefaultTagItem, Tag } from '@agent-collab/contracts';
+import type { FeedDefaultTagBackfillResponse, FeedDefaultTagItem, Tag } from '@agent-collab/contracts';
 import { RotateCcwIcon } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 
@@ -20,6 +20,7 @@ export type FeedDefaultTagPanelProps = {
   loadTags?: typeof listTagsAction;
   loadDefaults?: typeof listDefaultsAction;
   commandDefaults?: typeof commandAction;
+  onBackfillConfirmed?: (result: FeedDefaultTagBackfillResponse['data']) => void;
 };
 
 export function FeedDefaultTagPanel({
@@ -27,6 +28,7 @@ export function FeedDefaultTagPanel({
   loadTags = listTagsAction,
   loadDefaults = listDefaultsAction,
   commandDefaults = commandAction,
+  onBackfillConfirmed,
 }: FeedDefaultTagPanelProps): ReactElement {
   const [tags, setTags] = useState<Tag[]>([]);
   const [defaults, setDefaults] = useState<FeedDefaultTagItem[]>([]);
@@ -167,6 +169,7 @@ export function FeedDefaultTagPanel({
       <div className="flex flex-wrap justify-end gap-2">
         <FeedDefaultTagBackfillDialog
           feedId={feedId}
+          onConfirmed={onBackfillConfirmed}
           tagIds={backfillTagIds}
           trigger={
             <Button disabled={backfillTagIds.length === 0 || pending !== null} variant="outline">

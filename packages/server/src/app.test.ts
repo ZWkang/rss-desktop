@@ -1,4 +1,9 @@
-import { apiErrorResponseSchema, healthResponseSchema, serviceIndexResponseSchema } from '@agent-collab/contracts';
+import {
+  apiErrorResponseSchema,
+  healthResponseSchema,
+  serviceIndexResponseSchema,
+  tagListResponseSchema,
+} from '@agent-collab/contracts';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
 import { createApp } from './app';
@@ -11,6 +16,7 @@ import { createReadingRepository } from './db/reading-repository';
 import { createReadingDataRepository } from './db/reading-data-repository';
 import { createRevisionRepository } from './db/revision-repository';
 import { createSearchRepository } from './db/search-repository';
+import { createTagRepository } from './db/tag-repository';
 import { createFeedDiscoveryService } from './feed/discovery-service';
 import { createFeedService, type FeedService } from './feed/service';
 import { normalizeFeedUrl } from './feed/fetcher';
@@ -21,6 +27,7 @@ import { createReadingService, type ReadingService } from './reading/service';
 import { createReadingDataService } from './reading-data/service';
 import { createRevisionService } from './revision/service';
 import { createSearchService } from './search/service';
+import { createTagService } from './tag/service';
 import type { AdvancedSearchService } from './advanced-search/service';
 import type { ServerConfig } from './types';
 
@@ -88,6 +95,7 @@ function createTestApp(config: ServerConfig = testConfig, advancedSearchService?
     }),
     searchService: createSearchService({ repository: createSearchRepository(database.connection) }),
     advancedSearchService,
+    tagService: createTagService({ repository: createTagRepository(database.connection) }),
   });
 }
 
@@ -109,6 +117,15 @@ describe('createApp', () => {
       '/api/entries/:entryId/content/extraction',
       '/api/entries/:entryId/revisions',
       '/api/entries/:entryId/revisions/:revisionId',
+      '/api/tags',
+      '/api/tags/:tagId',
+      '/api/entries/:entryId/tags',
+      '/api/entries/:entryId/tags/commands',
+      '/api/entries/tags/batch-commands',
+      '/api/feeds/:feedId/default-tags',
+      '/api/feeds/:feedId/default-tags/commands',
+      '/api/feeds/:feedId/default-tags/backfill/preview',
+      '/api/feeds/:feedId/default-tags/backfill',
       '/api/folders',
       '/api/folders/:folderId',
       '/api/feeds/:feedId/folder',
@@ -148,6 +165,15 @@ describe('createApp', () => {
       '/api/entries/:entryId/content/extraction',
       '/api/entries/:entryId/revisions',
       '/api/entries/:entryId/revisions/:revisionId',
+      '/api/tags',
+      '/api/tags/:tagId',
+      '/api/entries/:entryId/tags',
+      '/api/entries/:entryId/tags/commands',
+      '/api/entries/tags/batch-commands',
+      '/api/feeds/:feedId/default-tags',
+      '/api/feeds/:feedId/default-tags/commands',
+      '/api/feeds/:feedId/default-tags/backfill/preview',
+      '/api/feeds/:feedId/default-tags/backfill',
       '/api/folders',
       '/api/folders/:folderId',
       '/api/feeds/:feedId/folder',
@@ -170,6 +196,14 @@ describe('createApp', () => {
       '/api/reading/anchor-window',
       '/api/reading/search',
     ]);
+  });
+
+  test('mounts the Tag service on the production API route tree', async () => {
+    const response = await createTestApp().request('/api/tags');
+    const parsed = tagListResponseSchema.parse(await response.json());
+
+    expect(response.status).toBe(200);
+    expect(parsed.data.tags).toEqual([]);
   });
 
   test('registers advanced search status and rebuild only when the advanced service is mounted', async () => {
