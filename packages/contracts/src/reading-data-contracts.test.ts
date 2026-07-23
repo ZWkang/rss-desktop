@@ -47,6 +47,31 @@ describe('reading data v1 contracts', () => {
     expect(parseReadingDataDocument(serializeReadingDataDocument(DOCUMENT))).toEqual(DOCUMENT);
   });
 
+  test('round-trips archived entries that are unread or saved for later', () => {
+    const archivedUnreadState = {
+      ...ENTRY.state,
+      isRead: false,
+      readAtMs: null,
+      isArchived: true,
+      archivedAtMs: 20,
+    };
+    const archivedLaterState = {
+      ...ENTRY.state,
+      isSavedForLater: true,
+      savedForLaterAtMs: 19,
+      isArchived: true,
+      archivedAtMs: 20,
+    };
+
+    for (const state of [archivedUnreadState, archivedLaterState]) {
+      const document = {
+        ...DOCUMENT,
+        entries: [{ ...ENTRY, state }],
+      };
+      expect(parseReadingDataDocument(serializeReadingDataDocument(document))).toEqual(document);
+    }
+  });
+
   test('rejects damaged JSON, unknown versions and fields', () => {
     expect(() => parseReadingDataDocument('{')).toThrow('valid JSON');
     expect(() => readingDataDocumentSchema.parse({ ...DOCUMENT, version: 2 })).toThrow();
@@ -78,14 +103,12 @@ describe('reading data v1 contracts', () => {
     const invalidStates = [
       { ...ENTRY.state, isRead: false },
       { ...ENTRY.state, readAtMs: -1 },
-      { ...ENTRY.state, isArchived: true, archivedAtMs: 20, isRead: false, readAtMs: null },
+      { ...ENTRY.state, isStarred: true },
       {
         ...ENTRY.state,
-        isArchived: true,
-        archivedAtMs: 20,
-        isSavedForLater: true,
         savedForLaterAtMs: 19,
       },
+      { ...ENTRY.state, isArchived: true, archivedAtMs: null },
     ];
     for (const state of invalidStates) {
       expect(() => readingDataDocumentSchema.parse({ ...DOCUMENT, entries: [{ ...ENTRY, state }] })).toThrow();

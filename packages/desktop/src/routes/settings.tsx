@@ -86,10 +86,6 @@ function SettingsPage(): ReactElement {
           </>
         ) : null}
       </section>
-
-      <section className="rounded-md border border-dashed bg-muted/40 p-5 text-sm text-muted-foreground">
-        更多偏好设置即将上线。
-      </section>
     </main>
   );
 }

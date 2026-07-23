@@ -7,7 +7,7 @@
 - [x] 保持现有 `### Active Task Routing`、Phase/step 标题和 workflow-state 标签不变。
 - [x] 静态检查表内八个 Skill 各出现一次，且没有“所有前端任务全量加载”的路由。
 
-验收接口：`.trellis/workflow.md` 的 Markdown 表。  
+验收接口：`.trellis/workflow.md` 的 Markdown 表。
 Mock 边界：无。
 
 ## 行为切片 2：Desktop frontend 适用细则
@@ -20,7 +20,7 @@ Mock 边界：无。
 - [x] 明确 `web-design-guidelines` 只对实质性 UI 变更强制。
 - [x] 在 `.trellis/spec/desktop/frontend/index.md` 的开发前检查和质量检查中引用新规范。
 
-验收接口：Desktop frontend spec index 和 skill routing spec。  
+验收接口：Desktop frontend spec index 和 skill routing spec。
 Mock 边界：无。
 
 ## 行为切片 3：一致性与质量门禁
@@ -32,7 +32,7 @@ Mock 边界：无。
 - [x] 运行 `bun run check:residue`、`bun run check` 与 `git diff --check`。
 - [x] 由 `trellis-check` 子代理检查规范可执行性、冲突和遗漏。
 
-验收接口：Trellis context 输出、项目质量命令与 git diff。  
+验收接口：Trellis context 输出、项目质量命令与 git diff。
 Mock 边界：无；不以模拟成功替代真实命令。
 
 ## 风险与回滚点

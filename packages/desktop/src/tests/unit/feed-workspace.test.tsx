@@ -10,6 +10,7 @@ import {
 } from '@agent-collab/contracts';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { ComponentProps, ReactElement } from 'react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 const feedActions = vi.hoisted(() => ({
@@ -88,7 +89,17 @@ import { FolderActionError } from '@/actions/folder';
 import { OpmlActionError } from '@/actions/opml';
 import { ReadingActionError } from '@/actions/reading';
 import { ReadingDataActionError } from '@/actions/reading-data';
-import FeedWorkspace, { readingProgress } from '@/components/feed-workspace';
+import FeedWorkspaceView, { readingProgress } from '@/components/feed-workspace';
+
+const defaultOpenSettings = vi.fn();
+
+function FeedWorkspace(
+  props: Omit<ComponentProps<typeof FeedWorkspaceView>, 'onOpenSettings'> & {
+    onOpenSettings?: () => void;
+  },
+): ReactElement {
+  return <FeedWorkspaceView {...props} onOpenSettings={props.onOpenSettings ?? defaultOpenSettings} />;
+}
 
 const FEED: Feed = {
   id: 'feed-1',
@@ -236,6 +247,10 @@ async function selectDataMenuItem(user: ReturnType<typeof userEvent.setup>, name
   await user.click(await screen.findByRole('menuitem', { name }));
 }
 
+async function submitSavedEntrySearch(user: ReturnType<typeof userEvent.setup>): Promise<void> {
+  await user.type(screen.getByRole('searchbox', { name: '搜索已保存文章' }), '{Enter}');
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   readingActions.commandReadingEntry.mockReset();
@@ -312,11 +327,26 @@ describe('FeedWorkspace', () => {
     const sidebar = screen.getByTestId('app-sidebar');
     expect(sidebar).toBeInTheDocument();
     expect(sidebar.querySelector('[data-radix-scroll-area-viewport]')).not.toHaveClass('[scrollbar-gutter:stable]');
+    const searchForm = screen.getByRole('search');
+    expect(searchForm.closest('[data-radix-scroll-area-viewport]')).toBeNull();
+    expect(screen.queryByRole('button', { name: '提交搜索' })).not.toBeInTheDocument();
+    expect(within(searchForm).getByText('⌘K')).toBeInTheDocument();
     expect(screen.getByTestId('entries-pane')).toBeInTheDocument();
     expect(screen.getByTestId('article-pane')).toBeInTheDocument();
     expect(await screen.findByRole('heading', { name: '还没有可阅读的条目' })).toBeInTheDocument();
-    expect(screen.getByRole('searchbox', { name: '搜索已保存文章' })).toBeInTheDocument();
+    expect(screen.getByRole('searchbox', { name: '搜索已保存文章' })).toBeDisabled();
     expect(screen.getByRole('button', { name: '未读 0' })).toBeInTheDocument();
+    expect(within(sidebar).getByTestId('sidebar-avatar')).toHaveTextContent('A');
+    expect(within(sidebar).getByTestId('sidebar-avatar')).toHaveClass('size-[26px]');
+    expect(within(sidebar).getByText('本地')).toBeInTheDocument();
+    expect(within(sidebar).getByTestId('app-version')).toHaveTextContent('v0.1.0');
+    expect(within(sidebar).getByTestId('app-platform')).toHaveTextContent('macOS');
+    expect(within(sidebar).getByText('rss.db', { exact: false })).toBeInTheDocument();
+    expect(within(sidebar).getByText('就绪')).toBeInTheDocument();
+    const settingsButton = within(sidebar).getByRole('button', { name: '设置' });
+    expect(settingsButton).toBeEnabled();
+    await user.click(settingsButton);
+    expect(defaultOpenSettings).toHaveBeenCalledTimes(1);
 
     await user.click(screen.getByTestId('empty-add-feed'));
     expect(screen.getByRole('dialog', { name: '添加订阅' })).toBeInTheDocument();
@@ -332,12 +362,15 @@ describe('FeedWorkspace', () => {
     render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
 
     const searchbox = screen.getByRole('searchbox', { name: '搜索已保存文章' });
+    expect(searchbox).toBeEnabled();
     await user.type(searchbox, '   {Enter}');
     expect(readingActions.searchEntries).not.toHaveBeenCalled();
     await user.clear(searchbox);
     await user.type(searchbox, '  Article  ');
     expect(readingActions.searchEntries).not.toHaveBeenCalled();
-    await user.click(screen.getByRole('button', { name: '提交搜索' }));
+    expect(screen.queryByText('⌘K')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '清空搜索' })).toBeInTheDocument();
+    await submitSavedEntrySearch(user);
 
     expect(await screen.findByRole('heading', { name: '搜索：Article' })).toBeInTheDocument();
     const result = await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` });
@@ -349,7 +382,7 @@ describe('FeedWorkspace', () => {
     expect(await screen.findByRole('heading', { level: 1, name: ENTRY.title })).toBeInTheDocument();
     expect(readingActions.commandReadingEntry).toHaveBeenCalledWith(ENTRY.id, { command: 'mark-read' });
 
-    await user.clear(searchbox);
+    await user.click(screen.getByRole('button', { name: '清空搜索' }));
     expect(await screen.findByRole('heading', { name: '收件箱' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '选择一篇文章开始阅读' })).toBeInTheDocument();
   });
@@ -361,7 +394,7 @@ describe('FeedWorkspace', () => {
     render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
 
     await user.type(screen.getByRole('searchbox', { name: '搜索已保存文章' }), 'missing');
-    await user.click(screen.getByRole('button', { name: '提交搜索' }));
+    await submitSavedEntrySearch(user);
     expect(screen.getByLabelText('正在搜索本地文章')).toBeInTheDocument();
 
     await act(async () => search.resolve({ entries: [], nextCursor: null }));
@@ -378,10 +411,10 @@ describe('FeedWorkspace', () => {
 
     const searchbox = screen.getByRole('searchbox', { name: '搜索已保存文章' });
     await user.type(searchbox, 'first');
-    await user.click(screen.getByRole('button', { name: '提交搜索' }));
+    await submitSavedEntrySearch(user);
     await user.clear(searchbox);
     await user.type(searchbox, 'second');
-    await user.click(screen.getByRole('button', { name: '提交搜索' }));
+    await submitSavedEntrySearch(user);
 
     await act(async () => secondSearch.resolve({ entries: [readingEntry(SECOND_ENTRY)], nextCursor: null }));
     expect(await screen.findByRole('button', { name: `阅读条目 ${SECOND_ENTRY.title}` })).toBeInTheDocument();
@@ -393,13 +426,11 @@ describe('FeedWorkspace', () => {
   test('keeps an archived search result after a confirmed unarchive command without using position APIs', async () => {
     const user = userEvent.setup();
     const archived = readingEntry(ENTRY, true, 1);
+    const unarchiveCommand = deferred<{ state: ReadingEntry['state']; counts: ReadingCounts }>();
     archived.state.isArchived = true;
     archived.state.archivedAtMs = 2;
     readingActions.searchEntries.mockResolvedValue({ entries: [archived], nextCursor: null });
-    readingActions.commandReadingEntry.mockResolvedValue({
-      state: readingState(ENTRY.id, { isRead: true, readAtMs: 1 }),
-      counts: readingCounts({ inbox: 1 }),
-    });
+    readingActions.commandReadingEntry.mockReturnValue(unarchiveCommand.promise);
     render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
 
     await user.type(screen.getByRole('searchbox', { name: '搜索已保存文章' }), 'article');
@@ -407,15 +438,24 @@ describe('FeedWorkspace', () => {
     readingActions.getReadingScopePosition.mockClear();
     readingActions.getReadingAnchorWindow.mockClear();
     readingActions.saveReadingScopePosition.mockClear();
-    await user.click(screen.getByRole('button', { name: '提交搜索' }));
+    await submitSavedEntrySearch(user);
     const result = await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` });
     await user.click(screen.getByRole('button', { name: `条目 ${ENTRY.title} 操作` }));
     expect(screen.queryByRole('menuitem', { name: '标记未读' })).not.toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: '稍后读' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('menuitem', { name: '取消归档' }));
+    expect(readingActions.commandReadingEntry).toHaveBeenCalledWith(ENTRY.id, { command: 'unarchive' });
+    await act(async () => {
+      unarchiveCommand.resolve({
+        state: readingState(ENTRY.id, { isRead: true, readAtMs: 1 }),
+        counts: readingCounts({ inbox: 1 }),
+      });
+      await unarchiveCommand.promise;
+    });
 
     expect(result).toBeInTheDocument();
-    expect(readingActions.commandReadingEntry).toHaveBeenCalledWith(ENTRY.id, { command: 'unarchive' });
+    await user.click(screen.getByRole('button', { name: `条目 ${ENTRY.title} 操作` }));
+    expect(await screen.findByRole('menuitem', { name: '归档' })).toBeInTheDocument();
     expect(readingActions.getReadingScopePosition).not.toHaveBeenCalled();
     expect(readingActions.getReadingAnchorWindow).not.toHaveBeenCalled();
     expect(readingActions.saveReadingScopePosition).not.toHaveBeenCalled();
@@ -429,7 +469,7 @@ describe('FeedWorkspace', () => {
     render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
 
     await user.type(screen.getByRole('searchbox', { name: '搜索已保存文章' }), 'article');
-    await user.click(screen.getByRole('button', { name: '提交搜索' }));
+    await submitSavedEntrySearch(user);
     expect(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '加载更多' }));
 
@@ -447,7 +487,7 @@ describe('FeedWorkspace', () => {
     render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
 
     await user.type(screen.getByRole('searchbox', { name: '搜索已保存文章' }), 'article');
-    await user.click(screen.getByRole('button', { name: '提交搜索' }));
+    await submitSavedEntrySearch(user);
     expect(await screen.findByText('搜索本地文章失败')).toBeInTheDocument();
     expect(screen.getByText('Projection broken')).toBeInTheDocument();
     expect(screen.getByText('request search-first')).toBeInTheDocument();
@@ -665,6 +705,148 @@ describe('FeedWorkspace', () => {
     expect(readingActions.commandReadingEntry).toHaveBeenLastCalledWith(ENTRY.id, { command: 'mark-read' });
     expect(await screen.findByRole('button', { name: '标记未读' })).toBeInTheDocument();
     expect(screen.queryByText('READING_WRITE_FAILED')).not.toBeInTheDocument();
+  });
+
+  test('marks an unread current entry before opening the next entry', async () => {
+    const user = userEvent.setup();
+    const currentMark = deferred<{ state: ReadingEntry['state']; counts: ReadingCounts }>();
+    const nextEntry = { ...SECOND_ENTRY, createdAtMs: ENTRY.createdAtMs - 1 };
+    readingActions.listReadingEntries.mockResolvedValue({
+      entries: [readingEntry(ENTRY), readingEntry(nextEntry)],
+      nextCursor: null,
+    });
+    readingActions.commandReadingEntry
+      .mockRejectedValueOnce(new ReadingActionError('READING_WRITE_FAILED', 'open failed', 'open-current'))
+      .mockReturnValueOnce(currentMark.promise)
+      .mockResolvedValueOnce({
+        state: readingState(nextEntry.id, { isRead: true, readAtMs: 12 }),
+        counts: readingCounts({ inbox: 2, unread: 0 }),
+      });
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` }));
+    expect(await screen.findByText('request open-current')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '下一篇' }));
+
+    expect(readingActions.commandReadingEntry).toHaveBeenNthCalledWith(2, ENTRY.id, { command: 'mark-read' });
+    expect(screen.getByRole('heading', { level: 1, name: ENTRY.title })).toBeInTheDocument();
+
+    await act(async () => {
+      currentMark.resolve({
+        state: readingState(ENTRY.id, { isRead: true, readAtMs: 11 }),
+        counts: readingCounts({ inbox: 2, unread: 1 }),
+      });
+      await currentMark.promise;
+    });
+
+    expect(await screen.findByRole('heading', { level: 1, name: nextEntry.title })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(readingActions.commandReadingEntry).toHaveBeenNthCalledWith(3, nextEntry.id, { command: 'mark-read' }),
+    );
+  });
+
+  test('does not let a delayed next-entry command replace an article opened later', async () => {
+    const user = userEvent.setup();
+    const currentMark = deferred<{ state: ReadingEntry['state']; counts: ReadingCounts }>();
+    const nextEntry = { ...SECOND_ENTRY, createdAtMs: ENTRY.createdAtMs - 1 };
+    const laterEntry = {
+      ...SECOND_ENTRY,
+      id: 'entry-3',
+      sourceKey: 'entry-3',
+      title: 'A later opened article',
+      createdAtMs: ENTRY.createdAtMs - 2,
+    };
+    readingActions.listReadingEntries.mockResolvedValue({
+      entries: [readingEntry(ENTRY), readingEntry(nextEntry), readingEntry(laterEntry)],
+      nextCursor: null,
+    });
+    readingActions.commandReadingEntry
+      .mockRejectedValueOnce(new ReadingActionError('READING_WRITE_FAILED', 'open failed', 'open-current'))
+      .mockReturnValueOnce(currentMark.promise)
+      .mockResolvedValueOnce({
+        state: readingState(laterEntry.id, { isRead: true, readAtMs: 12 }),
+        counts: readingCounts({ inbox: 3, unread: 1 }),
+      });
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` }));
+    expect(await screen.findByText('request open-current')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '下一篇' }));
+    await user.click(screen.getByRole('button', { name: `阅读条目 ${laterEntry.title}` }));
+    expect(await screen.findByRole('heading', { level: 1, name: laterEntry.title })).toBeInTheDocument();
+
+    await act(async () => {
+      currentMark.resolve({
+        state: readingState(ENTRY.id, { isRead: true, readAtMs: 11 }),
+        counts: readingCounts({ inbox: 3, unread: 2 }),
+      });
+      await currentMark.promise;
+    });
+
+    expect(screen.getByRole('heading', { level: 1, name: laterEntry.title })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 1, name: nextEntry.title })).not.toBeInTheDocument();
+  });
+
+  test('keeps the unread current entry and visible error when next-entry mark-read fails', async () => {
+    const user = userEvent.setup();
+    readingActions.listReadingEntries.mockResolvedValue({
+      entries: [readingEntry(ENTRY), readingEntry(SECOND_ENTRY)],
+      nextCursor: null,
+    });
+    readingActions.commandReadingEntry
+      .mockRejectedValueOnce(new ReadingActionError('READING_WRITE_FAILED', 'open failed', 'open-current'))
+      .mockRejectedValueOnce(new ReadingActionError('READING_WRITE_FAILED', 'next failed', 'next-current'));
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` }));
+    expect(await screen.findByText('request open-current')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '下一篇' }));
+
+    expect(await screen.findByText('request next-current')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: ENTRY.title })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 1, name: SECOND_ENTRY.title })).not.toBeInTheDocument();
+    expect(readingActions.commandReadingEntry).toHaveBeenCalledTimes(2);
+    expect(readingActions.commandReadingEntry).toHaveBeenLastCalledWith(ENTRY.id, { command: 'mark-read' });
+  });
+
+  test('opens the next entry directly when the current entry is already read', async () => {
+    const user = userEvent.setup();
+    const nextEntry = { ...SECOND_ENTRY, createdAtMs: ENTRY.createdAtMs - 1 };
+    readingActions.listReadingEntries.mockResolvedValue({
+      entries: [readingEntry(ENTRY, true), readingEntry(nextEntry)],
+      nextCursor: null,
+    });
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` }));
+    await waitFor(() => expect(screen.getByRole('button', { name: '下一篇' })).toBeEnabled());
+    readingActions.commandReadingEntry.mockClear();
+    await user.click(screen.getByRole('button', { name: '下一篇' }));
+
+    expect(await screen.findByRole('heading', { level: 1, name: nextEntry.title })).toBeInTheDocument();
+    expect(readingActions.commandReadingEntry).toHaveBeenCalledTimes(1);
+    expect(readingActions.commandReadingEntry).toHaveBeenCalledWith(nextEntry.id, { command: 'mark-read' });
+  });
+
+  test('only marks the unread current entry when it is the last entry', async () => {
+    const user = userEvent.setup();
+    readingActions.listReadingEntries.mockResolvedValue({ entries: [readingEntry(ENTRY)], nextCursor: null });
+    readingActions.commandReadingEntry
+      .mockRejectedValueOnce(new ReadingActionError('READING_WRITE_FAILED', 'open failed', 'open-last'))
+      .mockResolvedValueOnce({
+        state: readingState(ENTRY.id, { isRead: true, readAtMs: 10 }),
+        counts: readingCounts({ inbox: 1, unread: 0 }),
+      });
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` }));
+    expect(await screen.findByText('request open-last')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '下一篇' }));
+
+    await waitFor(() => expect(screen.getByRole('button', { name: '下一篇' })).toBeDisabled());
+    expect(screen.getByRole('heading', { level: 1, name: ENTRY.title })).toBeInTheDocument();
+    expect(readingActions.commandReadingEntry).toHaveBeenCalledTimes(2);
+    expect(readingActions.commandReadingEntry).toHaveBeenLastCalledWith(ENTRY.id, { command: 'mark-read' });
   });
 
   test('keeps readable entries and the last confirmed count when an independent count refresh fails', async () => {
@@ -1318,6 +1500,7 @@ describe('FeedWorkspace', () => {
     expect(screen.getByRole('heading', { level: 1, name: '本地服务启动失败' })).toBeInTheDocument();
     expect(screen.getByText('database migration failed')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '添加订阅' })).not.toBeInTheDocument();
+    expect(screen.getByRole('searchbox', { name: '搜索已保存文章' })).toBeDisabled();
   });
 
   test('shows an initial source-list error without collapsing the workspace', async () => {

@@ -32,7 +32,7 @@
 - 根 `design.md` 是用户拥有的视觉合同，默认只读；`demos/reader-home.html` 是产品结构参考，不是可复制的假数据页面。视觉取 `design.md`，窗口骨架、三栏关系、密度与分隔取 `reader-home.html`。
 - 首页不是 Dashboard 卡片网格。应用壳使用连续 pane、暖色语义 token 和发丝分隔：全局 `36px` 标题栏，下方默认 `260px / 400px / minmax(0, 1fr)` 的来源导航、条目列表、正文阅读区；窗口小于 `1100px` 时使用 `220px / 340px / minmax(360px, 1fr)`。
 - `WorkspaceSelection` 是 `inbox | unread | favorite | later | archive | feed | folder | search | all-sources | needs-attention` 判别联合。前八种显示 `EntryListPane + ArticlePane`；后两种显示 `SourceListPane + SourceDetailPane`。Search 是独立本地结果视图，不属于 `ReadingScope`；Folder 名称代表包含后代的递归阅读范围，不是来源管理筛选；抓取诊断只属于来源管理详情，不能常驻挤占阅读区。
-- 左栏必须真实填满本地搜索、`收件箱`、`未读`、`收藏`、`稍后读`、`归档`、`全部来源`、`需要处理`、真实 Sources、可编辑文件夹和本地 SQLite 状态。前五项数量来自服务端 reading counts，Folder 数量来自对应递归范围的服务端未读计数，不能用当前页或直接 Feed 数估算；`需要处理` 只取 `lastError !== null`。AI 等尚无数据契约的能力不得因为参考 HTML 中存在就创建入口。
+- 左栏必须真实填满本地搜索、`收件箱`、`未读`、`收藏`、`稍后读`、`归档`、`全部来源`、`需要处理`、真实 Sources、可编辑文件夹和本地 SQLite 状态。固定底栏保持 avatar、双行本地数据库/版本/平台文本、真实 `ServiceStatusBadge` 与可用设置入口四段同栏；不能把这些事实移到另一页面来假装满足侧栏合同，也不能渲染无处理器的 disabled/no-op 设置按钮。前五项数量来自服务端 reading counts，Folder 数量来自对应递归范围的服务端未读计数，不能用当前页或直接 Feed 数估算；`需要处理` 只取 `lastError !== null`。AI 等尚无数据契约的能力不得因为参考 HTML 中存在就创建入口。
 - 左栏当前导航/来源使用不透明 `surface-cream-strong` 暖底、圆角和中等字重；中栏当前条目使用同一不透明暖底铺满整行、不加卡片圆角。不能用半透明背景、描边卡片或主色实底替代 `reader-home.html` 的选择层级。
 - 添加订阅由左栏 `+` 和空状态 CTA 共同打开同一个受控 Dialog。URL 校验、请求错误和 request id 留在 Dialog；成功后进入新 Feed 并加载真实 Entry，但不自动打开第一篇正文；重复订阅定位现有 Feed。首页不得常驻添加表单。
 - 阅读列表统一消费 `ReadingEntry`。进入任一阅读范围、切换范围、刷新和加载更多都不得自动选择条目；重复选择当前范围是 no-op，不能清空已加载列表或正文。
@@ -40,8 +40,8 @@
 - 搜索初始 loading、empty、initial error/retry 与 load-more error 分开表现；load-more 失败保留已有结果和 request id。新 query、清空或导航切换必须使旧搜索/分页响应失效；取消归档等状态命令不能把仍匹配 query 的条目误移出搜索结果。
 - 文件夹 disclosure、阅读范围选择和操作菜单是三个独立控件：展开/收起不能切换范围，选择 Folder 不能改写展开状态。新建、重命名、移动、安全删除与移动 Feed 使用 action -> IPC -> loopback HTTP；失败保留 Dialog 与最后确认树，成功后重读 folders、feeds、reading counts 和递归 Folder counts，禁止按 mutation response 乐观搬树。
 - Folder 非空删除必须展示服务端 `directFeedCount` 与 `directChildFolderCount`。事实重读使用独立结果标记；部分失败只能提示“部分刷新”，不能报告所有事实已同步。较旧的 Folder count 请求不得覆盖较新的树或计数。
-- 点击条目先保存独立的已打开正文快照，再发送服务端已读命令。只有提交成功才能更新状态与计数；失败保留正文、状态与选择并显示 request id。状态变化让行离开当前范围时移除中栏行并清除该行显式选择，但右栏继续持有独立正文快照；若仍属于当前范围，favorite/later/archive 分别按 starred/saved/archived timestamp + Entry id 重排，不能统一退回 createdAt 排序。
-- 显式批量选择用 `Set<entryId>` 保存：加载更多保留，真实范围切换清空；请求只携带当前明确选择的 IDs。失败保留选择与已确认事实，成功只应用响应 `items` 并清除这些确认项。集合范围不得显示跨分页“全部”命令；inbox/unread/feed/folder 继续复用 mark-read preview/commit。
+- 点击条目先保存独立的已打开正文快照，再发送服务端已读命令。只有提交成功才能更新状态与计数；失败保留正文、状态与选择并显示 request id。归档正文仍显示标记未读、稍后读和取消归档；“下一篇”在当前篇未读时必须等待当前篇 mark-read 成功后再打开下一篇，失败时保留当前正文。状态变化让行离开当前范围时移除中栏行并清除该行显式选择，但右栏继续持有独立正文快照；若仍属于当前范围，favorite/later/archive 分别按 starred/saved/archived timestamp + Entry id 重排，不能统一退回 createdAt 排序。
+- 显式批量选择用 `Set<entryId>` 保存：加载更多保留，真实范围切换清空；请求只携带当前明确选择的 IDs。失败保留选择与已确认事实，成功只应用响应 `items` 并清除这些确认项。主动作按全部选中项是否已处于状态进行反转，混合选择的 `mark-unread`、`unstar`、`remove-from-later`、`unarchive` 等低频反向命令放在 `⋯` 溢出菜单，不能因主按钮显示正向动作而失去反向操作。集合范围不得显示跨分页“全部”命令；inbox/unread/feed/folder 继续复用 mark-read preview/commit。
 - `commandReadingEntry` 校验响应 Entry ID，`commandReadingBatch` 除 schema parse 外还要校验响应 ID 集合与请求精确相同。并发 mutation 使用单调版本；较旧命令响应不得覆盖较新 counts，发现过期时从服务端重读计数。
 - 正文进度只在用户明确打开 Entry 后读取；列表/范围恢复不得自动选择文章。相对 progress 基于正文自身滚动容器计算，不可滚动时为 0；用户滚动节流保存，切换 Entry/scope 与卸载前 flush。程序化恢复 scroll 不能标记为用户滚动，图片布局变化只在用户尚未滚动时额外应用一次。
 - 时间线用 IntersectionObserver 跨回调维护仍可见行，保存最靠近容器顶部的 Entry ID，不保存像素。scope 恢复只请求一次 server anchor window；available 定位中栏但保持正文为空，unavailable 显式提示并加载最新页。回到最新状态必须绑定具体 scope，快速切换不能串位。

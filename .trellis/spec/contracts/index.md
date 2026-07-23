@@ -11,7 +11,7 @@
 - 枚举值、非空字符串、整数范围等约束在 schema 中表达，不留给消费者自行猜测。
 - 契约只描述已经接通的数据。当前 Feed、Entry、可编辑 Folder、阅读状态与集合、七类阅读范围分页、五入口计数、单篇/显式批量命令、范围全部已读、正文/时间线位置、anchor window、本地基础搜索、阅读数据 version 1 备份恢复、OPML 显式文件夹路径、刷新结果、媒体缓存状态、稳定错误和本地服务生命周期已跨越 HTTP/IPC；AI 模型只有在真实跨边界时才加入。
 - Folder 写入统一使用 `createFolderRequestSchema`、`renameFolderRequestSchema`、`moveFolderRequestSchema`、`deleteFolderRequestSchema`、`moveFeedToFolderRequestSchema`。非空删除错误必须保留 `directFeedCount` 与 `directChildFolderCount`，不能退化为只有 message 的通用错误。
-- `entryReadingStateSchema` 的 read/starred/saved-for-later/archived 均使用 nullable timestamp 作为唯一事实，并要求对应 boolean 与 timestamp 是否非空完全一致。
+- `entryReadingStateSchema` 与 `readingDataEntryStateSchema` 的 read/starred/saved-for-later/archived 均使用 nullable timestamp 作为唯一事实，并要求对应 boolean 与 timestamp 是否非空完全一致。四组状态彼此独立；portable 文档必须接受归档后显式形成的 unread 或 saved-for-later 组合。
 - `readingScopeSchema` 当前为 `inbox | unread | feed(feedId) | folder(folderId) | favorite | later | archive`；`readingScopeCommandScopeSchema` 只允许前四种范围。单篇与显式批量 command 支持 `mark-read | mark-unread | star | unstar | save-for-later | remove-from-later | archive | unarchive`；跨分页范围命令仍只接受 `mark-read`。
 - 显式批量请求的 `entryIds` 必须非空且唯一，不添加任意条数上限。响应 `items` 的 Entry ID 也必须唯一，`affectedCount <= items.length`；Desktop action 还要验证响应 ID 集合与请求精确相同，不能让畸形 success 更新未选择的条目。
 - `entryReadingPositionSchema` 的 `progress` 为有限 `0..1`；`readingScopePositionSchema` 使用完整七类 `readingScopeSchema`；`readingAnchorWindowSchema` 的 available 分支必须包含自己的 anchor，unavailable 分支必须保留请求 anchor。canonical scope key 对 feed/folder 必须包含 ID。

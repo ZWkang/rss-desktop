@@ -14,6 +14,7 @@ import { describe, expect, test } from 'bun:test';
 import { createDatabase } from '../db/client';
 import { createFeedRepository } from '../db/feed-repository';
 import { createReadingDataRepository } from '../db/reading-data-repository';
+import { createReadingRepository } from '../db/reading-repository';
 import { normalizeFeedUrl } from '../feed/fetcher';
 import { createReadingDataService } from './service';
 
@@ -70,6 +71,41 @@ function serviceFor(connection: ReturnType<typeof createDatabase>['connection'],
 }
 
 describe('reading data export, preview and restore', () => {
+  test('exports archived entries after explicit unread and save-for-later commands', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'agent-collab-reading-data-archive-'));
+    const database = createDatabase({ path: join(directory, 'reader.sqlite') });
+    try {
+      database.initialize();
+      const url = normalizeFeedUrl('https://example.com/feed');
+      createFeedRepository(database.connection).createFeed(feed('feed-1', url), [entry('entry-1', 'feed-1', 'one')], {
+        validators: { etag: null, lastModified: null },
+      });
+      const readingRepository = createReadingRepository(database.connection);
+
+      readingRepository.setReadState('entry-1', 'archive', 100);
+      readingRepository.setReadState('entry-1', 'mark-unread', 101);
+      readingRepository.setReadState('entry-1', 'save-for-later', 102);
+
+      const exported = serviceFor(database.connection, 200).export();
+      expect(parseReadingDataDocument(exported.document).entries[0]?.state).toEqual({
+        isRead: false,
+        readAtMs: null,
+        isStarred: false,
+        starredAtMs: null,
+        isSavedForLater: true,
+        savedForLaterAtMs: 102,
+        isArchived: true,
+        archivedAtMs: 100,
+      });
+    } finally {
+      try {
+        database.close();
+      } finally {
+        rmSync(directory, { recursive: true, force: true });
+      }
+    }
+  });
+
   test('exports deterministic v1 data and restores portable identities across a real SQLite reopen', () => {
     const directory = mkdtempSync(join(tmpdir(), 'agent-collab-reading-data-'));
     const path = join(directory, 'reader.sqlite');

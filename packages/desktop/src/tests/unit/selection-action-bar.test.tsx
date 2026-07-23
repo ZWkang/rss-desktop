@@ -63,6 +63,22 @@ describe('SelectionActionBar', () => {
     expect(props.onBatchCommand).toHaveBeenCalledWith('unstar');
   });
 
+  test.each([
+    ['标记未读', 'mark-unread'],
+    ['取消收藏', 'unstar'],
+    ['移出稍后读', 'remove-from-later'],
+    ['取消归档', 'unarchive'],
+  ] as const)('dispatches the exact %s overflow command', async (label, command) => {
+    const user = userEvent.setup();
+    const props = renderBar();
+
+    await user.click(screen.getByRole('button', { name: '更多批量操作' }));
+    await user.click(await screen.findByRole('menuitem', { name: label }));
+
+    expect(props.onBatchCommand).toHaveBeenCalledTimes(1);
+    expect(props.onBatchCommand).toHaveBeenCalledWith(command);
+  });
+
   test('invokes onExitSelection when the close button is pressed', async () => {
     const user = userEvent.setup();
     const props = renderBar();
@@ -80,7 +96,7 @@ describe('SelectionActionBar', () => {
 
   test('disables all buttons and shows a spinner while a batch command is in flight', () => {
     renderBar({ isBatchCommandPending: true });
-    for (const label of ['标记已读', '收藏', '稍后读', '归档', '清空选择']) {
+    for (const label of ['标记已读', '收藏', '稍后读', '归档', '更多批量操作', '清空选择']) {
       expect(screen.getByRole('button', { name: label })).toBeDisabled();
     }
     expect(screen.getByTestId('selection-action-bar').querySelector('[data-slot="spinner"]')).not.toBeNull();

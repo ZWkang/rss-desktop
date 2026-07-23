@@ -30,13 +30,13 @@
 
 ## Acceptance Criteria
 
-- [ ] 搜索表单不再位于 `ScrollArea` 内；侧边栏结构自上而下为：品牌行 → 搜索单元格 → 可滚动导航区 → 底部账号栏。
-- [ ] 搜索单元格无独立提交按钮；空输入显示 `⌘K` kbd，输入非空显示清空按钮。
-- [ ] Enter 提交与清空回落 inbox 行为不变。
-- [ ] 底部同一行内出现四段：Avatar、双行文本、`ServiceStatusBadge`、齿轮按钮。
-- [ ] `data-testid="app-version"` 与 `data-testid="app-platform"` 仍存在（现有单测依赖）。
-- [ ] `bun run --filter @agent-collab/desktop test` 中 `feed-workspace` 相关既有用例（含 sidebar 契约）全部通过。
-- [ ] `bun run lint`、`bun run typecheck` 通过。
+- [x] 搜索表单不再位于 `ScrollArea` 内；侧边栏结构自上而下为：品牌行 → 搜索单元格 → 可滚动导航区 → 底部账号栏。
+- [x] 搜索单元格无独立提交按钮；空输入显示 `⌘K` kbd，输入非空显示清空按钮。
+- [x] Enter 提交与清空回落 inbox 行为不变。
+- [x] 底部同一行内出现四段：Avatar、双行文本、`ServiceStatusBadge`、齿轮按钮。
+- [x] `data-testid="app-version"` 与 `data-testid="app-platform"` 仍存在（现有单测依赖）。
+- [x] `bun run --filter @agent-collab/desktop test` 中 `feed-workspace` 相关既有用例（含 sidebar 契约）全部通过。
+- [x] `bun run lint`、`bun run typecheck` 通过。
 
 ## Notes
 

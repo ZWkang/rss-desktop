@@ -6,6 +6,7 @@ import {
   CheckCircleIcon,
   ClockIcon,
   EyeOffIcon,
+  MoreHorizontalIcon,
   StarIcon,
   StarOffIcon,
   XIcon,
@@ -14,6 +15,13 @@ import {
 import type { ReactElement } from 'react';
 
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/utils/tailwind';
 
@@ -103,6 +111,41 @@ export function SelectionActionBar(props: SelectionActionBarProps): ReactElement
         </Button>
       ))}
       <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-border" />
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            aria-label="更多批量操作"
+            className="rounded-full"
+            disabled={props.isBatchCommandPending}
+            size="icon-sm"
+            variant="ghost"
+          >
+            <MoreHorizontalIcon aria-hidden="true" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuGroup>
+            <DropdownMenuItem
+              disabled={props.isBatchCommandPending}
+              onSelect={() => props.onBatchCommand('mark-unread')}
+            >
+              标记未读
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={props.isBatchCommandPending} onSelect={() => props.onBatchCommand('unstar')}>
+              取消收藏
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              disabled={props.isBatchCommandPending}
+              onSelect={() => props.onBatchCommand('remove-from-later')}
+            >
+              移出稍后读
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={props.isBatchCommandPending} onSelect={() => props.onBatchCommand('unarchive')}>
+              取消归档
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
       <Button
         aria-label="清空选择"
         className="rounded-full"

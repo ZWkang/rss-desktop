@@ -155,7 +155,7 @@ type FeedWorkspaceProps = {
   initialFolders?: Folder[];
   initialFolderError?: string | null;
   initialMonitorError?: MonitorError | null;
-  onOpenSettings?: () => void;
+  onOpenSettings: () => void;
 };
 
 type MonitorError = {
@@ -225,6 +225,20 @@ type WorkspaceFactsReloadResult = {
 
 const ENTRY_PAGE_LIMIT = 50;
 const ROOT_FOLDER_VALUE = '__root__';
+
+const platformLabels: Record<AppMetadata['platform'], string> = {
+  aix: 'AIX',
+  android: 'Android',
+  cygwin: 'Cygwin',
+  darwin: 'macOS',
+  freebsd: 'FreeBSD',
+  haiku: 'Haiku',
+  linux: 'Linux',
+  netbsd: 'NetBSD',
+  openbsd: 'OpenBSD',
+  sunos: 'SunOS',
+  win32: 'Windows',
+};
 
 const dateTimeFormatter = new Intl.DateTimeFormat('zh-CN', {
   dateStyle: 'medium',
@@ -313,11 +327,13 @@ export default function FeedWorkspace({
   const folderUnreadCountsRequestVersion = useRef(0);
   const readingListVersion = useRef(0);
   const pendingReadingEntryIdsRef = useRef(new Set<string>());
+  const openedEntryRef = useRef<ReadingEntry | null>(null);
   const feedsRef = useRef(initialFeeds);
   const foldersRef = useRef(initialFolders);
   const entriesScrollRef = useRef<HTMLDivElement>(null);
   const visibleTimelineAnchorRef = useRef<string | null>(null);
   const latestTimelineLoadRef = useRef<ReadingScope | null>(null);
+  openedEntryRef.current = openedEntry;
 
   const feedsById = useMemo(() => new Map(feeds.map((feed) => [feed.id, feed])), [feeds]);
   const foldersById = useMemo(() => new Map(folders.map((folder) => [folder.id, folder])), [folders]);
@@ -951,8 +967,8 @@ export default function FeedWorkspace({
     }
   };
 
-  const runReadingCommand = async (target: ReadingEntry, command: ReadingEntryCommand['command']): Promise<void> => {
-    if (pendingReadingEntryIdsRef.current.has(target.entry.id)) return;
+  const runReadingCommand = async (target: ReadingEntry, command: ReadingEntryCommand['command']): Promise<boolean> => {
+    if (pendingReadingEntryIdsRef.current.has(target.entry.id)) return false;
     const contextVersion = readingContextVersion.current;
     const mutationVersion = ++readingMutationRequestVersion.current;
     pendingReadingEntryIdsRef.current.add(target.entry.id);
@@ -965,7 +981,7 @@ export default function FeedWorkspace({
       void refreshFolderUnreadCounts(foldersRef.current);
       if (readingContextVersion.current !== contextVersion) {
         setEntriesVersion((current) => current + 1);
-        return;
+        return false;
       }
       const updated = { ...target, state: result.state };
       const remainsInCurrentScope = entryMatchesReadingSelection(updated, selection);
@@ -984,13 +1000,15 @@ export default function FeedWorkspace({
         }
         return upsertReadingEntry(current, updated, selection);
       });
+      return true;
     } catch (error) {
-      if (readingContextVersion.current !== contextVersion) return;
+      if (readingContextVersion.current !== contextVersion) return false;
       setReadingCommandFailure({
         ...toErrorNotice(error, `${readingCommandLabel(command)}失败`),
         command,
         entryId: target.entry.id,
       });
+      return false;
     } finally {
       pendingReadingEntryIdsRef.current.delete(target.entry.id);
       setPendingReadingEntryIds(new Set(pendingReadingEntryIdsRef.current));
@@ -1002,6 +1020,18 @@ export default function FeedWorkspace({
     setOpenedEntry(target);
     setReadingCommandFailure(null);
     void runReadingCommand(target, 'mark-read');
+  };
+
+  const handleOpenNextEntry = async (): Promise<void> => {
+    const currentEntry = openedEntry;
+    if (currentEntry === null) return;
+    const currentIndex = entries.findIndex((item) => item.entry.id === currentEntry.entry.id);
+    const nextEntry = currentIndex >= 0 && currentIndex < entries.length - 1 ? entries[currentIndex + 1] : null;
+    if (!currentEntry.state.isRead) {
+      const didMarkRead = await runReadingCommand(currentEntry, 'mark-read');
+      if (!didMarkRead || openedEntryRef.current?.entry.id !== currentEntry.entry.id) return;
+    }
+    if (nextEntry !== undefined && nextEntry !== null) handleOpenEntry(nextEntry);
   };
 
   const handleSelectOpmlFile = async (): Promise<void> => {
@@ -1508,16 +1538,7 @@ export default function FeedWorkspace({
                   onCommand={(command) => {
                     if (openedEntry !== null) void runReadingCommand(openedEntry, command);
                   }}
-                  onOpenNext={() => {
-                    if (openedEntry === null) return;
-                    const index = entries.findIndex((item) => item.entry.id === openedEntry.entry.id);
-                    const nextEntry = index >= 0 && index < entries.length - 1 ? entries[index + 1] : null;
-                    if (nextEntry !== undefined && nextEntry !== null) {
-                      handleOpenEntry(nextEntry);
-                    } else if (!openedEntry.state.isRead) {
-                      void runReadingCommand(openedEntry, 'mark-read');
-                    }
-                  }}
+                  onOpenNext={() => void handleOpenNextEntry()}
                 />
               </>
             ) : (
@@ -1858,7 +1879,7 @@ type FeedSidebarProps = {
   onCreateRootFolder: () => void;
   onFolderAction: (state: FolderDialogState) => void;
   onMoveFeed: (feedId: string, folderId: string | null) => void;
-  onOpenSettings: (() => void) | undefined;
+  onOpenSettings: () => void;
   onSelectInbox: () => void;
   onSelectUnread: () => void;
   onSelectFavorite: () => void;
@@ -1930,12 +1951,14 @@ function FeedSidebar(props: FeedSidebarProps): ReactElement {
           <label className="sr-only" htmlFor="saved-entry-search">
             搜索已保存文章
           </label>
-          <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md border bg-background px-2.5">
+          <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md border bg-background px-2.5 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30">
             <SearchIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
             <input
+              autoComplete="off"
               className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground placeholder:text-muted-foreground focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
-              disabled={!props.canAddFeed}
+              disabled={!props.canAddFeed || props.feeds.length === 0}
               id="saved-entry-search"
+              name="saved-entry-search"
               onChange={(event) => props.onSearchInputChange(event.target.value)}
               placeholder="搜索订阅或文章"
               type="search"
@@ -1956,14 +1979,6 @@ function FeedSidebar(props: FeedSidebarProps): ReactElement {
               </button>
             )}
           </div>
-          <button
-            aria-label="提交搜索"
-            className="sr-only"
-            disabled={!props.canAddFeed || props.searchInput.trim().length === 0}
-            type="submit"
-          >
-            提交搜索
-          </button>
         </form>
       </div>
 
@@ -2108,25 +2123,24 @@ function FeedSidebar(props: FeedSidebarProps): ReactElement {
         </div>
       </ScrollArea>
 
-      <div className="flex items-center gap-2.5 border-t bg-secondary px-3.5 py-3">
+      <div className="flex items-center gap-2.5 border-t bg-secondary px-3.5 py-3" data-testid="sidebar-footer">
         <span
           aria-hidden="true"
-          className="flex size-7 shrink-0 items-center justify-center rounded-full bg-foreground font-sans text-[11px] font-semibold uppercase tracking-[0.04em] text-background"
+          className="flex size-[26px] shrink-0 items-center justify-center rounded-full bg-foreground font-sans text-[11px] font-semibold uppercase tracking-[0.04em] text-background"
+          data-testid="sidebar-avatar"
         >
-          {props.metadata.productName.charAt(0) || 'A'}
+          {props.metadata.productName.trim().charAt(0).toUpperCase() || 'A'}
         </span>
-        <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
-          {props.metadata.productName}
+        <span className="flex min-w-0 flex-1 flex-col leading-tight">
+          <span className="truncate text-[13px] font-medium text-foreground">本地</span>
+          <span className="truncate font-mono text-[10.5px] tracking-[0.02em] text-muted-foreground">
+            rss.db · <span data-testid="app-version">v{props.metadata.version}</span> ·{' '}
+            <span data-testid="app-platform">{platformLabels[props.metadata.platform]}</span>
+          </span>
         </span>
-        <Button
-          aria-label="设置"
-          disabled={props.onOpenSettings === undefined}
-          onClick={() => props.onOpenSettings?.()}
-          size="icon-sm"
-          title="设置"
-          variant="ghost"
-        >
-          <SettingsIcon />
+        <ServiceStatusBadge status={props.serviceStatus} />
+        <Button aria-label="设置" onClick={props.onOpenSettings} size="icon-sm" title="设置" variant="ghost">
+          <SettingsIcon aria-hidden="true" />
         </Button>
       </div>
     </aside>
@@ -3927,6 +3941,12 @@ function LifecycleFailure({
       </Alert>
     </div>
   );
+}
+
+function ServiceStatusBadge({ status }: { status: LocalServiceStatus }): ReactElement {
+  if (status.status === 'ready') return <Badge variant="secondary">就绪</Badge>;
+  if (status.status === 'starting') return <Badge variant="outline">启动中</Badge>;
+  return <Badge variant="destructive">异常</Badge>;
 }
 
 function NoticeAlert({ notice }: { notice: Notice }): ReactElement {

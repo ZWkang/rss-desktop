@@ -44,13 +44,6 @@ export const readingDataEntryStateSchema = z
         });
       }
     }
-    if (state.isArchived && (!state.isRead || state.isSavedForLater)) {
-      context.addIssue({
-        code: 'custom',
-        message: 'Archived entries must be read and must not be saved for later',
-        path: ['isArchived'],
-      });
-    }
   });
 
 export const readingDataEntrySchema = z

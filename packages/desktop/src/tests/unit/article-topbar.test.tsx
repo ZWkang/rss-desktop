@@ -132,4 +132,17 @@ describe('ArticleTopbar', () => {
     await user.click(screen.getByRole('button', { name: '下一篇' }));
     expect(props.onOpenNext).toHaveBeenCalledTimes(1);
   });
+
+  test('keeps mark-unread and save-for-later actions visible for an archived entry', () => {
+    renderTopbar({
+      entry: {
+        entry: ENTRY,
+        state: readingState({ isArchived: true, archivedAtMs: 10, isRead: true, readAtMs: 9 }),
+      },
+    });
+
+    expect(screen.getByRole('button', { name: '标记未读' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '稍后读' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '取消归档' })).toBeInTheDocument();
+  });
 });

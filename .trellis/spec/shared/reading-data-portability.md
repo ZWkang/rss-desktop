@@ -18,7 +18,7 @@
 
 - 顶层文档严格为 `{ format: "agent-collab-reading-data", version: 1, exportedAtMs, entries, scopePositions }`，所有 object 拒绝未知字段；时间戳为非负安全整数，`articleProgress` 为有限 `0..1 | null`。
 - Entry 稳定身份是 `{ feedUrl, sourceKey }`。Feed URL 必须先复用生产 Feed URL normalization，再判断重复和匹配；不得把本地 Feed/Entry UUID 写入文件。
-- Entry state 同时保存 boolean 与 nullable timestamp，二者必须一致。归档必须满足 `isRead=true`、`isSavedForLater=false`；收藏可保留。
+- Entry state 同时保存 boolean 与 nullable timestamp，二者必须一致。read、starred、saved-for-later、archived 是四组独立事实；文档必须接受归档后显式形成的 unread 或 saved-for-later 状态，不能把 archive 命令刚执行后的初始组合误当成永久约束。
 - portable scope 为五个全局范围、`{ kind: "feed", feedUrl }` 或 `{ kind: "folder", folderPath }`。Folder path 使用非空、无首尾空白的名称段数组；scope anchor 使用稳定 Entry 身份或 `null`，不得保存 scope/Folder/Entry UUID。
 - parser 必须在生产 normalization 后再次执行 strict schema 和重复 identity/scope 校验。serializer 按 canonical key 的 code-unit 顺序排序，固定字段顺序、两个空格缩进并保留单个尾换行；不得使用受系统 locale 影响的 `localeCompare`。
 - preview item 状态为 Entry 的 `changed | unchanged | unmatched`，以及 scope 的 `changed | unchanged | unmatched-scope | unmatched-anchor`；summary 必须由 items 重新计数，不能信任调用方数字。
@@ -32,7 +32,7 @@
 | 条件 | 结果 |
 | --- | --- |
 | HTTP body 非 JSON、不是严格 `{ document }` 或 document 为空 | `400 INVALID_REQUEST`，包含 request id |
-| JSON 损坏、format/version/字段/数值/状态语义非法 | `422 READING_DATA_INVALID_DOCUMENT` |
+| JSON 损坏、format/version/字段/数值或 boolean/timestamp 一致性非法 | `422 READING_DATA_INVALID_DOCUMENT` |
 | Feed URL normalization 后出现重复 Entry identity 或 Feed scope | `422 READING_DATA_INVALID_DOCUMENT`，不得按先后项静默覆盖 |
 | Entry、scope 或 anchor 在本地不存在 | preview/restore 返回明确 `unmatched*`，不联网、不创建业务对象 |
 | 本地 Entry 缺 reading state、scope key 非 canonical、引用损坏或本地稳定身份重复 | 完整性错误继续抛出并返回 500，不能降级为空结果 |
@@ -44,13 +44,13 @@
 ## 5. Good / Base / Bad Cases
 
 - Good：在 UUID 完全不同的新数据库中，用同一规范化 Feed URL + sourceKey 匹配 Entry，预览准确显示 changed/unchanged/unmatched；确认一次事务恢复，第二次恢复 `changedCount=0`。
-- Base：空 entries/scopePositions、全局 scope、Feed/Folder scope、`anchorIdentity=null`、`articleProgress=null`、boolean/timestamp 清除、部分 unmatched 都有确定结果；本地额外事实保持不变。
-- Bad：未知 version、未知字段、非有限或超安全整数、archive 语义冲突、规范化后重复身份、损坏 folder path、缺失 reading state、保存中途失败都必须显式失败，不能报告部分成功。
+- Base：空 entries/scopePositions、全局 scope、Feed/Folder scope、`anchorIdentity=null`、`articleProgress=null`、archived + unread、archived + saved-for-later、boolean/timestamp 清除和部分 unmatched 都有确定结果；本地额外事实保持不变。
+- Bad：未知 version、未知字段、非有限或超安全整数、boolean/timestamp 矛盾、规范化后重复身份、损坏 folder path、缺失 reading state、保存中途失败都必须显式失败，不能报告部分成功。
 
 ## 6. Tests Required
 
-- Contracts：合法全量/空文档、strict fields、version、状态语义、有限进度/安全整数、规范化后重复 identity/scope、确定排序、字段顺序、尾换行与 parse/serialize round-trip。
-- Server：真实文件 SQLite 覆盖 UUID 重匹配、preview 前后 DB snapshot、零网络 counter、false/null 权威清除、absent local unchanged、scope/anchor unmatched、单事务回滚、幂等与 close/reopen。至少一条 public HTTP test 使用真实 repository/service/SQLite 完成 export -> preview -> restore -> second restore。
+- Contracts：合法全量/空文档、strict fields、version、四组 boolean/timestamp 一致性、archived + unread/saved-for-later 合法组合、有限进度/安全整数、规范化后重复 identity/scope、确定排序、字段顺序、尾换行与 parse/serialize round-trip。
+- Server：真实文件 SQLite 覆盖 UUID 重匹配、archive 后 mark-unread/save-for-later 的真实 export、preview 前后 DB snapshot、零网络 counter、false/null 权威清除、absent local unchanged、scope/anchor unmatched、单事务回滚、幂等与 close/reopen。至少一条 public HTTP test 使用真实 repository/service/SQLite 完成 export -> preview -> restore -> second restore。
 - Desktop：注入 dialog/filesystem/local-service 边界，覆盖 cancel、session 替换/类型隔离/并发、失败重试/成功清理、路径与原文隔离，以及 atomic create/write/sync/close/rename/cleanup 各失败点和 OPML 回归。
 - UI：覆盖四类 summary、unmatched 明细、取消零副作用、confirm 锁定、错误/request id、重试和成功文件名；入口必须存在于真实“全部来源”数据迁移区。
 - Package E2E：从真实 `app.asar` 启动并断言 OPML 与阅读数据四个迁移入口进入产物；系统 open/save dialog 的具体文件交互由 coordinator 边界测试负责。
@@ -67,6 +67,9 @@ await restoreEntries(rendererDocument.entries.map((entry) => entry.entryId));
 // 排序结果依赖当前机器 locale；写失败时可能删除真实目标。
 entries.sort((a, b) => key(a).localeCompare(key(b)));
 await fs.unlink(targetPath);
+
+// 把 archive 的初始复合动作误写成文档永久不变量，拒绝真实可达状态。
+if (state.isArchived && (!state.isRead || state.isSavedForLater)) throw invalidDocument();
 ```
 
 ### Correct
@@ -84,4 +87,7 @@ const order = leftKey < rightKey ? -1 : leftKey > rightKey ? 1 : 0;
 await handle.sync();
 await handle.close();
 await fs.rename(temporaryPath, targetPath);
+
+// 四组 timestamp 分别校验；archived 与 read/later 可以独立组合。
+assertBooleanTimestampPairs(state);
 ```

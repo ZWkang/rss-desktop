@@ -33,7 +33,6 @@ type IconButtonSpec = {
   tooltip: string;
   icon: LucideIcon;
   active: boolean;
-  hidden?: boolean;
 };
 
 const dateTimeFormatter = new Intl.DateTimeFormat('zh-CN', {
@@ -58,7 +57,6 @@ export function ArticleTopbar(props: ArticleTopbarProps): ReactElement {
       tooltip: state.isRead ? '已读 · U' : '标记已读 · U',
       icon: state.isRead ? EyeOffIcon : EyeIcon,
       active: false,
-      hidden: state.isArchived,
     },
     {
       command: state.isStarred ? 'unstar' : 'star',
@@ -73,7 +71,6 @@ export function ArticleTopbar(props: ArticleTopbarProps): ReactElement {
       tooltip: state.isSavedForLater ? '已加入稍后读 · L' : '稍后读 · L',
       icon: state.isSavedForLater ? BookmarkIcon : ClockIcon,
       active: state.isSavedForLater,
-      hidden: state.isArchived,
     },
     {
       command: state.isArchived ? 'unarchive' : 'archive',
@@ -136,27 +133,25 @@ export function ArticleTopbar(props: ArticleTopbarProps): ReactElement {
         )}
       </div>
       <div className="flex shrink-0 items-center gap-0.5">
-        {iconButtons.map((spec) =>
-          spec.hidden === true ? null : (
-            <Button
-              aria-label={spec.ariaLabel}
-              aria-pressed={spec.active}
-              className={cn(spec.active && 'text-primary')}
-              disabled={props.isCommandPending}
-              key={spec.ariaLabel}
-              onClick={() => props.onCommand(spec.command)}
-              size="icon-sm"
-              title={spec.tooltip}
-              variant="ghost"
-            >
-              {props.isCommandPending ? (
-                <Spinner />
-              ) : (
-                <spec.icon aria-hidden="true" className={cn(spec.active && 'fill-current')} />
-              )}
-            </Button>
-          ),
-        )}
+        {iconButtons.map((spec) => (
+          <Button
+            aria-label={spec.ariaLabel}
+            aria-pressed={spec.active}
+            className={cn(spec.active && 'text-primary')}
+            disabled={props.isCommandPending}
+            key={spec.ariaLabel}
+            onClick={() => props.onCommand(spec.command)}
+            size="icon-sm"
+            title={spec.tooltip}
+            variant="ghost"
+          >
+            {props.isCommandPending ? (
+              <Spinner />
+            ) : (
+              <spec.icon aria-hidden="true" className={cn(spec.active && 'fill-current')} />
+            )}
+          </Button>
+        ))}
         <span aria-hidden="true" className="mx-1.5 h-3.5 w-px bg-border" />
         <Button
           aria-label="下一篇"

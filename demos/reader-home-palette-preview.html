@@ -17,13 +17,18 @@
          用途: 定色板方向，字体先保留 Cormorant 不变，聚焦颜色对比
          ============================================================ */
 
-      * { box-sizing: border-box; }
+      * {
+        box-sizing: border-box;
+      }
 
       body {
         margin: 0;
         padding: 32px 24px 64px;
         background: #f2f1ed;
-        font-family: 'Inter', -apple-system, sans-serif;
+        font-family:
+          'Inter',
+          -apple-system,
+          sans-serif;
         color: #1a1a1a;
       }
 
@@ -173,7 +178,9 @@
         color: var(--p-ink);
       }
       .sample-nav.active i,
-      .sample-nav.active .count { color: var(--p-ink); }
+      .sample-nav.active .count {
+        color: var(--p-ink);
+      }
       .sample-source {
         display: flex;
         align-items: center;
@@ -197,8 +204,12 @@
         height: 6px;
         border-radius: 50%;
       }
-      .sample-source.ok .dot { background: var(--p-success); }
-      .sample-source.warn .dot { background: var(--p-warning); }
+      .sample-source.ok .dot {
+        background: var(--p-success);
+      }
+      .sample-source.warn .dot {
+        background: var(--p-warning);
+      }
       .sample-source .name {
         flex: 1;
         overflow: hidden;
@@ -236,7 +247,9 @@
         color: var(--p-muted);
         margin-bottom: 10px;
       }
-      .sample-kicker .k-src { color: var(--p-primary); }
+      .sample-kicker .k-src {
+        color: var(--p-primary);
+      }
       .sample-kicker .sep {
         width: 1px;
         height: 9px;
@@ -268,7 +281,9 @@
         color: var(--p-body);
         margin: 0 0 10px;
       }
-      .sample-body p strong { color: var(--p-ink); }
+      .sample-body p strong {
+        color: var(--p-ink);
+      }
       .sample-body a {
         color: var(--p-primary);
         text-decoration: underline;
@@ -437,7 +452,9 @@
         line-height: 1.65;
         color: #4a4a4a;
       }
-      .legend strong { color: #1a1a1a; }
+      .legend strong {
+        color: #1a1a1a;
+      }
       .legend code {
         font-family: 'JetBrains Mono', monospace;
         font-size: 11px;
@@ -451,8 +468,9 @@
     <div class="page-head">
       <h1>Palette preview · reader home v2</h1>
       <p>
-        同一片段（mini sidebar + entry list + article snippet）在 5 个色板下并列渲染。字体一律沿用当前 Cormorant Garamond + Inter + JetBrains
-        Mono 不变，聚焦颜色对比。A = 当前基线（<code>shared.css</code> 现值），B/C/D/E = 候选替代。
+        同一片段（mini sidebar + entry list + article snippet）在 5 个色板下并列渲染。字体一律沿用当前 Cormorant
+        Garamond + Inter + JetBrains Mono 不变，聚焦颜色对比。A = 当前基线（<code>shared.css</code> 现值），B/C/D/E =
+        候选替代。
       </p>
     </div>
 
@@ -474,22 +492,38 @@
         <div class="sample">
           <aside class="sample-side">
             <div class="sample-brand"><span class="mark"></span><span class="word">agent-collab</span></div>
-            <div class="sample-nav active"><i class="ph-fill ph-circle"></i><span>Unread</span><span class="count">42</span></div>
+            <div class="sample-nav active">
+              <i class="ph-fill ph-circle"></i><span>Unread</span><span class="count">42</span>
+            </div>
             <div class="sample-nav"><i class="ph ph-star"></i><span>Starred</span><span class="count">18</span></div>
             <div class="sample-label">Tech / AI</div>
-            <div class="sample-source ok"><span class="dot"></span><span class="name">Anthropic</span><span class="count">12</span></div>
-            <div class="sample-source ok active"><span class="dot"></span><span class="name">The Verge</span><span class="count">14</span></div>
-            <div class="sample-source warn"><span class="dot"></span><span class="name">Daring Fireball</span><span class="count">21</span></div>
+            <div class="sample-source ok">
+              <span class="dot"></span><span class="name">Anthropic</span><span class="count">12</span>
+            </div>
+            <div class="sample-source ok active">
+              <span class="dot"></span><span class="name">The Verge</span><span class="count">14</span>
+            </div>
+            <div class="sample-source warn">
+              <span class="dot"></span><span class="name">Daring Fireball</span><span class="count">21</span>
+            </div>
           </aside>
           <div class="sample-main">
             <div class="sample-kicker">
-              <span class="k-src">The Verge</span><span class="sep"></span><span>Hardware</span><span class="sep"></span><span class="k-date">2026-07-15</span>
+              <span class="k-src">The Verge</span><span class="sep"></span><span>Hardware</span><span class="sep"></span
+              ><span class="k-date">2026-07-15</span>
             </div>
             <h2 class="sample-headline">Apple's next Vision Pro is tethered to an M-series Mac.</h2>
-            <p class="sample-dek">Bloomberg says Apple is building a lighter follow-up that offloads compute to a paired Mac.</p>
+            <p class="sample-dek">
+              Bloomberg says Apple is building a lighter follow-up that offloads compute to a paired Mac.
+            </p>
             <div class="sample-body">
-              <p>The bet was that <strong>"no wires, no host, no compromise"</strong> was the only story worth telling. <a href="#">Mark Gurman's Power On</a> quietly rewrites it.</p>
-              <blockquote class="sample-quote">The standalone-computer thesis was never really about the customer.</blockquote>
+              <p>
+                The bet was that <strong>"no wires, no host, no compromise"</strong> was the only story worth telling.
+                <a href="#">Mark Gurman's Power On</a> quietly rewrites it.
+              </p>
+              <blockquote class="sample-quote">
+                The standalone-computer thesis was never really about the customer.
+              </blockquote>
             </div>
             <div class="sample-controls">
               <button class="btn-primary">Mark all read</button>
@@ -517,22 +551,38 @@
         <div class="sample">
           <aside class="sample-side">
             <div class="sample-brand"><span class="mark"></span><span class="word">agent-collab</span></div>
-            <div class="sample-nav active"><i class="ph-fill ph-circle"></i><span>Unread</span><span class="count">42</span></div>
+            <div class="sample-nav active">
+              <i class="ph-fill ph-circle"></i><span>Unread</span><span class="count">42</span>
+            </div>
             <div class="sample-nav"><i class="ph ph-star"></i><span>Starred</span><span class="count">18</span></div>
             <div class="sample-label">Tech / AI</div>
-            <div class="sample-source ok"><span class="dot"></span><span class="name">Anthropic</span><span class="count">12</span></div>
-            <div class="sample-source ok active"><span class="dot"></span><span class="name">The Verge</span><span class="count">14</span></div>
-            <div class="sample-source warn"><span class="dot"></span><span class="name">Daring Fireball</span><span class="count">21</span></div>
+            <div class="sample-source ok">
+              <span class="dot"></span><span class="name">Anthropic</span><span class="count">12</span>
+            </div>
+            <div class="sample-source ok active">
+              <span class="dot"></span><span class="name">The Verge</span><span class="count">14</span>
+            </div>
+            <div class="sample-source warn">
+              <span class="dot"></span><span class="name">Daring Fireball</span><span class="count">21</span>
+            </div>
           </aside>
           <div class="sample-main">
             <div class="sample-kicker">
-              <span class="k-src">The Verge</span><span class="sep"></span><span>Hardware</span><span class="sep"></span><span class="k-date">2026-07-15</span>
+              <span class="k-src">The Verge</span><span class="sep"></span><span>Hardware</span><span class="sep"></span
+              ><span class="k-date">2026-07-15</span>
             </div>
             <h2 class="sample-headline">Apple's next Vision Pro is tethered to an M-series Mac.</h2>
-            <p class="sample-dek">Bloomberg says Apple is building a lighter follow-up that offloads compute to a paired Mac.</p>
+            <p class="sample-dek">
+              Bloomberg says Apple is building a lighter follow-up that offloads compute to a paired Mac.
+            </p>
             <div class="sample-body">
-              <p>The bet was that <strong>"no wires, no host, no compromise"</strong> was the only story worth telling. <a href="#">Mark Gurman's Power On</a> quietly rewrites it.</p>
-              <blockquote class="sample-quote">The standalone-computer thesis was never really about the customer.</blockquote>
+              <p>
+                The bet was that <strong>"no wires, no host, no compromise"</strong> was the only story worth telling.
+                <a href="#">Mark Gurman's Power On</a> quietly rewrites it.
+              </p>
+              <blockquote class="sample-quote">
+                The standalone-computer thesis was never really about the customer.
+              </blockquote>
             </div>
             <div class="sample-controls">
               <button class="btn-primary">Mark all read</button>
@@ -560,22 +610,38 @@
         <div class="sample">
           <aside class="sample-side">
             <div class="sample-brand"><span class="mark"></span><span class="word">agent-collab</span></div>
-            <div class="sample-nav active"><i class="ph-fill ph-circle"></i><span>Unread</span><span class="count">42</span></div>
+            <div class="sample-nav active">
+              <i class="ph-fill ph-circle"></i><span>Unread</span><span class="count">42</span>
+            </div>
             <div class="sample-nav"><i class="ph ph-star"></i><span>Starred</span><span class="count">18</span></div>
             <div class="sample-label">Tech / AI</div>
-            <div class="sample-source ok"><span class="dot"></span><span class="name">Anthropic</span><span class="count">12</span></div>
-            <div class="sample-source ok active"><span class="dot"></span><span class="name">The Verge</span><span class="count">14</span></div>
-            <div class="sample-source warn"><span class="dot"></span><span class="name">Daring Fireball</span><span class="count">21</span></div>
+            <div class="sample-source ok">
+              <span class="dot"></span><span class="name">Anthropic</span><span class="count">12</span>
+            </div>
+            <div class="sample-source ok active">
+              <span class="dot"></span><span class="name">The Verge</span><span class="count">14</span>
+            </div>
+            <div class="sample-source warn">
+              <span class="dot"></span><span class="name">Daring Fireball</span><span class="count">21</span>
+            </div>
           </aside>
           <div class="sample-main">
             <div class="sample-kicker">
-              <span class="k-src">The Verge</span><span class="sep"></span><span>Hardware</span><span class="sep"></span><span class="k-date">2026-07-15</span>
+              <span class="k-src">The Verge</span><span class="sep"></span><span>Hardware</span><span class="sep"></span
+              ><span class="k-date">2026-07-15</span>
             </div>
             <h2 class="sample-headline">Apple's next Vision Pro is tethered to an M-series Mac.</h2>
-            <p class="sample-dek">Bloomberg says Apple is building a lighter follow-up that offloads compute to a paired Mac.</p>
+            <p class="sample-dek">
+              Bloomberg says Apple is building a lighter follow-up that offloads compute to a paired Mac.
+            </p>
             <div class="sample-body">
-              <p>The bet was that <strong>"no wires, no host, no compromise"</strong> was the only story worth telling. <a href="#">Mark Gurman's Power On</a> quietly rewrites it.</p>
-              <blockquote class="sample-quote">The standalone-computer thesis was never really about the customer.</blockquote>
+              <p>
+                The bet was that <strong>"no wires, no host, no compromise"</strong> was the only story worth telling.
+                <a href="#">Mark Gurman's Power On</a> quietly rewrites it.
+              </p>
+              <blockquote class="sample-quote">
+                The standalone-computer thesis was never really about the customer.
+              </blockquote>
             </div>
             <div class="sample-controls">
               <button class="btn-primary">Mark all read</button>
@@ -603,22 +669,38 @@
         <div class="sample">
           <aside class="sample-side">
             <div class="sample-brand"><span class="mark"></span><span class="word">agent-collab</span></div>
-            <div class="sample-nav active"><i class="ph-fill ph-circle"></i><span>Unread</span><span class="count">42</span></div>
+            <div class="sample-nav active">
+              <i class="ph-fill ph-circle"></i><span>Unread</span><span class="count">42</span>
+            </div>
             <div class="sample-nav"><i class="ph ph-star"></i><span>Starred</span><span class="count">18</span></div>
             <div class="sample-label">Tech / AI</div>
-            <div class="sample-source ok"><span class="dot"></span><span class="name">Anthropic</span><span class="count">12</span></div>
-            <div class="sample-source ok active"><span class="dot"></span><span class="name">The Verge</span><span class="count">14</span></div>
-            <div class="sample-source warn"><span class="dot"></span><span class="name">Daring Fireball</span><span class="count">21</span></div>
+            <div class="sample-source ok">
+              <span class="dot"></span><span class="name">Anthropic</span><span class="count">12</span>
+            </div>
+            <div class="sample-source ok active">
+              <span class="dot"></span><span class="name">The Verge</span><span class="count">14</span>
+            </div>
+            <div class="sample-source warn">
+              <span class="dot"></span><span class="name">Daring Fireball</span><span class="count">21</span>
+            </div>
           </aside>
           <div class="sample-main">
             <div class="sample-kicker">
-              <span class="k-src">The Verge</span><span class="sep"></span><span>Hardware</span><span class="sep"></span><span class="k-date">2026-07-15</span>
+              <span class="k-src">The Verge</span><span class="sep"></span><span>Hardware</span><span class="sep"></span
+              ><span class="k-date">2026-07-15</span>
             </div>
             <h2 class="sample-headline">Apple's next Vision Pro is tethered to an M-series Mac.</h2>
-            <p class="sample-dek">Bloomberg says Apple is building a lighter follow-up that offloads compute to a paired Mac.</p>
+            <p class="sample-dek">
+              Bloomberg says Apple is building a lighter follow-up that offloads compute to a paired Mac.
+            </p>
             <div class="sample-body">
-              <p>The bet was that <strong>"no wires, no host, no compromise"</strong> was the only story worth telling. <a href="#">Mark Gurman's Power On</a> quietly rewrites it.</p>
-              <blockquote class="sample-quote">The standalone-computer thesis was never really about the customer.</blockquote>
+              <p>
+                The bet was that <strong>"no wires, no host, no compromise"</strong> was the only story worth telling.
+                <a href="#">Mark Gurman's Power On</a> quietly rewrites it.
+              </p>
+              <blockquote class="sample-quote">
+                The standalone-computer thesis was never really about the customer.
+              </blockquote>
             </div>
             <div class="sample-controls">
               <button class="btn-primary">Mark all read</button>
@@ -646,22 +728,38 @@
         <div class="sample">
           <aside class="sample-side">
             <div class="sample-brand"><span class="mark"></span><span class="word">agent-collab</span></div>
-            <div class="sample-nav active"><i class="ph-fill ph-circle"></i><span>Unread</span><span class="count">42</span></div>
+            <div class="sample-nav active">
+              <i class="ph-fill ph-circle"></i><span>Unread</span><span class="count">42</span>
+            </div>
             <div class="sample-nav"><i class="ph ph-star"></i><span>Starred</span><span class="count">18</span></div>
             <div class="sample-label">Tech / AI</div>
-            <div class="sample-source ok"><span class="dot"></span><span class="name">Anthropic</span><span class="count">12</span></div>
-            <div class="sample-source ok active"><span class="dot"></span><span class="name">The Verge</span><span class="count">14</span></div>
-            <div class="sample-source warn"><span class="dot"></span><span class="name">Daring Fireball</span><span class="count">21</span></div>
+            <div class="sample-source ok">
+              <span class="dot"></span><span class="name">Anthropic</span><span class="count">12</span>
+            </div>
+            <div class="sample-source ok active">
+              <span class="dot"></span><span class="name">The Verge</span><span class="count">14</span>
+            </div>
+            <div class="sample-source warn">
+              <span class="dot"></span><span class="name">Daring Fireball</span><span class="count">21</span>
+            </div>
           </aside>
           <div class="sample-main">
             <div class="sample-kicker">
-              <span class="k-src">The Verge</span><span class="sep"></span><span>Hardware</span><span class="sep"></span><span class="k-date">2026-07-15</span>
+              <span class="k-src">The Verge</span><span class="sep"></span><span>Hardware</span><span class="sep"></span
+              ><span class="k-date">2026-07-15</span>
             </div>
             <h2 class="sample-headline">Apple's next Vision Pro is tethered to an M-series Mac.</h2>
-            <p class="sample-dek">Bloomberg says Apple is building a lighter follow-up that offloads compute to a paired Mac.</p>
+            <p class="sample-dek">
+              Bloomberg says Apple is building a lighter follow-up that offloads compute to a paired Mac.
+            </p>
             <div class="sample-body">
-              <p>The bet was that <strong>"no wires, no host, no compromise"</strong> was the only story worth telling. <a href="#">Mark Gurman's Power On</a> quietly rewrites it.</p>
-              <blockquote class="sample-quote">The standalone-computer thesis was never really about the customer.</blockquote>
+              <p>
+                The bet was that <strong>"no wires, no host, no compromise"</strong> was the only story worth telling.
+                <a href="#">Mark Gurman's Power On</a> quietly rewrites it.
+              </p>
+              <blockquote class="sample-quote">
+                The standalone-computer thesis was never really about the customer.
+              </blockquote>
             </div>
             <div class="sample-controls">
               <button class="btn-primary">Mark all read</button>
@@ -675,13 +773,14 @@
 
     <div class="legend">
       <p style="margin: 0 0 8px">
-        <strong>怎么看：</strong>先扫左侧 sidebar 的选中态（<code>active</code> 底色 + primary dot）→ 再看 article headline 的对比度 → 最后看
-        blockquote 左边框和 body 里的 <code>&lt;a&gt;</code> primary。这三处是 primary 出现频率最高的地方。
+        <strong>怎么看：</strong>先扫左侧 sidebar 的选中态（<code>active</code> 底色 + primary dot）→ 再看 article
+        headline 的对比度 → 最后看 blockquote 左边框和 body 里的 <code>&lt;a&gt;</code> primary。这三处是 primary
+        出现频率最高的地方。
       </p>
       <p style="margin: 0">
-        <strong>决策提示：</strong>如果你想留住"编辑派 + 温暖"但去掉 AI-tell，选 <strong>B (Olive)</strong> 或 <strong>E (Forest)</strong>；
-        如果你想彻底破温色家族，选 <strong>C (Cobalt)</strong>；如果想走 Linear-clean 产品向、去 warmth，选 <strong>D (Mono
-        + emerald)</strong>。A 是当前基线，仅作对照。
+        <strong>决策提示：</strong>如果你想留住"编辑派 + 温暖"但去掉 AI-tell，选 <strong>B (Olive)</strong> 或
+        <strong>E (Forest)</strong>； 如果你想彻底破温色家族，选 <strong>C (Cobalt)</strong>；如果想走 Linear-clean
+        产品向、去 warmth，选 <strong>D (Mono + emerald)</strong>。A 是当前基线，仅作对照。
       </p>
     </div>
   </body>

@@ -21,7 +21,7 @@
 - `006_reading_collections` 在 005 后、007 前增加三个 collection timestamp 与 partial indexes。旧库测试必须从只应用到 005 的真实文件数据库升级，验证迁移顺序、旧状态保留、索引和幂等，不能先运行当前完整 initialize。
 - inbox/unread/feed/folder 按 `createdAtMs DESC, id DESC` 并排除 archived。Folder scope 通过 recursive CTE 包含目标 Folder 与全部后代；page、unread count、mark-read preview 和 commit 必须使用同一个范围 predicate。favorite 包含 archived 并按 `starredAtMs DESC, id DESC`；later 排除 archived 并按 `savedForLaterAtMs DESC, id DESC`；archive 只含 archived 并按 `archivedAtMs DESC, id DESC`。游标绑定完整 scope；跨范围、缺字段、类型错误或负时间必须显式拒绝。
 - 计数直接聚合同一 repository 事实，返回 `{ inbox, unread, favorite, later, archive }`。单篇命令 transaction 验证 Entry 与状态行，使用服务端时间，返回提交后的 state 与 counts；重复设置幂等，取消后重新设置使用新时间。
-- archive 原子设置 `archivedAtMs`、将未读变为已读、清空 later、保留 starred；unarchive 只清 archived，不恢复未读或 later。
+- archive 原子设置 `archivedAtMs`、将未读变为已读、清空 later、保留 starred。归档后四组状态仍是独立用户事实：允许显式 `mark-unread` 与 `save-for-later`，且条目继续保持 archived。unarchive 原子清空 archived、恢复为已读并清空 later，保留 starred；不能把归档期间显式设置的未读或稍后读带回收件箱。
 - 显式批量请求的 `entryIds` 非空、唯一且没有任意条数上限。repository 在一个 transaction 内先验证全部 ID，再应用同一命令；任一缺失整批回滚。响应 items ID 唯一且必须与请求集合精确相同，`affectedCount <= items.length` 并只统计前后 state 实际变化。
 - scope unread count 返回 `{ unreadCount }`；范围 preview 只读并返回 `{ candidateCount }`；commit 在一个 transaction 内只更新当前范围内未读项并返回 `{ affectedCount, counts }`。Folder 不存在时不能把范围当成空集合。
 
@@ -30,11 +30,11 @@
 ### Desktop State Machine
 
 - 初次进入和真实范围切换清空正文选择；重复点击当前范围是 no-op。刷新、加载更多只更新列表，不自动选中，也不关闭已打开正文。
-- 点击行先打开已加载正文，再异步标记已读。成功后才更新状态和计数；失败保留正文、原状态和可重试错误。
+- 点击行先打开已加载正文，再异步标记已读。成功后才更新状态和计数；失败保留正文、原状态和可重试错误。归档正文仍必须暴露标记未读、稍后读和取消归档操作；“下一篇”在当前篇未读时先确认当前篇 `mark-read` 成功，再打开下一篇，失败时不得跳走。
 - 状态变化使条目离开当前范围时移除中栏行并清除该条目的显式选择，但右栏继续持有独立正文快照。仍属于 favorite/later/archive 的单篇回填分别按对应 collection timestamp + id 重排，不能统一使用 createdAt。
 - 范围切换使旧分页响应失效，刷新或重试启动整页重载时也要丢弃此前的加载更多结果。旧范围发起的命令若已提交，重新加载当前范围以取得服务端事实；pending 状态按 Entry id 独立维护，不能被另一篇命令提前清除。
 - 计数请求独立于列表；计数失败保留最后确认值且不阻断列表。后续命令返回真实计数时清除旧计数错误，较早的计数请求不得覆盖新结果。
-- 显式批量选择使用 `Set<entryId>`：加载更多保留，范围切换清空；失败保留选择和列表，成功只应用服务端确认 items 并清除这些确认项。favorite/later/archive 不显示跨分页“全部”命令。
+- 显式批量选择使用 `Set<entryId>`：加载更多保留，范围切换清空；失败保留选择和列表，成功只应用服务端确认 items 并清除这些确认项。批量浮层的主按钮按“全部已处于该状态”反转，混合选择必须通过溢出菜单继续提供 `mark-unread`、`unstar`、`remove-from-later`、`unarchive` 等显式反向命令。favorite/later/archive 不显示跨分页“全部”命令。
 - 单篇与批量 mutation 共用单调版本。较旧响应不得覆盖较新 counts；发现过期响应时触发版本化服务端 count 重读。Desktop action 必须在 schema parse 后校验单篇响应 ID、批量响应 ID 集合与请求精确一致。
 - Folder disclosure、Folder scope 选择和操作菜单相互独立。单篇或范围命令成功后必须重读当前列表、全局 counts 与递归 Folder counts；较旧的 Folder count 请求不得覆盖更新后的 Folder facts。mutation 后事实重读部分失败时明确报告部分成功，不能伪装成全量同步。
 
@@ -62,8 +62,8 @@
 
 - Contracts：四组 boolean/timestamp 一致性、Entry/state id、七种 read scope、四种 scope-command scope、五入口 counts、八种命令、批量请求/响应一致性、未知字段拒绝。
 - Database：真实文件型 004→005 和仅 005→006→007 升级、迁移顺序/索引/幂等、外键级联、新 Entry 未读、duplicate 保留状态、状态写入失败整笔回滚。
-- Repository/route：七范围过滤、三集合排序、完整 scope 游标、递归 Folder page/count/preview/commit、单篇状态矩阵、批量原子性/实际变化数、坏输入、缺状态行、404/400/500 与 request id。
-- Desktop：IPC 路径编码、response ID 绑定和 schema 解析；无自动选中、行/右栏正反向操作、批量选择保留/清除/失败重试、same-scope no-op、Folder disclosure/选择独立、collection timestamp 重排、列表 reload 保留正文、快速切换 pending 与过期分页/count 响应。
+- Repository/route：七范围过滤、三集合排序、完整 scope 游标、递归 Folder page/count/preview/commit、单篇状态矩阵（含 archived 后 mark-unread/save-for-later 与 unarchive 复合语义）、批量原子性/实际变化数、坏输入、缺状态行、404/400/500 与 request id。
+- Desktop：IPC 路径编码、response ID 绑定和 schema 解析；无自动选中、行/右栏正反向操作、归档正文操作可达、“下一篇”先确认当前篇已读、批量主/溢出命令、选择保留/清除/失败重试、same-scope no-op、Folder disclosure/选择独立、collection timestamp 重排、列表 reload 保留正文、快速切换 pending 与过期分页/count 响应。
 
 ## 7. Wrong vs Correct
 
@@ -76,6 +76,9 @@ applyStates(result.items);
 
 // 所有范围都按 Entry.createdAt 回填，破坏集合时间排序。
 return entries.toSorted(byCreatedAt);
+
+// 把 archived 当成锁死的终态，隐藏标记未读/稍后读并在备份 schema 拒绝组合状态。
+if (state.isArchived) hideReadingStateActions();
 ```
 
 ### Correct
@@ -85,4 +88,8 @@ return entries.toSorted(byCreatedAt);
 const result = await commandReadingBatch({ entryIds, command });
 assertExactEntryIdSet(result.items, entryIds);
 return upsertReadingEntry(entries, confirmedEntry, currentScope);
+
+// archived 只是一组独立 timestamp；归档期间仍允许显式改变 read/later。
+await commandReadingEntry(entryId, { command: 'mark-unread' });
+await commandReadingEntry(entryId, { command: 'save-for-later' });
 ```
