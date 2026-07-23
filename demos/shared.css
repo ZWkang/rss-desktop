@@ -5,30 +5,32 @@
 
 :root {
   /* ---- Brand & surface ---- */
-  --canvas: #faf9f5;
-  --surface-soft: #f5f0e8;
-  --surface-card: #efe9de;
-  --surface-cream-strong: #e8e0d2;
-  --surface-dark: #181715;
-  --surface-dark-elevated: #252320;
-  --surface-dark-soft: #1f1e1b;
+  --canvas: #f4f1e5;
+  --surface-soft: #ebe5d1;
+  --surface-card: #e0d8c0;
+  --surface-cream-strong: #d5cab0;
+  --surface-dark: #131311;
+  --surface-dark-elevated: #201f1c;
+  --surface-dark-soft: #1a1918;
 
-  --hairline: #e6dfd8;
-  --hairline-soft: #ebe6df;
+  --hairline: #d8d1bf;
+  --hairline-soft: #e3dcc9;
 
-  --ink: #141413;
-  --body-strong: #252523;
-  --body: #3d3d3a;
-  --muted: #6c6a64;
-  --muted-soft: #8e8b82;
+  --ink: #0f0f0d;
+  --body-strong: #1e1e1c;
+  --body: #333331;
+  --muted: #66645d;
+  --muted-soft: #87847a;
 
-  --primary: #cc785c;
-  --primary-active: #a9583e;
-  --primary-disabled: #e6dfd8;
+  --primary: #a84a2f;
+  --primary-active: #7f321a;
+  --primary-disabled: #d8d1bf;
   --on-primary: #ffffff;
-  --on-dark: #faf9f5;
-  --on-dark-soft: #a09d96;
+  --on-dark: #f4f1e5;
+  --on-dark-soft: #9c998f;
 
+  --accent-cold: #1e3a5f;
+  --accent-cold-soft: #3a5a80;
   --accent-teal: #5db8a6;
   --accent-amber: #e8a55a;
   --success: #5db872;
@@ -38,14 +40,16 @@
   --traffic-close: #ff5f57;
   --traffic-minimize: #ffbd2e;
   --traffic-zoom: #28c840;
-  --hover-soft: rgba(20, 20, 19, 0.025);
-  --hover: rgba(20, 20, 19, 0.04);
-  --hover-strong: rgba(20, 20, 19, 0.05);
-  --shadow-shell: 0 40px 100px -50px rgba(20, 20, 19, 0.3);
-  --shadow-entry: 0 1px 2px rgba(20, 20, 19, 0.05);
+  --hover-soft: rgba(15, 15, 13, 0.025);
+  --hover: rgba(15, 15, 13, 0.04);
+  --hover-strong: rgba(15, 15, 13, 0.05);
+  --shadow-shell: 0 40px 100px -50px rgba(15, 15, 13, 0.3);
+  --shadow-entry: 0 1px 2px rgba(15, 15, 13, 0.05);
+  --shadow-inset-hairline: inset 0 1px 0 rgba(255, 255, 255, 0.6);
 
   /* ---- Type ---- */
   --font-display: 'Cormorant Garamond', 'EB Garamond', 'Iowan Old Style', Georgia, serif;
+  --font-serif-text: 'EB Garamond', 'Iowan Old Style', Georgia, serif;
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', monospace;
 

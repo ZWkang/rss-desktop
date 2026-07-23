@@ -1,0 +1,688 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>Reader home · palette preview</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="https://unpkg.com/@phosphor-icons/web@2.1.1/src/regular/style.css" />
+    <link rel="stylesheet" href="https://unpkg.com/@phosphor-icons/web@2.1.1/src/fill/style.css" />
+    <style>
+      /* ============================================================
+         Palette preview · 4 变体并列
+         用途: 定色板方向，字体先保留 Cormorant 不变，聚焦颜色对比
+         ============================================================ */
+
+      * { box-sizing: border-box; }
+
+      body {
+        margin: 0;
+        padding: 32px 24px 64px;
+        background: #f2f1ed;
+        font-family: 'Inter', -apple-system, sans-serif;
+        color: #1a1a1a;
+      }
+
+      .page-head {
+        max-width: 1560px;
+        margin: 0 auto 24px;
+        padding: 0 8px;
+      }
+      .page-head h1 {
+        margin: 0 0 6px;
+        font-family: 'Cormorant Garamond', Georgia, serif;
+        font-weight: 500;
+        font-size: 28px;
+        letter-spacing: -0.02em;
+      }
+      .page-head p {
+        margin: 0;
+        font-size: 13px;
+        color: #6b6b6b;
+        line-height: 1.55;
+        max-width: 68ch;
+      }
+      .page-head code {
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 11.5px;
+        background: #e5e4df;
+        padding: 1px 6px;
+        border-radius: 3px;
+      }
+
+      .palette-grid {
+        max-width: 1560px;
+        margin: 0 auto;
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 24px;
+      }
+
+      .palette-card {
+        border-radius: 14px;
+        overflow: hidden;
+        background: var(--p-canvas);
+        border: 1px solid var(--p-hairline);
+        box-shadow: 0 20px 60px -30px rgba(0, 0, 0, 0.25);
+        display: grid;
+        grid-template-rows: auto 1fr;
+      }
+
+      .palette-head {
+        padding: 14px 18px;
+        background: var(--p-canvas);
+        border-bottom: 1px solid var(--p-hairline);
+        display: flex;
+        align-items: baseline;
+        gap: 12px;
+      }
+      .palette-head .name {
+        font-family: 'Cormorant Garamond', Georgia, serif;
+        font-weight: 500;
+        font-size: 20px;
+        letter-spacing: -0.01em;
+        color: var(--p-ink);
+      }
+      .palette-head .swatches {
+        display: flex;
+        gap: 4px;
+        margin-left: auto;
+      }
+      .palette-head .swatches span {
+        width: 14px;
+        height: 14px;
+        border-radius: 3px;
+        border: 1px solid rgba(0, 0, 0, 0.08);
+      }
+      .palette-head .tokens {
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 10.5px;
+        color: var(--p-muted);
+        letter-spacing: 0.4px;
+      }
+
+      /* ==== the sample: mini three-pane ==== */
+      .sample {
+        display: grid;
+        grid-template-columns: 190px 1fr;
+        min-height: 460px;
+        background: var(--p-canvas);
+        color: var(--p-ink);
+      }
+
+      /* --- mini sidebar --- */
+      .sample-side {
+        background: var(--p-surface-soft);
+        border-right: 1px solid var(--p-hairline);
+        padding: 14px 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .sample-brand {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 2px 8px 12px;
+      }
+      .sample-brand .mark {
+        width: 8px;
+        height: 8px;
+        background: var(--p-ink);
+        transform: rotate(45deg);
+      }
+      .sample-brand .word {
+        font-family: 'Cormorant Garamond', Georgia, serif;
+        font-weight: 500;
+        font-size: 16px;
+        color: var(--p-ink);
+      }
+      .sample-label {
+        padding: 8px 8px 4px;
+        font-size: 9.5px;
+        font-weight: 600;
+        letter-spacing: 1.2px;
+        text-transform: uppercase;
+        color: var(--p-muted);
+      }
+      .sample-nav {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 5px 8px;
+        border-radius: 5px;
+        font-size: 12.5px;
+        color: var(--p-body);
+      }
+      .sample-nav i {
+        color: var(--p-muted);
+        font-size: 13px;
+      }
+      .sample-nav .count {
+        margin-left: auto;
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 10.5px;
+        color: var(--p-muted);
+      }
+      .sample-nav.active {
+        background: var(--p-surface-strong);
+        color: var(--p-ink);
+      }
+      .sample-nav.active i,
+      .sample-nav.active .count { color: var(--p-ink); }
+      .sample-source {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 5px 8px 5px 22px;
+        font-size: 12.5px;
+        color: var(--p-body);
+        position: relative;
+      }
+      .sample-source::before {
+        content: '';
+        position: absolute;
+        left: 15px;
+        top: 6px;
+        bottom: 6px;
+        width: 1px;
+        background: var(--p-hairline);
+      }
+      .sample-source .dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+      }
+      .sample-source.ok .dot { background: var(--p-success); }
+      .sample-source.warn .dot { background: var(--p-warning); }
+      .sample-source .name {
+        flex: 1;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .sample-source .count {
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 10.5px;
+        color: var(--p-muted);
+      }
+      .sample-source.active {
+        background: var(--p-surface-strong);
+        color: var(--p-ink);
+        border-radius: 5px;
+        font-weight: 500;
+      }
+
+      /* --- mini article --- */
+      .sample-main {
+        padding: 20px 22px 22px;
+        display: flex;
+        flex-direction: column;
+        gap: 0;
+        overflow: hidden;
+      }
+      .sample-kicker {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 9.5px;
+        font-weight: 600;
+        letter-spacing: 1.4px;
+        text-transform: uppercase;
+        color: var(--p-muted);
+        margin-bottom: 10px;
+      }
+      .sample-kicker .k-src { color: var(--p-primary); }
+      .sample-kicker .sep {
+        width: 1px;
+        height: 9px;
+        background: var(--p-hairline);
+      }
+      .sample-kicker .k-date {
+        font-family: 'JetBrains Mono', monospace;
+        letter-spacing: 0.5px;
+        color: var(--p-muted);
+      }
+      .sample-headline {
+        font-family: 'Cormorant Garamond', Georgia, serif;
+        font-weight: 500;
+        font-size: 26px;
+        letter-spacing: -0.02em;
+        line-height: 1.15;
+        color: var(--p-ink);
+        margin: 0 0 12px;
+      }
+      .sample-dek {
+        font-size: 13px;
+        line-height: 1.55;
+        color: var(--p-body-strong);
+        margin: 0 0 14px;
+      }
+      .sample-body p {
+        font-size: 12.5px;
+        line-height: 1.7;
+        color: var(--p-body);
+        margin: 0 0 10px;
+      }
+      .sample-body p strong { color: var(--p-ink); }
+      .sample-body a {
+        color: var(--p-primary);
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      .sample-quote {
+        margin: 12px 0;
+        padding: 0 0 0 14px;
+        border-left: 2px solid var(--p-primary);
+        font-family: 'Cormorant Garamond', Georgia, serif;
+        font-style: italic;
+        font-weight: 500;
+        font-size: 15px;
+        line-height: 1.45;
+        color: var(--p-body-strong);
+      }
+
+      /* button preview strip */
+      .sample-controls {
+        margin-top: auto;
+        padding-top: 14px;
+        border-top: 1px solid var(--p-hairline);
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      .btn-primary {
+        height: 28px;
+        padding: 0 12px;
+        border: none;
+        border-radius: 6px;
+        background: var(--p-primary);
+        color: var(--p-on-primary);
+        font: inherit;
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+      .btn-ghost {
+        height: 28px;
+        padding: 0 12px;
+        background: var(--p-canvas);
+        color: var(--p-ink);
+        border: 1px solid var(--p-hairline);
+        border-radius: 6px;
+        font: inherit;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      .badge-unread {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 11px;
+        color: var(--p-muted);
+        font-family: 'JetBrains Mono', monospace;
+      }
+      .badge-unread::before {
+        content: '';
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--p-primary);
+      }
+
+      /* ============================================================
+         PALETTE A · Current (baseline)
+         ============================================================ */
+      .p-current {
+        --p-canvas: #faf9f5;
+        --p-surface-soft: #f5f0e8;
+        --p-surface-strong: #e8e0d2;
+        --p-hairline: #e6dfd8;
+        --p-ink: #141413;
+        --p-body-strong: #252523;
+        --p-body: #3d3d3a;
+        --p-muted: #6c6a64;
+        --p-primary: #cc785c;
+        --p-on-primary: #ffffff;
+        --p-success: #5db872;
+        --p-warning: #d4a017;
+      }
+
+      /* ============================================================
+         PALETTE B · Olive + Brick + Paper
+         ============================================================ */
+      .p-olive {
+        --p-canvas: #f6f5ef;
+        --p-surface-soft: #ecebe1;
+        --p-surface-strong: #ddddce;
+        --p-hairline: #dcdbcf;
+        --p-ink: #1a1c15;
+        --p-body-strong: #2a2c22;
+        --p-body: #45473c;
+        --p-muted: #6f7263;
+        --p-primary: #5d6b3a;
+        --p-on-primary: #f6f5ef;
+        --p-success: #6b8f4a;
+        --p-warning: #b7842a;
+      }
+
+      /* ============================================================
+         PALETTE C · Cobalt + Cream
+         ============================================================ */
+      .p-cobalt {
+        --p-canvas: #faf8f2;
+        --p-surface-soft: #f0ede4;
+        --p-surface-strong: #e2ddcc;
+        --p-hairline: #e2ddd0;
+        --p-ink: #131418;
+        --p-body-strong: #22242c;
+        --p-body: #3d4048;
+        --p-muted: #6a6d76;
+        --p-primary: #2952d4;
+        --p-on-primary: #faf8f2;
+        --p-success: #4a9b62;
+        --p-warning: #c58a1b;
+      }
+
+      /* ============================================================
+         PALETTE D · Mono + Electric emerald
+         ============================================================ */
+      .p-mono {
+        --p-canvas: #fbfbfa;
+        --p-surface-soft: #f2f2f0;
+        --p-surface-strong: #e2e2df;
+        --p-hairline: #e5e5e2;
+        --p-ink: #0f0f0e;
+        --p-body-strong: #1f1f1e;
+        --p-body: #3a3a37;
+        --p-muted: #6b6b68;
+        --p-primary: #059669;
+        --p-on-primary: #fbfbfa;
+        --p-success: #059669;
+        --p-warning: #b45309;
+      }
+
+      /* ============================================================
+         PALETTE E · Forest + Bone + Amber
+         ============================================================ */
+      .p-forest {
+        --p-canvas: #f6f3ea;
+        --p-surface-soft: #ebe7db;
+        --p-surface-strong: #ddd8c9;
+        --p-hairline: #ddd7c8;
+        --p-ink: #16211a;
+        --p-body-strong: #253028;
+        --p-body: #40483f;
+        --p-muted: #6d7568;
+        --p-primary: #2d4a34;
+        --p-on-primary: #f6f3ea;
+        --p-success: #4a7a3c;
+        --p-warning: #c88a2c;
+      }
+
+      /* footer legend */
+      .legend {
+        max-width: 1560px;
+        margin: 32px auto 0;
+        padding: 16px 20px;
+        background: #fff;
+        border: 1px solid #e5e4df;
+        border-radius: 10px;
+        font-size: 12px;
+        line-height: 1.65;
+        color: #4a4a4a;
+      }
+      .legend strong { color: #1a1a1a; }
+      .legend code {
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 11px;
+        background: #f2f1ec;
+        padding: 1px 5px;
+        border-radius: 3px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page-head">
+      <h1>Palette preview · reader home v2</h1>
+      <p>
+        同一片段（mini sidebar + entry list + article snippet）在 5 个色板下并列渲染。字体一律沿用当前 Cormorant Garamond + Inter + JetBrains
+        Mono 不变，聚焦颜色对比。A = 当前基线（<code>shared.css</code> 现值），B/C/D/E = 候选替代。
+      </p>
+    </div>
+
+    <div class="palette-grid">
+      <!-- =========================== A · CURRENT =========================== -->
+      <section class="palette-card p-current">
+        <header class="palette-head">
+          <div>
+            <div class="name">A · Current (baseline)</div>
+            <div class="tokens">canvas #faf9f5 · primary #cc785c · warm paper + clay</div>
+          </div>
+          <div class="swatches">
+            <span style="background: #faf9f5"></span>
+            <span style="background: #e8e0d2"></span>
+            <span style="background: #cc785c"></span>
+            <span style="background: #141413"></span>
+          </div>
+        </header>
+        <div class="sample">
+          <aside class="sample-side">
+            <div class="sample-brand"><span class="mark"></span><span class="word">agent-collab</span></div>
+            <div class="sample-nav active"><i class="ph-fill ph-circle"></i><span>Unread</span><span class="count">42</span></div>
+            <div class="sample-nav"><i class="ph ph-star"></i><span>Starred</span><span class="count">18</span></div>
+            <div class="sample-label">Tech / AI</div>
+            <div class="sample-source ok"><span class="dot"></span><span class="name">Anthropic</span><span class="count">12</span></div>
+            <div class="sample-source ok active"><span class="dot"></span><span class="name">The Verge</span><span class="count">14</span></div>
+            <div class="sample-source warn"><span class="dot"></span><span class="name">Daring Fireball</span><span class="count">21</span></div>
+          </aside>
+          <div class="sample-main">
+            <div class="sample-kicker">
+              <span class="k-src">The Verge</span><span class="sep"></span><span>Hardware</span><span class="sep"></span><span class="k-date">2026-07-15</span>
+            </div>
+            <h2 class="sample-headline">Apple's next Vision Pro is tethered to an M-series Mac.</h2>
+            <p class="sample-dek">Bloomberg says Apple is building a lighter follow-up that offloads compute to a paired Mac.</p>
+            <div class="sample-body">
+              <p>The bet was that <strong>"no wires, no host, no compromise"</strong> was the only story worth telling. <a href="#">Mark Gurman's Power On</a> quietly rewrites it.</p>
+              <blockquote class="sample-quote">The standalone-computer thesis was never really about the customer.</blockquote>
+            </div>
+            <div class="sample-controls">
+              <button class="btn-primary">Mark all read</button>
+              <button class="btn-ghost">Open in browser</button>
+              <span class="badge-unread">14 unread</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =========================== B · OLIVE =========================== -->
+      <section class="palette-card p-olive">
+        <header class="palette-head">
+          <div>
+            <div class="name">B · Olive + Brick + Paper</div>
+            <div class="tokens">canvas #f6f5ef · primary #5d6b3a · muted olive, editorial + outdoor</div>
+          </div>
+          <div class="swatches">
+            <span style="background: #f6f5ef"></span>
+            <span style="background: #ddddce"></span>
+            <span style="background: #5d6b3a"></span>
+            <span style="background: #1a1c15"></span>
+          </div>
+        </header>
+        <div class="sample">
+          <aside class="sample-side">
+            <div class="sample-brand"><span class="mark"></span><span class="word">agent-collab</span></div>
+            <div class="sample-nav active"><i class="ph-fill ph-circle"></i><span>Unread</span><span class="count">42</span></div>
+            <div class="sample-nav"><i class="ph ph-star"></i><span>Starred</span><span class="count">18</span></div>
+            <div class="sample-label">Tech / AI</div>
+            <div class="sample-source ok"><span class="dot"></span><span class="name">Anthropic</span><span class="count">12</span></div>
+            <div class="sample-source ok active"><span class="dot"></span><span class="name">The Verge</span><span class="count">14</span></div>
+            <div class="sample-source warn"><span class="dot"></span><span class="name">Daring Fireball</span><span class="count">21</span></div>
+          </aside>
+          <div class="sample-main">
+            <div class="sample-kicker">
+              <span class="k-src">The Verge</span><span class="sep"></span><span>Hardware</span><span class="sep"></span><span class="k-date">2026-07-15</span>
+            </div>
+            <h2 class="sample-headline">Apple's next Vision Pro is tethered to an M-series Mac.</h2>
+            <p class="sample-dek">Bloomberg says Apple is building a lighter follow-up that offloads compute to a paired Mac.</p>
+            <div class="sample-body">
+              <p>The bet was that <strong>"no wires, no host, no compromise"</strong> was the only story worth telling. <a href="#">Mark Gurman's Power On</a> quietly rewrites it.</p>
+              <blockquote class="sample-quote">The standalone-computer thesis was never really about the customer.</blockquote>
+            </div>
+            <div class="sample-controls">
+              <button class="btn-primary">Mark all read</button>
+              <button class="btn-ghost">Open in browser</button>
+              <span class="badge-unread">14 unread</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =========================== C · COBALT =========================== -->
+      <section class="palette-card p-cobalt">
+        <header class="palette-head">
+          <div>
+            <div class="name">C · Cobalt + Cream</div>
+            <div class="tokens">canvas #faf8f2 · primary #2952d4 · cool accent on warm neutral</div>
+          </div>
+          <div class="swatches">
+            <span style="background: #faf8f2"></span>
+            <span style="background: #e2ddcc"></span>
+            <span style="background: #2952d4"></span>
+            <span style="background: #131418"></span>
+          </div>
+        </header>
+        <div class="sample">
+          <aside class="sample-side">
+            <div class="sample-brand"><span class="mark"></span><span class="word">agent-collab</span></div>
+            <div class="sample-nav active"><i class="ph-fill ph-circle"></i><span>Unread</span><span class="count">42</span></div>
+            <div class="sample-nav"><i class="ph ph-star"></i><span>Starred</span><span class="count">18</span></div>
+            <div class="sample-label">Tech / AI</div>
+            <div class="sample-source ok"><span class="dot"></span><span class="name">Anthropic</span><span class="count">12</span></div>
+            <div class="sample-source ok active"><span class="dot"></span><span class="name">The Verge</span><span class="count">14</span></div>
+            <div class="sample-source warn"><span class="dot"></span><span class="name">Daring Fireball</span><span class="count">21</span></div>
+          </aside>
+          <div class="sample-main">
+            <div class="sample-kicker">
+              <span class="k-src">The Verge</span><span class="sep"></span><span>Hardware</span><span class="sep"></span><span class="k-date">2026-07-15</span>
+            </div>
+            <h2 class="sample-headline">Apple's next Vision Pro is tethered to an M-series Mac.</h2>
+            <p class="sample-dek">Bloomberg says Apple is building a lighter follow-up that offloads compute to a paired Mac.</p>
+            <div class="sample-body">
+              <p>The bet was that <strong>"no wires, no host, no compromise"</strong> was the only story worth telling. <a href="#">Mark Gurman's Power On</a> quietly rewrites it.</p>
+              <blockquote class="sample-quote">The standalone-computer thesis was never really about the customer.</blockquote>
+            </div>
+            <div class="sample-controls">
+              <button class="btn-primary">Mark all read</button>
+              <button class="btn-ghost">Open in browser</button>
+              <span class="badge-unread">14 unread</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =========================== D · MONO EMERALD =========================== -->
+      <section class="palette-card p-mono">
+        <header class="palette-head">
+          <div>
+            <div class="name">D · Mono + Electric emerald</div>
+            <div class="tokens">canvas #fbfbfa · primary #059669 · Linear-clean, product-first</div>
+          </div>
+          <div class="swatches">
+            <span style="background: #fbfbfa"></span>
+            <span style="background: #e2e2df"></span>
+            <span style="background: #059669"></span>
+            <span style="background: #0f0f0e"></span>
+          </div>
+        </header>
+        <div class="sample">
+          <aside class="sample-side">
+            <div class="sample-brand"><span class="mark"></span><span class="word">agent-collab</span></div>
+            <div class="sample-nav active"><i class="ph-fill ph-circle"></i><span>Unread</span><span class="count">42</span></div>
+            <div class="sample-nav"><i class="ph ph-star"></i><span>Starred</span><span class="count">18</span></div>
+            <div class="sample-label">Tech / AI</div>
+            <div class="sample-source ok"><span class="dot"></span><span class="name">Anthropic</span><span class="count">12</span></div>
+            <div class="sample-source ok active"><span class="dot"></span><span class="name">The Verge</span><span class="count">14</span></div>
+            <div class="sample-source warn"><span class="dot"></span><span class="name">Daring Fireball</span><span class="count">21</span></div>
+          </aside>
+          <div class="sample-main">
+            <div class="sample-kicker">
+              <span class="k-src">The Verge</span><span class="sep"></span><span>Hardware</span><span class="sep"></span><span class="k-date">2026-07-15</span>
+            </div>
+            <h2 class="sample-headline">Apple's next Vision Pro is tethered to an M-series Mac.</h2>
+            <p class="sample-dek">Bloomberg says Apple is building a lighter follow-up that offloads compute to a paired Mac.</p>
+            <div class="sample-body">
+              <p>The bet was that <strong>"no wires, no host, no compromise"</strong> was the only story worth telling. <a href="#">Mark Gurman's Power On</a> quietly rewrites it.</p>
+              <blockquote class="sample-quote">The standalone-computer thesis was never really about the customer.</blockquote>
+            </div>
+            <div class="sample-controls">
+              <button class="btn-primary">Mark all read</button>
+              <button class="btn-ghost">Open in browser</button>
+              <span class="badge-unread">14 unread</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =========================== E · FOREST =========================== -->
+      <section class="palette-card p-forest">
+        <header class="palette-head">
+          <div>
+            <div class="name">E · Forest + Bone + Amber</div>
+            <div class="tokens">canvas #f6f3ea · primary #2d4a34 · deep forest, library warmth</div>
+          </div>
+          <div class="swatches">
+            <span style="background: #f6f3ea"></span>
+            <span style="background: #ddd8c9"></span>
+            <span style="background: #2d4a34"></span>
+            <span style="background: #16211a"></span>
+          </div>
+        </header>
+        <div class="sample">
+          <aside class="sample-side">
+            <div class="sample-brand"><span class="mark"></span><span class="word">agent-collab</span></div>
+            <div class="sample-nav active"><i class="ph-fill ph-circle"></i><span>Unread</span><span class="count">42</span></div>
+            <div class="sample-nav"><i class="ph ph-star"></i><span>Starred</span><span class="count">18</span></div>
+            <div class="sample-label">Tech / AI</div>
+            <div class="sample-source ok"><span class="dot"></span><span class="name">Anthropic</span><span class="count">12</span></div>
+            <div class="sample-source ok active"><span class="dot"></span><span class="name">The Verge</span><span class="count">14</span></div>
+            <div class="sample-source warn"><span class="dot"></span><span class="name">Daring Fireball</span><span class="count">21</span></div>
+          </aside>
+          <div class="sample-main">
+            <div class="sample-kicker">
+              <span class="k-src">The Verge</span><span class="sep"></span><span>Hardware</span><span class="sep"></span><span class="k-date">2026-07-15</span>
+            </div>
+            <h2 class="sample-headline">Apple's next Vision Pro is tethered to an M-series Mac.</h2>
+            <p class="sample-dek">Bloomberg says Apple is building a lighter follow-up that offloads compute to a paired Mac.</p>
+            <div class="sample-body">
+              <p>The bet was that <strong>"no wires, no host, no compromise"</strong> was the only story worth telling. <a href="#">Mark Gurman's Power On</a> quietly rewrites it.</p>
+              <blockquote class="sample-quote">The standalone-computer thesis was never really about the customer.</blockquote>
+            </div>
+            <div class="sample-controls">
+              <button class="btn-primary">Mark all read</button>
+              <button class="btn-ghost">Open in browser</button>
+              <span class="badge-unread">14 unread</span>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div class="legend">
+      <p style="margin: 0 0 8px">
+        <strong>怎么看：</strong>先扫左侧 sidebar 的选中态（<code>active</code> 底色 + primary dot）→ 再看 article headline 的对比度 → 最后看
+        blockquote 左边框和 body 里的 <code>&lt;a&gt;</code> primary。这三处是 primary 出现频率最高的地方。
+      </p>
+      <p style="margin: 0">
+        <strong>决策提示：</strong>如果你想留住"编辑派 + 温暖"但去掉 AI-tell，选 <strong>B (Olive)</strong> 或 <strong>E (Forest)</strong>；
+        如果你想彻底破温色家族，选 <strong>C (Cobalt)</strong>；如果想走 Linear-clean 产品向、去 warmth，选 <strong>D (Mono
+        + emerald)</strong>。A 是当前基线，仅作对照。
+      </p>
+    </div>
+  </body>
+</html>
