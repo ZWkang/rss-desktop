@@ -520,24 +520,58 @@ export const feedDiscoveryResponseSchema = z
 
 export const feedDiscoveryActionResultSchema = z.union([feedDiscoveryResponseSchema, apiErrorResponseSchema]);
 
-const feedMutationResultSchema = z.object({
-  feed: feedSchema,
-  status: feedFetchStatusSchema,
-  checkedAtMs: unixTimestampMsSchema,
-  insertedEntryCount: z.number().int().nonnegative(),
-  revisedEntryCount: z.number().int().nonnegative(),
-  unchangedEntryCount: z.number().int().nonnegative(),
-});
+const feedMutationResultSchema = z
+  .object({
+    feed: feedSchema,
+    status: feedFetchStatusSchema,
+    checkedAtMs: unixTimestampMsSchema,
+    insertedEntryCount: z.number().int().nonnegative(),
+    revisedEntryCount: z.number().int().nonnegative(),
+    unchangedEntryCount: z.number().int().nonnegative(),
+  })
+  .strict()
+  .superRefine((result, context) => {
+    const changedCount = result.insertedEntryCount + result.revisedEntryCount;
+    if (result.status === 'updated' && changedCount === 0) {
+      context.addIssue({
+        code: 'custom',
+        message: 'updated feed results require at least one inserted or revised entry',
+        path: ['status'],
+      });
+    }
+    if (result.status !== 'updated' && changedCount !== 0) {
+      context.addIssue({
+        code: 'custom',
+        message: 'non-updated feed results cannot contain inserted or revised entries',
+        path: ['status'],
+      });
+    }
+    if ((result.status === 'not-modified') !== (result.feed.lastHttpStatus === 304)) {
+      context.addIssue({
+        code: 'custom',
+        message: 'not-modified feed results must correspond exactly to an HTTP 304 response',
+        path: ['status'],
+      });
+    }
+  });
 
-export const createFeedResponseSchema = z.object({
-  success: z.literal(true),
-  data: feedMutationResultSchema,
-});
+export const createFeedResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: feedMutationResultSchema,
+  })
+  .strict()
+  .refine((response) => response.data.status !== 'not-modified', {
+    message: 'feed creation cannot report not-modified without a local representation',
+    path: ['data', 'status'],
+  });
 
-export const refreshFeedResponseSchema = z.object({
-  success: z.literal(true),
-  data: feedMutationResultSchema,
-});
+export const refreshFeedResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: feedMutationResultSchema,
+  })
+  .strict();
 
 export const feedListResponseSchema = z.object({
   success: z.literal(true),

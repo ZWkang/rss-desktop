@@ -7,7 +7,7 @@ import { describe, expect, test } from 'bun:test';
 import { createDatabase } from './client';
 import { createFeedRepository } from './feed-repository';
 import { ENTRY_REVISION_MIGRATION_ID, SCHEMA_MIGRATIONS, SCHEMA_MIGRATIONS_TABLE_SQL } from './schema';
-import { EntryRevisionIntegrityError } from '../revision/materializer';
+import { EntryRevisionIntegrityError, materializeEntryRevisions } from '../revision/materializer';
 import { createEntryRevisionId } from '../revision/semantic';
 import type { Entry, Feed } from '@agent-collab/contracts';
 
@@ -187,7 +187,7 @@ describe('010 entry revision migration', () => {
         END
       `);
 
-      expect(() => database.initialize()).toThrow('revision backfill rejected');
+      expect(() => materializeEntryRevisions(database.connection)).toThrow('revision backfill rejected');
       expect(
         database.connection.query<{ count: number }, []>('SELECT COUNT(*) AS count FROM entry_revisions').get()?.count,
       ).toBe(0);
@@ -209,6 +209,36 @@ describe('010 entry revision migration', () => {
       } finally {
         database.close();
       }
+    }
+  });
+
+  test('refuses a missing revision after migration instead of recreating lost history as sequence one', () => {
+    const database = createDatabase({ path: ':memory:' });
+    database.initialize();
+    try {
+      createFeedRepository(database.connection).createFeed(FEED, [ENTRY], {
+        validators: { etag: null, lastModified: null },
+      });
+      database.connection.query('DELETE FROM entry_revisions WHERE entry_id = ?').run(ENTRY.id);
+
+      let failure: unknown;
+      try {
+        database.initialize();
+      } catch (error) {
+        failure = error;
+      }
+      expect(failure).toBeInstanceOf(EntryRevisionIntegrityError);
+      expect(failure).toMatchObject({
+        code: 'ENTRY_REVISION_MISSING',
+        entryId: ENTRY.id,
+      });
+      expect(
+        database.connection
+          .query<{ count: number }, string>('SELECT COUNT(*) AS count FROM entry_revisions WHERE entry_id = ?')
+          .get(ENTRY.id)?.count,
+      ).toBe(0);
+    } finally {
+      database.close();
     }
   });
 });

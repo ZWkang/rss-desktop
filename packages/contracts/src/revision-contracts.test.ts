@@ -161,5 +161,52 @@ describe('entry revision contracts', () => {
         data: { ...result.data, revisedEntryCount: -1 },
       }),
     ).toThrow();
+    expect(() =>
+      refreshFeedResponseSchema.parse({
+        ...result,
+        data: {
+          ...result.data,
+          status: 'unchanged',
+        },
+      }),
+    ).toThrow();
+    expect(() =>
+      refreshFeedResponseSchema.parse({
+        ...result,
+        data: {
+          ...result.data,
+          status: 'updated',
+          insertedEntryCount: 0,
+          revisedEntryCount: 0,
+        },
+      }),
+    ).toThrow();
+    expect(() =>
+      refreshFeedResponseSchema.parse({
+        ...result,
+        data: {
+          ...result.data,
+          status: 'not-modified',
+          insertedEntryCount: 0,
+          revisedEntryCount: 0,
+          feed: {
+            ...result.data.feed,
+            lastHttpStatus: 304,
+          },
+        },
+      }),
+    ).not.toThrow();
+    expect(() =>
+      refreshFeedResponseSchema.parse({
+        ...result,
+        data: {
+          ...result.data,
+          feed: {
+            ...result.data.feed,
+            lastHttpStatus: 304,
+          },
+        },
+      }),
+    ).toThrow();
   });
 });
