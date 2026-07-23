@@ -726,3 +726,38 @@
 ### Next Steps
 
 - None - task complete
+
+
+## Session 20: Reader home 首页 taste 精修 · palette + 组件精修
+
+**Date**: 2026-07-23
+**Task**: Reader home 首页 taste 精修 · palette + 组件精修
+**Package**: desktop
+**Branch**: `main`
+
+### Summary
+
+延续 warm-paper + rust 家族,在家族内做微调避开 taste skill Section 4.2 banned list:canvas 微冷、primary 加深、ink 加深、新增 --accent-cold。Cormorant Garamond 收缩到 42px+ article headline only,中层全换 EB Garamond。组件层 active 态改 2px primary 左线 + primary mix tint,blockquote 换 hanging quote,unread-dot 换短竖条。微观加 hairline 冷暖分层 + fixed SVG noise overlay + shell 顶边 inner highlight 纸厚。trellis-check 验收 13/14 pass(AC11 主观视觉留人工验收),WCAG AA 全通过。附带修复两处 workspace bug:mark-all-read 0 篇不再给出'确认标记 0 篇'空按钮;多选态 checkbox 未勾时在 bg-accent 行上不可见 → 加 bg-background + border-foreground/45 + shadow-sm。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `9aec7ad` | (see git log) |
+| `3da5fa6` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
