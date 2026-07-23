@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import type { ReactElement } from 'react';
 
 import { getAppMetadata } from '@/actions/app';
@@ -8,6 +8,7 @@ import FeedWorkspace from '@/components/feed-workspace';
 
 function HomePage(): ReactElement {
   const { feeds, folders, initialFolderError, initialMonitorError, metadata, status } = Route.useLoaderData();
+  const navigate = useNavigate();
   return (
     <FeedWorkspace
       initialFeeds={feeds}
@@ -16,6 +17,9 @@ function HomePage(): ReactElement {
       initialMonitorError={initialMonitorError}
       initialStatus={status}
       metadata={metadata}
+      onOpenSettings={() => {
+        void navigate({ to: '/settings' });
+      }}
     />
   );
 }

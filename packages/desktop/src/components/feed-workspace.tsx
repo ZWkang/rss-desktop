@@ -155,6 +155,7 @@ type FeedWorkspaceProps = {
   initialFolders?: Folder[];
   initialFolderError?: string | null;
   initialMonitorError?: MonitorError | null;
+  onOpenSettings?: () => void;
 };
 
 type MonitorError = {
@@ -225,20 +226,6 @@ type WorkspaceFactsReloadResult = {
 const ENTRY_PAGE_LIMIT = 50;
 const ROOT_FOLDER_VALUE = '__root__';
 
-const platformLabels: Record<AppMetadata['platform'], string> = {
-  aix: 'AIX',
-  android: 'Android',
-  cygwin: 'Cygwin',
-  darwin: 'macOS',
-  freebsd: 'FreeBSD',
-  haiku: 'Haiku',
-  linux: 'Linux',
-  netbsd: 'NetBSD',
-  openbsd: 'OpenBSD',
-  sunos: 'SunOS',
-  win32: 'Windows',
-};
-
 const dateTimeFormatter = new Intl.DateTimeFormat('zh-CN', {
   dateStyle: 'medium',
   timeStyle: 'short',
@@ -256,6 +243,7 @@ export default function FeedWorkspace({
   initialFolderError = null,
   initialStatus,
   initialMonitorError = null,
+  onOpenSettings,
 }: FeedWorkspaceProps): ReactElement {
   const [serviceStatus, setServiceStatus] = useState(initialStatus);
   const [feeds, setFeeds] = useState(initialFeeds);
@@ -1424,6 +1412,7 @@ export default function FeedWorkspace({
               onCreateRootFolder={() => openFolderDialog({ kind: 'create', parentId: null, parentName: null })}
               onFolderAction={openFolderDialog}
               onMoveFeed={(feedId, folderId) => void handleDropFeedIntoFolder(feedId, folderId)}
+              onOpenSettings={onOpenSettings}
               onSelectInbox={() => selectWorkspace({ kind: 'inbox' })}
               onSelectUnread={() => selectWorkspace({ kind: 'unread' })}
               onSelectFavorite={() => selectWorkspace({ kind: 'favorite' })}
@@ -1869,6 +1858,7 @@ type FeedSidebarProps = {
   onCreateRootFolder: () => void;
   onFolderAction: (state: FolderDialogState) => void;
   onMoveFeed: (feedId: string, folderId: string | null) => void;
+  onOpenSettings: (() => void) | undefined;
   onSelectInbox: () => void;
   onSelectUnread: () => void;
   onSelectFavorite: () => void;
@@ -1943,7 +1933,7 @@ function FeedSidebar(props: FeedSidebarProps): ReactElement {
           <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md border bg-background px-2.5">
             <SearchIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
             <input
-              className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground placeholder:text-muted-foreground focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+              className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground placeholder:text-muted-foreground focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
               disabled={!props.canAddFeed}
               id="saved-entry-search"
               onChange={(event) => props.onSearchInputChange(event.target.value)}
@@ -2118,18 +2108,26 @@ function FeedSidebar(props: FeedSidebarProps): ReactElement {
         </div>
       </ScrollArea>
 
-      <div className="border-t px-3.5 py-3">
-        <div className="flex items-center gap-2.5">
-          <ServerIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-xs">本地 SQLite</div>
-            <div className="font-mono text-[10px] text-muted-foreground">
-              <span data-testid="app-version">v{props.metadata.version}</span> ·{' '}
-              <span data-testid="app-platform">{platformLabels[props.metadata.platform]}</span>
-            </div>
-          </div>
-          <ServiceStatusBadge status={props.serviceStatus} />
-        </div>
+      <div className="flex items-center gap-2.5 border-t bg-secondary px-3.5 py-3">
+        <span
+          aria-hidden="true"
+          className="flex size-7 shrink-0 items-center justify-center rounded-full bg-foreground font-sans text-[11px] font-semibold uppercase tracking-[0.04em] text-background"
+        >
+          {props.metadata.productName.charAt(0) || 'A'}
+        </span>
+        <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
+          {props.metadata.productName}
+        </span>
+        <Button
+          aria-label="设置"
+          disabled={props.onOpenSettings === undefined}
+          onClick={() => props.onOpenSettings?.()}
+          size="icon-sm"
+          title="设置"
+          variant="ghost"
+        >
+          <SettingsIcon />
+        </Button>
       </div>
     </aside>
   );
@@ -3929,12 +3927,6 @@ function LifecycleFailure({
       </Alert>
     </div>
   );
-}
-
-function ServiceStatusBadge({ status }: { status: LocalServiceStatus }): ReactElement {
-  if (status.status === 'ready') return <Badge variant="secondary">就绪</Badge>;
-  if (status.status === 'starting') return <Badge variant="outline">启动中</Badge>;
-  return <Badge variant="destructive">异常</Badge>;
 }
 
 function NoticeAlert({ notice }: { notice: Notice }): ReactElement {
