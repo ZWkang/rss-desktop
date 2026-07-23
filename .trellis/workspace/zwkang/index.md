@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 20
+- **Total Sessions**: 21
 - **Last Active**: 2026-07-23
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~763 | Active |
+| `journal-1.md` | ~797 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 21 | 2026-07-23 | 固化公网仓库隐私门禁 | `1ea8e25` | `main` |
 | 20 | 2026-07-23 | Reader home 首页 taste 精修 · palette + 组件精修 | `9aec7ad`, `3da5fa6` | `main` |
 | 19 | 2026-07-23 | Reader workspace 工具区落地 | `ec60188` | `main` |
 | 18 | 2026-07-23 | 完成公网提交隐私清理 | `6ecd87b` | `main` |

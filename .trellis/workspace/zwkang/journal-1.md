@@ -761,3 +761,37 @@
 ### Next Steps
 
 - None - task complete
+
+
+## Session 21: 固化公网仓库隐私门禁
+
+**Date**: 2026-07-23
+**Task**: 固化公网仓库隐私门禁
+**Package**: desktop
+**Branch**: `main`
+
+### Summary
+
+将公网隐私规则接入 Trellis 任务上下文、工作流、检查 Agent 与 Git hooks，并补齐可执行测试和脱敏提交消息检查。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `1ea8e25` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
