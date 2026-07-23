@@ -311,7 +311,7 @@ describe('FeedWorkspace', () => {
     expect(screen.getByTestId('titlebar-content')).toHaveClass('translate-y-px');
     const sidebar = screen.getByTestId('app-sidebar');
     expect(sidebar).toBeInTheDocument();
-    expect(sidebar.querySelector('.overflow-y-auto')).not.toHaveClass('[scrollbar-gutter:stable]');
+    expect(sidebar.querySelector('[data-radix-scroll-area-viewport]')).not.toHaveClass('[scrollbar-gutter:stable]');
     expect(screen.getByTestId('entries-pane')).toBeInTheDocument();
     expect(screen.getByTestId('article-pane')).toBeInTheDocument();
     expect(await screen.findByRole('heading', { name: '还没有可阅读的条目' })).toBeInTheDocument();
@@ -471,7 +471,7 @@ describe('FeedWorkspace', () => {
     await user.click(selectedEntry);
     expect(selectedEntry.closest('li')).toHaveClass('bg-accent');
     expect(selectedEntry).not.toHaveClass('bg-accent');
-    expect(selectedEntry.closest('.overflow-y-auto')).not.toHaveClass('[scrollbar-gutter:stable]');
+    expect(selectedEntry.closest('[data-radix-scroll-area-viewport]')).not.toHaveClass('[scrollbar-gutter:stable]');
     expect(screen.getByRole('heading', { level: 1, name: ENTRY.title })).toBeInTheDocument();
     expect(screen.getByTestId('article-pane')).toHaveTextContent('Article body with an external link.');
     expect(screen.getByRole('img', { name: 'Article photo' })).toHaveAttribute(

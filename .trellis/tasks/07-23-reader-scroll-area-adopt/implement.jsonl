@@ -1,0 +1,4 @@
+{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"检查公网发布、提交身份、本机路径与 Git 历史卫生。"}
+{"file":".trellis/spec/desktop/frontend/index.md","reason":"desktop 前端规范:renderer 边界、toast 规则,滚动容器新规将追加到此文件"}
+{"file":"packages/desktop/src/components/feed-workspace.tsx","reason":"5 处 overflow-y-auto 现状与 scrollContainerRef 使用点"}
+{"file":".trellis/spec/guides/code-reuse-thinking-guide.md","reason":"复用 shadcn/ui 现有组件,不重造滚动包装"}

@@ -1,0 +1,4 @@
+{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"检查公网发布、提交身份、本机路径与 Git 历史卫生。"}
+{"file":".trellis/spec/desktop/frontend/index.md","reason":"验证:滚动容器规范段是否已追加、代码是否符合"}
+{"file":".trellis/tasks/07-23-reader-scroll-area-adopt/prd.md","reason":"16 AC 对齐清单"}
+{"file":".trellis/tasks/07-23-reader-scroll-area-adopt/design.md","reason":"组件契约与 viewportRef 方案"}

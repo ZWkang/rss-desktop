@@ -134,6 +134,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import { ScrollArea } from '@/components/ui/scroll-area';
 import { Separator } from '@/components/ui/separator';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -1933,183 +1934,185 @@ function FeedSidebar(props: FeedSidebarProps): ReactElement {
         ) : null}
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-        <form className="flex items-center gap-1 px-1 pb-1" onSubmit={props.onSearchSubmit} role="search">
-          <label className="sr-only" htmlFor="saved-entry-search">
-            搜索已保存文章
-          </label>
-          <div className="relative min-w-0 flex-1">
-            <SearchIcon
-              aria-hidden="true"
-              className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
-            />
-            <Input
-              className="h-8 pl-7 pr-7 text-xs"
-              disabled={!props.canAddFeed}
-              id="saved-entry-search"
-              onChange={(event) => props.onSearchInputChange(event.target.value)}
-              placeholder="搜索本地文章"
-              type="search"
-              value={props.searchInput}
-            />
-            {props.searchInput.length === 0 ? null : (
-              <button
-                aria-label="清空搜索"
-                className="absolute right-1 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:bg-muted"
-                onClick={() => props.onSearchInputChange('')}
-                type="button"
-              >
-                <XIcon aria-hidden="true" className="size-3" />
-              </button>
+      <ScrollArea className="min-h-0 flex-1">
+        <div className="px-2 pb-3">
+          <form className="flex items-center gap-1 px-1 pb-1" onSubmit={props.onSearchSubmit} role="search">
+            <label className="sr-only" htmlFor="saved-entry-search">
+              搜索已保存文章
+            </label>
+            <div className="relative min-w-0 flex-1">
+              <SearchIcon
+                aria-hidden="true"
+                className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+              />
+              <Input
+                className="h-8 pl-7 pr-7 text-xs"
+                disabled={!props.canAddFeed}
+                id="saved-entry-search"
+                onChange={(event) => props.onSearchInputChange(event.target.value)}
+                placeholder="搜索本地文章"
+                type="search"
+                value={props.searchInput}
+              />
+              {props.searchInput.length === 0 ? null : (
+                <button
+                  aria-label="清空搜索"
+                  className="absolute right-1 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:bg-muted"
+                  onClick={() => props.onSearchInputChange('')}
+                  type="button"
+                >
+                  <XIcon aria-hidden="true" className="size-3" />
+                </button>
+              )}
+            </div>
+            <Button
+              aria-label="提交搜索"
+              disabled={!props.canAddFeed || props.searchInput.trim().length === 0}
+              size="icon-sm"
+              type="submit"
+              variant="ghost"
+            >
+              <SearchIcon />
+            </Button>
+          </form>
+          <SidebarLabel>Library</SidebarLabel>
+          <SidebarNavButton
+            active={props.selection.kind === 'inbox'}
+            count={props.readingCounts?.inbox ?? '—'}
+            icon={InboxIcon}
+            label="收件箱"
+            onClick={props.onSelectInbox}
+          />
+          <SidebarNavButton
+            active={props.selection.kind === 'unread'}
+            count={props.readingCounts?.unread ?? '—'}
+            icon={MailIcon}
+            label="未读"
+            onClick={props.onSelectUnread}
+          />
+          <SidebarNavButton
+            active={props.selection.kind === 'favorite'}
+            count={props.readingCounts?.favorite ?? '—'}
+            icon={StarIcon}
+            label="收藏"
+            onClick={props.onSelectFavorite}
+          />
+          <SidebarNavButton
+            active={props.selection.kind === 'later'}
+            count={props.readingCounts?.later ?? '—'}
+            icon={Clock3Icon}
+            label="稍后读"
+            onClick={props.onSelectLater}
+          />
+          <SidebarNavButton
+            active={props.selection.kind === 'archive'}
+            count={props.readingCounts?.archive ?? '—'}
+            icon={ArchiveIcon}
+            label="归档"
+            onClick={props.onSelectArchive}
+          />
+          <SidebarNavButton
+            active={props.selection.kind === 'all-sources'}
+            count={props.feeds.length}
+            icon={Layers3Icon}
+            label="全部来源"
+            onClick={props.onSelectAllSources}
+          />
+          <SidebarNavButton
+            active={props.selection.kind === 'needs-attention'}
+            count={props.attentionCount}
+            icon={TriangleAlertIcon}
+            label="需要处理"
+            onClick={props.onSelectNeedsAttention}
+          />
+
+          <Separator className="my-2" />
+          <div className="flex items-center px-2 pb-1 pt-3">
+            <div className="min-w-0 flex-1">
+              <div className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+                Folders
+              </div>
+            </div>
+            {props.canAddFeed ? (
+              <Button aria-label="新建根文件夹" onClick={props.onCreateRootFolder} size="icon-sm" variant="ghost">
+                <FolderPlusIcon />
+              </Button>
+            ) : null}
+          </div>
+          <div className="flex flex-col gap-0.5" data-testid="source-tree">
+            {props.feeds.length === 0 && folderTree.length === 0 ? (
+              <p className="px-2 py-3 text-xs leading-5 text-muted-foreground">添加订阅后，来源会在这里持续更新。</p>
+            ) : (
+              <>
+                <Collapsible onOpenChange={setIsUncategorizedOpen} open={isUncategorizedOpen}>
+                  <div
+                    className={cn(
+                      'rounded-md transition-colors',
+                      dropTargetFolderId === null && 'bg-primary/10 ring-1 ring-inset ring-primary',
+                    )}
+                    data-drop-target={dropTargetFolderId === null ? 'true' : undefined}
+                    onDragOver={(event) => handleDragOverFolder(event, null)}
+                    onDrop={(event) => handleDropIntoFolder(event, null)}
+                  >
+                    <CollapsibleTrigger asChild>
+                      <button
+                        aria-label={`${isUncategorizedOpen ? '收起' : '展开'}未分类来源`}
+                        className="flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] text-muted-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-[-2px]"
+                        type="button"
+                      >
+                        <ChevronRightIcon
+                          aria-hidden="true"
+                          className={cn('size-3 transition-transform', isUncategorizedOpen && 'rotate-90')}
+                        />
+                        <InboxIcon aria-hidden="true" className="size-3.5" />
+                        <span className="min-w-0 flex-1 truncate italic">未分类</span>
+                        <span className="font-mono text-[10px]">{rootFeeds.length}</span>
+                      </button>
+                    </CollapsibleTrigger>
+                  </div>
+                  <CollapsibleContent className="relative" data-testid="uncategorized-tree-children">
+                    {rootFeeds.map((feed) => (
+                      <SidebarFeedButton
+                        active={props.selection.kind === 'feed' && props.selection.feedId === feed.id}
+                        depth={1}
+                        feed={feed}
+                        isDragging={draggedFeedId === feed.id}
+                        isMoving={props.movingFeedId === feed.id}
+                        key={feed.id}
+                        onDragEnd={clearDragState}
+                        onDragStart={setDraggedFeedId}
+                        onSelect={props.onSelectFeed}
+                        unreadCount={props.feedUnreadCounts.get(feed.id) ?? null}
+                      />
+                    ))}
+                    {rootFeeds.length === 0 ? <SidebarFolderEmpty depth={1} /> : null}
+                  </CollapsibleContent>
+                </Collapsible>
+                {folderTree.map((folder) => (
+                  <SidebarFolderNode
+                    draggedFeedId={draggedFeedId}
+                    dropTargetFolderId={dropTargetFolderId}
+                    feedsByFolderId={feedsByFolderId}
+                    feedUnreadCounts={props.feedUnreadCounts}
+                    folderUnreadCounts={props.folderUnreadCounts}
+                    folder={folder}
+                    isMovingFeedId={props.movingFeedId}
+                    key={folder.id}
+                    onDragEnd={clearDragState}
+                    onDragOverFolder={handleDragOverFolder}
+                    onDragStart={setDraggedFeedId}
+                    onDropIntoFolder={handleDropIntoFolder}
+                    onFolderAction={props.onFolderAction}
+                    onSelectFeed={props.onSelectFeed}
+                    onSelectFolder={props.onSelectFolder}
+                    selection={props.selection}
+                  />
+                ))}
+              </>
             )}
           </div>
-          <Button
-            aria-label="提交搜索"
-            disabled={!props.canAddFeed || props.searchInput.trim().length === 0}
-            size="icon-sm"
-            type="submit"
-            variant="ghost"
-          >
-            <SearchIcon />
-          </Button>
-        </form>
-        <SidebarLabel>Library</SidebarLabel>
-        <SidebarNavButton
-          active={props.selection.kind === 'inbox'}
-          count={props.readingCounts?.inbox ?? '—'}
-          icon={InboxIcon}
-          label="收件箱"
-          onClick={props.onSelectInbox}
-        />
-        <SidebarNavButton
-          active={props.selection.kind === 'unread'}
-          count={props.readingCounts?.unread ?? '—'}
-          icon={MailIcon}
-          label="未读"
-          onClick={props.onSelectUnread}
-        />
-        <SidebarNavButton
-          active={props.selection.kind === 'favorite'}
-          count={props.readingCounts?.favorite ?? '—'}
-          icon={StarIcon}
-          label="收藏"
-          onClick={props.onSelectFavorite}
-        />
-        <SidebarNavButton
-          active={props.selection.kind === 'later'}
-          count={props.readingCounts?.later ?? '—'}
-          icon={Clock3Icon}
-          label="稍后读"
-          onClick={props.onSelectLater}
-        />
-        <SidebarNavButton
-          active={props.selection.kind === 'archive'}
-          count={props.readingCounts?.archive ?? '—'}
-          icon={ArchiveIcon}
-          label="归档"
-          onClick={props.onSelectArchive}
-        />
-        <SidebarNavButton
-          active={props.selection.kind === 'all-sources'}
-          count={props.feeds.length}
-          icon={Layers3Icon}
-          label="全部来源"
-          onClick={props.onSelectAllSources}
-        />
-        <SidebarNavButton
-          active={props.selection.kind === 'needs-attention'}
-          count={props.attentionCount}
-          icon={TriangleAlertIcon}
-          label="需要处理"
-          onClick={props.onSelectNeedsAttention}
-        />
-
-        <Separator className="my-2" />
-        <div className="flex items-center px-2 pb-1 pt-3">
-          <div className="min-w-0 flex-1">
-            <div className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
-              Folders
-            </div>
-          </div>
-          {props.canAddFeed ? (
-            <Button aria-label="新建根文件夹" onClick={props.onCreateRootFolder} size="icon-sm" variant="ghost">
-              <FolderPlusIcon />
-            </Button>
-          ) : null}
         </div>
-        <div className="flex flex-col gap-0.5" data-testid="source-tree">
-          {props.feeds.length === 0 && folderTree.length === 0 ? (
-            <p className="px-2 py-3 text-xs leading-5 text-muted-foreground">添加订阅后，来源会在这里持续更新。</p>
-          ) : (
-            <>
-              <Collapsible onOpenChange={setIsUncategorizedOpen} open={isUncategorizedOpen}>
-                <div
-                  className={cn(
-                    'rounded-md transition-colors',
-                    dropTargetFolderId === null && 'bg-primary/10 ring-1 ring-inset ring-primary',
-                  )}
-                  data-drop-target={dropTargetFolderId === null ? 'true' : undefined}
-                  onDragOver={(event) => handleDragOverFolder(event, null)}
-                  onDrop={(event) => handleDropIntoFolder(event, null)}
-                >
-                  <CollapsibleTrigger asChild>
-                    <button
-                      aria-label={`${isUncategorizedOpen ? '收起' : '展开'}未分类来源`}
-                      className="flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] text-muted-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-[-2px]"
-                      type="button"
-                    >
-                      <ChevronRightIcon
-                        aria-hidden="true"
-                        className={cn('size-3 transition-transform', isUncategorizedOpen && 'rotate-90')}
-                      />
-                      <InboxIcon aria-hidden="true" className="size-3.5" />
-                      <span className="min-w-0 flex-1 truncate italic">未分类</span>
-                      <span className="font-mono text-[10px]">{rootFeeds.length}</span>
-                    </button>
-                  </CollapsibleTrigger>
-                </div>
-                <CollapsibleContent className="relative" data-testid="uncategorized-tree-children">
-                  {rootFeeds.map((feed) => (
-                    <SidebarFeedButton
-                      active={props.selection.kind === 'feed' && props.selection.feedId === feed.id}
-                      depth={1}
-                      feed={feed}
-                      isDragging={draggedFeedId === feed.id}
-                      isMoving={props.movingFeedId === feed.id}
-                      key={feed.id}
-                      onDragEnd={clearDragState}
-                      onDragStart={setDraggedFeedId}
-                      onSelect={props.onSelectFeed}
-                      unreadCount={props.feedUnreadCounts.get(feed.id) ?? null}
-                    />
-                  ))}
-                  {rootFeeds.length === 0 ? <SidebarFolderEmpty depth={1} /> : null}
-                </CollapsibleContent>
-              </Collapsible>
-              {folderTree.map((folder) => (
-                <SidebarFolderNode
-                  draggedFeedId={draggedFeedId}
-                  dropTargetFolderId={dropTargetFolderId}
-                  feedsByFolderId={feedsByFolderId}
-                  feedUnreadCounts={props.feedUnreadCounts}
-                  folderUnreadCounts={props.folderUnreadCounts}
-                  folder={folder}
-                  isMovingFeedId={props.movingFeedId}
-                  key={folder.id}
-                  onDragEnd={clearDragState}
-                  onDragOverFolder={handleDragOverFolder}
-                  onDragStart={setDraggedFeedId}
-                  onDropIntoFolder={handleDropIntoFolder}
-                  onFolderAction={props.onFolderAction}
-                  onSelectFeed={props.onSelectFeed}
-                  onSelectFolder={props.onSelectFolder}
-                  selection={props.selection}
-                />
-              ))}
-            </>
-          )}
-        </div>
-      </div>
+      </ScrollArea>
 
       <div className="border-t px-3.5 py-3">
         <div className="flex items-center gap-2.5">
@@ -2615,7 +2618,7 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
         </div>
       )}
 
-      <div className="min-h-0 flex-1 overflow-y-auto" ref={props.scrollContainerRef}>
+      <ScrollArea className="min-h-0 flex-1" viewportRef={props.scrollContainerRef}>
         {props.isLoading ? (
           <EntryListSkeleton isSearch={props.selection.kind === 'search'} />
         ) : props.entries.length === 0 ? (
@@ -2712,7 +2715,7 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
             </Button>
           </div>
         )}
-      </div>
+      </ScrollArea>
       {props.isSelectionMode && props.selectedEntryIds.size > 0 ? (
         <SelectionActionBar
           allArchived={props.allSelectedArchived}
@@ -2959,11 +2962,10 @@ function ArticlePane(props: ArticlePaneProps): ReactElement {
               )}
             </div>
           )}
-          <div
-            className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]"
-            data-testid="article-scroll"
-            onScroll={handleArticleScroll}
-            ref={scrollRef}
+          <ScrollArea
+            className="min-h-0 flex-1"
+            viewportRef={scrollRef}
+            viewportProps={{ 'data-testid': 'article-scroll', onScroll: handleArticleScroll }}
           >
             <article
               className="mx-auto max-w-[640px] px-12 pb-24 pt-12"
@@ -3017,7 +3019,7 @@ function ArticlePane(props: ArticlePaneProps): ReactElement {
               )}
               <div className="entry-article mt-10" dangerouslySetInnerHTML={sanitizedHtml} />
             </article>
-          </div>
+          </ScrollArea>
         </>
       )}
     </section>
@@ -3107,7 +3109,7 @@ function SourceListPane({
           <NoticeAlert notice={notice} />
         </div>
       )}
-      <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
+      <ScrollArea className="min-h-0 flex-1">
         {feeds.length === 0 ? (
           <div className="flex min-h-full flex-col items-center justify-center px-8 text-center">
             {mode === 'needs-attention' ? (
@@ -3158,7 +3160,7 @@ function SourceListPane({
             );
           })
         )}
-      </div>
+      </ScrollArea>
     </section>
   );
 }
@@ -3191,7 +3193,7 @@ function SourceDetailPane({
   }
 
   return (
-    <section className="min-h-0 min-w-0 overflow-y-auto" data-testid="source-detail-pane">
+    <ScrollArea className="min-h-0 min-w-0" data-testid="source-detail-pane">
       <div className="mx-auto flex min-h-full max-w-[820px] flex-col px-10 py-10">
         <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-primary">
           {formatLabel(feed.format)} · {domainFor(feed.url)}
@@ -3260,7 +3262,7 @@ function SourceDetailPane({
           </Alert>
         )}
       </div>
-    </section>
+    </ScrollArea>
   );
 }
 
@@ -3322,6 +3324,8 @@ function AddFeedDialogContent(props: AddFeedDialogContentProps): ReactElement {
               <FieldError>{props.fieldError}</FieldError>
             </Field>
           ) : (
+            // Native overflow retained: <fieldset>/<legend> semantics preclude wrapping in ScrollArea;
+            // small max-h dialog list without scroll persistence.
             <fieldset className="flex max-h-72 flex-col gap-2 overflow-y-auto pr-1">
               <legend className="sr-only">选择要订阅的 Feed</legend>
               {choosingState.candidates.map((candidate) => {
@@ -3665,6 +3669,7 @@ function ReadingDataPreviewDetails({ preview }: { preview: ReadingDataPreview })
     );
   }
   return (
+    // Native overflow retained: small max-h dialog preview list without scroll persistence.
     <div aria-label="阅读数据预检明细" className="flex max-h-64 flex-col gap-2 overflow-y-auto">
       {entryDetails.map((item) => (
         <div
@@ -3771,6 +3776,7 @@ function OpmlImportDialogContent({
             <AlertDescription>所有候选来源都已得到明确结果。</AlertDescription>
           </Alert>
         ) : (
+          // Native overflow retained: small max-h dialog failed-items list without scroll persistence.
           <div className="flex max-h-56 flex-col gap-2 overflow-y-auto">
             {failedItems.map((item) => (
               <Alert key={item.index} variant="destructive">
@@ -3819,6 +3825,7 @@ function OpmlImportDialogContent({
         “预计新增”只表示本地尚无相同地址；确认后才会逐项联网抓取，最终结果可能包含失败。
       </p>
       {preview.folderPaths.length === 0 ? null : (
+        // Native overflow retained: small max-h dialog folder-path list without scroll persistence.
         <div aria-label="文件夹层级" className="flex max-h-28 flex-col gap-1 overflow-y-auto rounded-md border p-2">
           <p className="px-1 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">文件夹层级</p>
           {preview.folderPaths.map((folderPath) => (
@@ -3829,6 +3836,7 @@ function OpmlImportDialogContent({
           ))}
         </div>
       )}
+      {/* Native overflow retained: small max-h dialog preview items list without scroll persistence. */}
       <div className="flex max-h-64 flex-col gap-2 overflow-y-auto">
         {preview.items.length === 0 ? (
           <p className="rounded-md border px-3 py-4 text-center text-muted-foreground">文档中没有订阅项目。</p>

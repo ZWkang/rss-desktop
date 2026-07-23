@@ -40,3 +40,13 @@ pkill Electron
 ```
 
 正确：先从完整命令行核验当前仓库绝对路径和唯一 PID；无法安全置前时停止操作并暴露真实错误。
+
+## 滚动容器规范
+
+- 新增或改动 renderer 层滚动容器必须使用 `@/components/ui/scroll-area`，不再直接写 `overflow-y-auto` / `overflow-auto`。
+- 例外场景需要在代码内标注理由：`<textarea>`、`<pre>` 内建滚动、`<fieldset>`/`<legend>` 语义容器、sticky 观察容器、原生 anchor scroll 依赖、以及 dialog 内 `max-h-*` 小型预览列表这种无需滚动位置持久化的场景。
+- 父容器必须有明确高度约束（`flex-1 min-h-0` / 显式 `h-*` / `min-h-[100dvh]`），否则 ScrollArea 会向外挤压布局。
+- 需要挂 ref 做 IntersectionObserver / scrollTop 持久化时，通过 `<ScrollArea viewportRef={…}>` 而不是 `querySelector`，不要依赖 `data-radix-scroll-area-viewport` DOM 属性。
+- ScrollBar 方向默认 `vertical`；如需 `horizontal` 或双向，显式写出，不为“预防未来”提前引入。
+- 视觉 token 沿 shadcn 默认，不改 base 文件；仅在必要时通过 className 微调透明度或 gutter。
+
