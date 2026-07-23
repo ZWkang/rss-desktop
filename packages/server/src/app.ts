@@ -16,6 +16,7 @@ import type { MediaService } from './media/service';
 import type { OpmlService } from './opml/service';
 import type { ReadingDataService } from './reading-data/service';
 import type { ReadingService } from './reading/service';
+import type { RevisionService } from './revision/service';
 import type { SearchService } from './search/service';
 import type { App, AppBindings, ServerConfig } from './types';
 
@@ -28,6 +29,7 @@ export type CreateAppOptions = {
   opmlService: OpmlService;
   readingDataService: ReadingDataService;
   readingService: ReadingService;
+  revisionService: RevisionService;
   searchService: SearchService;
   logger?: Logger;
 };
@@ -53,6 +55,8 @@ export function createApp(options: CreateAppOptions): App {
           '/api/feed-discovery',
           '/api/feeds',
           '/api/entries',
+          '/api/entries/:entryId/revisions',
+          '/api/entries/:entryId/revisions/:revisionId',
           '/api/folders',
           '/api/folders/:folderId',
           '/api/feeds/:feedId/folder',
@@ -91,6 +95,7 @@ export function createApp(options: CreateAppOptions): App {
       options.opmlService,
       options.readingDataService,
       options.readingService,
+      options.revisionService,
       options.searchService,
     ),
   );

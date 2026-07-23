@@ -166,6 +166,90 @@ export const entrySchema = z.object({
   createdAtMs: unixTimestampMsSchema,
 });
 
+export const entryRevisionSourceKindSchema = z.literal('feed');
+
+export const entryRevisionSummarySchema = z
+  .object({
+    id: z.string().min(1),
+    entryId: z.string().min(1),
+    sequenceNo: z.number().int().positive(),
+    sourceKind: entryRevisionSourceKindSchema,
+    sourceUpdatedAtMs: unixTimestampMsSchema.nullable(),
+    discoveredAtMs: unixTimestampMsSchema,
+    isCurrent: z.boolean(),
+  })
+  .strict();
+
+export const entryRevisionSnapshotSchema = entryRevisionSummarySchema
+  .extend({
+    url: nullableHttpUrlSchema,
+    title: z.string().min(1),
+    author: z.string().min(1).nullable(),
+    summary: z.string().min(1).nullable(),
+    bodyText: z.string(),
+    publishedAtMs: unixTimestampMsSchema.nullable(),
+    updatedAtMs: unixTimestampMsSchema.nullable(),
+  })
+  .strict();
+
+export const entryRevisionDiffFieldSchema = z.enum(['url', 'title', 'author', 'summary', 'published-at', 'body']);
+
+export const entryRevisionDiffSegmentSchema = z
+  .object({
+    kind: z.enum(['equal', 'insert', 'delete']),
+    text: z.string().min(1),
+  })
+  .strict();
+
+export const entryRevisionDiffSchema = z
+  .object({
+    field: entryRevisionDiffFieldSchema,
+    segments: z.array(entryRevisionDiffSegmentSchema).min(1),
+  })
+  .strict();
+
+export const entryRevisionPageSchema = z
+  .object({
+    revisions: z.array(entryRevisionSummarySchema),
+    nextCursor: z.string().min(1).nullable(),
+  })
+  .strict();
+
+export const entryRevisionDetailSchema = z
+  .object({
+    revision: entryRevisionSnapshotSchema,
+    previousRevisionId: z.string().min(1).nullable(),
+    diff: z.array(entryRevisionDiffSchema),
+  })
+  .strict();
+
+export const entryRevisionListQuerySchema = z
+  .object({
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+    cursor: z.string().min(1).optional(),
+  })
+  .strict();
+
+export const entryRevisionPageResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: entryRevisionPageSchema,
+  })
+  .strict();
+
+export const entryRevisionDetailResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: entryRevisionDetailSchema,
+  })
+  .strict();
+
+export const entryRevisionPageActionResultSchema = z.union([entryRevisionPageResponseSchema, apiErrorResponseSchema]);
+export const entryRevisionDetailActionResultSchema = z.union([
+  entryRevisionDetailResponseSchema,
+  apiErrorResponseSchema,
+]);
+
 export const createFeedRequestSchema = z.object({
   url: nullableHttpUrlSchema.unwrap(),
 });
@@ -202,6 +286,8 @@ const feedMutationResultSchema = z.object({
   status: feedFetchStatusSchema,
   checkedAtMs: unixTimestampMsSchema,
   insertedEntryCount: z.number().int().nonnegative(),
+  revisedEntryCount: z.number().int().nonnegative(),
+  unchangedEntryCount: z.number().int().nonnegative(),
 });
 
 export const createFeedResponseSchema = z.object({
@@ -995,6 +1081,19 @@ export type CreateFeedRequest = z.infer<typeof createFeedRequestSchema>;
 export type CreateFeedActionResult = z.infer<typeof createFeedActionResultSchema>;
 export type CreateFeedResponse = z.infer<typeof createFeedResponseSchema>;
 export type Entry = z.infer<typeof entrySchema>;
+export type EntryRevisionSourceKind = z.infer<typeof entryRevisionSourceKindSchema>;
+export type EntryRevisionSummary = z.infer<typeof entryRevisionSummarySchema>;
+export type EntryRevisionSnapshot = z.infer<typeof entryRevisionSnapshotSchema>;
+export type EntryRevisionDiffField = z.infer<typeof entryRevisionDiffFieldSchema>;
+export type EntryRevisionDiffSegment = z.infer<typeof entryRevisionDiffSegmentSchema>;
+export type EntryRevisionDiff = z.infer<typeof entryRevisionDiffSchema>;
+export type EntryRevisionPage = z.infer<typeof entryRevisionPageSchema>;
+export type EntryRevisionDetail = z.infer<typeof entryRevisionDetailSchema>;
+export type EntryRevisionListQuery = z.infer<typeof entryRevisionListQuerySchema>;
+export type EntryRevisionPageResponse = z.infer<typeof entryRevisionPageResponseSchema>;
+export type EntryRevisionDetailResponse = z.infer<typeof entryRevisionDetailResponseSchema>;
+export type EntryRevisionPageActionResult = z.infer<typeof entryRevisionPageActionResultSchema>;
+export type EntryRevisionDetailActionResult = z.infer<typeof entryRevisionDetailActionResultSchema>;
 export type EntryReadingState = z.infer<typeof entryReadingStateSchema>;
 export type EntriesActionResult = z.infer<typeof entriesActionResultSchema>;
 export type EntriesQuery = z.infer<typeof entriesQuerySchema>;

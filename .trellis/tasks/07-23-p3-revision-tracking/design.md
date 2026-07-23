@@ -27,7 +27,14 @@ Feed fetch / parse
   → FeedService / 后续 P3 consumer 只消费 EntryChangeSet
 ```
 
-`FeedRepository` 是 classification 与 revision 写入的唯一拥有者。不得增加 transaction callback、通用事件总线或未来规则 hook；后续标签、规则、正文和聚合任务只消费已提交的 change-set 或 revision identity。
+`FeedRepository` 是 classification 与 revision 写入的唯一拥有者。不得在单次写方法增加临时 callback、通用事件总线或未来规则 hook；后续标签、规则、正文和聚合任务只通过下述构造期 transaction consumer 或已提交的 revision identity 消费。
+
+Checkpoint A 的唯一扩展点是 `createFeedRepository(connection, { transactionConsumers })`：
+
+- consumer 必须同步并按注入顺序运行，接收同一个 `Database` transaction context、`feedId` 和冻结的 `EntryChangeSet`；返回 Promise 会显式失败。
+- create 与 refresh 都在 Entry/revision/reading/search 写入完成后、transaction commit 前调用 consumer。
+- 任一 consumer 抛错时，Feed metadata、validators、Entry、revision、reading state、search projection 与 consumer 自身写入全部回滚。
+- 后续标签等任务只能通过这个扩展点消费分类结果，不得做 post-commit repair，也不得平行修改 Feed Entry insert/update。
 
 ## 3. Migration 010 与 revision identity
 
