@@ -1,0 +1,6 @@
+{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"检查公网发布、提交身份、本机路径与 Git 历史卫生。"}
+{"file":".trellis/spec/shared/index.md","reason":"复核蓝图 product source of truth、包边界和全仓质量门。"}
+{"file":".trellis/spec/shared/reading-state.md","reason":"验证阅读状态组合没有偏离已固化语义。"}
+{"file":".trellis/spec/contracts/backend/index.md","reason":"复核共享 schema 对合法和非法错误结构的覆盖。"}
+{"file":".trellis/spec/desktop/frontend/index.md","reason":"复核 Desktop action 的边界解析与错误暴露。"}
+{"file":".trellis/spec/server/backend/index.md","reason":"复核真实 SQLite 状态测试与服务端约束。"}

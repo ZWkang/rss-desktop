@@ -1,0 +1,6 @@
+{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"检查公网发布、提交身份、本机路径与 Git 历史卫生。"}
+{"file":".trellis/spec/shared/index.md","reason":"遵循产品阶段 source of truth、共享契约与全仓质量门。"}
+{"file":".trellis/spec/shared/reading-state.md","reason":"核对归档、未读、稍后读与取消归档的既定状态语义。"}
+{"file":".trellis/spec/contracts/backend/index.md","reason":"严格复用共享 Zod 契约和非法输入测试规范。"}
+{"file":".trellis/spec/desktop/frontend/index.md","reason":"保持 Renderer action 边界解析与显式错误策略。"}
+{"file":".trellis/spec/server/backend/index.md","reason":"使用真实 SQLite 测试阅读状态持久化语义。"}
