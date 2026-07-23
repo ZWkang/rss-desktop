@@ -41,6 +41,7 @@ import {
   RssIcon,
   SearchIcon,
   ServerIcon,
+  SettingsIcon,
   StarIcon,
   TriangleAlertIcon,
   Trash2Icon,
@@ -1934,47 +1935,50 @@ function FeedSidebar(props: FeedSidebarProps): ReactElement {
         ) : null}
       </div>
 
+      <div className="px-3.5 pb-3 pt-1">
+        <form className="flex items-center gap-2" onSubmit={props.onSearchSubmit} role="search">
+          <label className="sr-only" htmlFor="saved-entry-search">
+            搜索已保存文章
+          </label>
+          <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md border bg-background px-2.5">
+            <SearchIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+            <input
+              className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground placeholder:text-muted-foreground focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+              disabled={!props.canAddFeed}
+              id="saved-entry-search"
+              onChange={(event) => props.onSearchInputChange(event.target.value)}
+              placeholder="搜索订阅或文章"
+              type="search"
+              value={props.searchInput}
+            />
+            {props.searchInput.length === 0 ? (
+              <kbd className="shrink-0 rounded border bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                ⌘K
+              </kbd>
+            ) : (
+              <button
+                aria-label="清空搜索"
+                className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted"
+                onClick={() => props.onSearchInputChange('')}
+                type="button"
+              >
+                <XIcon aria-hidden="true" className="size-3" />
+              </button>
+            )}
+          </div>
+          <button
+            aria-label="提交搜索"
+            className="sr-only"
+            disabled={!props.canAddFeed || props.searchInput.trim().length === 0}
+            type="submit"
+          >
+            提交搜索
+          </button>
+        </form>
+      </div>
+
       <ScrollArea className="min-h-0 flex-1">
         <div className="px-2 pb-3">
-          <form className="flex items-center gap-1 px-1 pb-1" onSubmit={props.onSearchSubmit} role="search">
-            <label className="sr-only" htmlFor="saved-entry-search">
-              搜索已保存文章
-            </label>
-            <div className="relative min-w-0 flex-1">
-              <SearchIcon
-                aria-hidden="true"
-                className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
-              />
-              <Input
-                className="h-8 pl-7 pr-7 text-xs"
-                disabled={!props.canAddFeed}
-                id="saved-entry-search"
-                onChange={(event) => props.onSearchInputChange(event.target.value)}
-                placeholder="搜索本地文章"
-                type="search"
-                value={props.searchInput}
-              />
-              {props.searchInput.length === 0 ? null : (
-                <button
-                  aria-label="清空搜索"
-                  className="absolute right-1 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:bg-muted"
-                  onClick={() => props.onSearchInputChange('')}
-                  type="button"
-                >
-                  <XIcon aria-hidden="true" className="size-3" />
-                </button>
-              )}
-            </div>
-            <Button
-              aria-label="提交搜索"
-              disabled={!props.canAddFeed || props.searchInput.trim().length === 0}
-              size="icon-sm"
-              type="submit"
-              variant="ghost"
-            >
-              <SearchIcon />
-            </Button>
-          </form>
           <SidebarLabel>Library</SidebarLabel>
           <SidebarNavButton
             active={props.selection.kind === 'inbox'}
