@@ -305,6 +305,45 @@ export const ENTRY_WEB_CONTENT_SQL: readonly string[] = [
   `,
 ];
 
+export const TAG_ORGANIZATION_MIGRATION_ID = '012_tags_organization';
+
+export const TAG_ORGANIZATION_SQL: readonly string[] = [
+  `
+  CREATE TABLE tags (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL CHECK (length(name) > 0),
+    normalized_name TEXT NOT NULL UNIQUE CHECK (length(normalized_name) > 0),
+    version INTEGER NOT NULL CHECK (version >= 1),
+    created_at_ms INTEGER NOT NULL CHECK (created_at_ms >= 0),
+    updated_at_ms INTEGER NOT NULL CHECK (updated_at_ms >= 0)
+  )
+  `,
+  `
+  CREATE TABLE entry_tag_assignments (
+    entry_id TEXT NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
+    tag_id TEXT NOT NULL REFERENCES tags(id) ON DELETE RESTRICT,
+    assigned_at_ms INTEGER NOT NULL CHECK (assigned_at_ms >= 0),
+    PRIMARY KEY (entry_id, tag_id)
+  )
+  `,
+  `
+  CREATE TABLE feed_default_tags (
+    feed_id TEXT NOT NULL REFERENCES feeds(id) ON DELETE CASCADE,
+    tag_id TEXT NOT NULL REFERENCES tags(id) ON DELETE RESTRICT,
+    created_at_ms INTEGER NOT NULL CHECK (created_at_ms >= 0),
+    PRIMARY KEY (feed_id, tag_id)
+  )
+  `,
+  `
+  CREATE INDEX entry_tag_assignments_tag_entry_idx
+    ON entry_tag_assignments(tag_id, entry_id)
+  `,
+  `
+  CREATE INDEX feed_default_tags_tag_feed_idx
+    ON feed_default_tags(tag_id, feed_id)
+  `,
+];
+
 export type SchemaMigration = {
   id: string;
   statements: readonly string[];
@@ -322,4 +361,5 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
   { id: ENTRY_SEARCH_DOCUMENT_MIGRATION_ID, statements: ENTRY_SEARCH_DOCUMENT_SQL },
   { id: ENTRY_REVISION_MIGRATION_ID, statements: ENTRY_REVISION_SQL },
   { id: ENTRY_WEB_CONTENT_MIGRATION_ID, statements: ENTRY_WEB_CONTENT_SQL },
+  { id: TAG_ORGANIZATION_MIGRATION_ID, statements: TAG_ORGANIZATION_SQL },
 ];

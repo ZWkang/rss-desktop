@@ -772,11 +772,416 @@ export const readingAnchorWindowActionResultSchema = z.union([
   apiErrorResponseSchema,
 ]);
 
+function codeUnitCompare(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
+function createUniqueNonEmptyIdsSchema(label: string) {
+  return z
+    .array(z.string().min(1))
+    .min(1)
+    .superRefine((ids, context) => {
+      const seen = new Set<string>();
+      for (const [index, id] of ids.entries()) {
+        if (seen.has(id)) {
+          context.addIssue({ code: 'custom', message: `${label} must be unique`, path: [index] });
+        }
+        seen.add(id);
+      }
+    });
+}
+
+const uniqueEntryIdsSchema = createUniqueNonEmptyIdsSchema('Entry ids');
+const canonicalTagIdsRequestSchema = createUniqueNonEmptyIdsSchema('Tag ids').transform((tagIds) =>
+  tagIds.toSorted(codeUnitCompare),
+);
+const canonicalTagIdsResponseSchema = createUniqueNonEmptyIdsSchema('Tag ids').superRefine((tagIds, context) => {
+  for (let index = 1; index < tagIds.length; index += 1) {
+    if (codeUnitCompare(tagIds[index - 1]!, tagIds[index]!) >= 0) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Tag ids must use canonical code-unit order',
+        path: [index],
+      });
+    }
+  }
+});
+
+export const tagSchema = z
+  .object({
+    id: z.string().min(1),
+    name: z.string().min(1),
+    version: z.number().int().positive().safe(),
+    createdAtMs: unixTimestampMsSchema.safe(),
+    updatedAtMs: unixTimestampMsSchema.safe(),
+  })
+  .strict();
+
+export const entryTagAssignmentSchema = z
+  .object({
+    entryId: z.string().min(1),
+    tagId: z.string().min(1),
+    assignedAtMs: unixTimestampMsSchema.safe(),
+  })
+  .strict();
+
+export const feedDefaultTagSchema = z
+  .object({
+    feedId: z.string().min(1),
+    tagId: z.string().min(1),
+    createdAtMs: unixTimestampMsSchema.safe(),
+  })
+  .strict();
+
+export const entryTagItemSchema = z
+  .object({
+    tag: tagSchema,
+    assignment: entryTagAssignmentSchema,
+  })
+  .strict()
+  .refine((value) => value.tag.id === value.assignment.tagId, {
+    message: 'Tag id must match assignment tag id',
+    path: ['assignment', 'tagId'],
+  });
+
+export const feedDefaultTagItemSchema = z
+  .object({
+    tag: tagSchema,
+    defaultTag: feedDefaultTagSchema,
+  })
+  .strict()
+  .refine((value) => value.tag.id === value.defaultTag.tagId, {
+    message: 'Tag id must match Feed default tag id',
+    path: ['defaultTag', 'tagId'],
+  });
+
+export const createTagRequestSchema = z.object({ name: z.string().min(1) }).strict();
+export const renameTagRequestSchema = z
+  .object({
+    name: z.string().min(1),
+    expectedVersion: z.number().int().positive().safe(),
+  })
+  .strict();
+export const deleteTagRequestSchema = z.object({ expectedVersion: z.number().int().positive().safe() }).strict();
+
+export const entryTagCommandSchema = z
+  .object({
+    tagIds: canonicalTagIdsRequestSchema,
+    command: z.enum(['add', 'remove']),
+  })
+  .strict();
+
+export const entryTagBatchCommandSchema = entryTagCommandSchema
+  .extend({
+    entryIds: uniqueEntryIdsSchema,
+  })
+  .strict();
+
+export const feedDefaultTagCommandSchema = z
+  .object({
+    tagIds: canonicalTagIdsRequestSchema,
+    command: z.enum(['add', 'remove']),
+  })
+  .strict();
+
+export const feedDefaultTagBackfillRequestSchema = z.object({ tagIds: canonicalTagIdsRequestSchema }).strict();
+
+export const tagListResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: z
+      .object({
+        tags: z.array(tagSchema).superRefine((tags, context) => {
+          const seen = new Set<string>();
+          for (const [index, item] of tags.entries()) {
+            if (seen.has(item.id)) {
+              context.addIssue({ code: 'custom', message: 'Tag ids must be unique', path: [index, 'id'] });
+            }
+            seen.add(item.id);
+          }
+        }),
+      })
+      .strict(),
+  })
+  .strict();
+
+export const tagMutationResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: z.object({ tag: tagSchema }).strict(),
+  })
+  .strict();
+
+export const deleteTagResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: z
+      .object({
+        tagId: z.string().min(1),
+        expectedVersion: z.number().int().positive().safe(),
+      })
+      .strict(),
+  })
+  .strict();
+
+export const entryTagListResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: z
+      .object({
+        entryId: z.string().min(1),
+        items: z.array(entryTagItemSchema),
+      })
+      .strict()
+      .superRefine((data, context) => {
+        const seen = new Set<string>();
+        for (const [index, item] of data.items.entries()) {
+          if (item.assignment.entryId !== data.entryId) {
+            context.addIssue({
+              code: 'custom',
+              message: 'Assignment entry id must match response entry id',
+              path: ['items', index, 'assignment', 'entryId'],
+            });
+          }
+          if (seen.has(item.tag.id)) {
+            context.addIssue({
+              code: 'custom',
+              message: 'Entry tag ids must be unique',
+              path: ['items', index, 'tag', 'id'],
+            });
+          }
+          seen.add(item.tag.id);
+        }
+      }),
+  })
+  .strict();
+
+export const feedDefaultTagListResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: z
+      .object({
+        feedId: z.string().min(1),
+        items: z.array(feedDefaultTagItemSchema),
+      })
+      .strict()
+      .superRefine((data, context) => {
+        const seen = new Set<string>();
+        for (const [index, item] of data.items.entries()) {
+          if (item.defaultTag.feedId !== data.feedId) {
+            context.addIssue({
+              code: 'custom',
+              message: 'Default tag Feed id must match response Feed id',
+              path: ['items', index, 'defaultTag', 'feedId'],
+            });
+          }
+          if (seen.has(item.tag.id)) {
+            context.addIssue({
+              code: 'custom',
+              message: 'Feed default tag ids must be unique',
+              path: ['items', index, 'tag', 'id'],
+            });
+          }
+          seen.add(item.tag.id);
+        }
+      }),
+  })
+  .strict();
+
+const tagRelationCommandResponseDataSchema = z
+  .object({
+    entryIds: uniqueEntryIdsSchema,
+    tagIds: canonicalTagIdsResponseSchema,
+    command: z.enum(['add', 'remove']),
+    affectedCount: z.number().int().nonnegative().safe(),
+  })
+  .strict()
+  .refine((data) => data.affectedCount <= data.entryIds.length * data.tagIds.length, {
+    message: 'Affected count cannot exceed requested assignment count',
+    path: ['affectedCount'],
+  });
+
+export const entryTagCommandResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: tagRelationCommandResponseDataSchema,
+  })
+  .strict();
+export const entryTagBatchCommandResponseSchema = entryTagCommandResponseSchema;
+
+export const feedDefaultTagCommandResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: z
+      .object({
+        feedId: z.string().min(1),
+        tagIds: canonicalTagIdsResponseSchema,
+        command: z.enum(['add', 'remove']),
+        affectedCount: z.number().int().nonnegative().safe(),
+      })
+      .strict()
+      .refine((data) => data.affectedCount <= data.tagIds.length, {
+        message: 'Affected count cannot exceed requested Feed default count',
+        path: ['affectedCount'],
+      }),
+  })
+  .strict();
+
+export const feedDefaultTagBackfillPreviewResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: z
+      .object({
+        feedId: z.string().min(1),
+        tagIds: canonicalTagIdsResponseSchema,
+        candidateEntryCount: z.number().int().nonnegative().safe(),
+        candidateAssignmentCount: z.number().int().nonnegative().safe(),
+      })
+      .strict()
+      .superRefine((data, context) => {
+        if (
+          data.candidateEntryCount > data.candidateAssignmentCount ||
+          data.candidateAssignmentCount > data.candidateEntryCount * data.tagIds.length
+        ) {
+          context.addIssue({
+            code: 'custom',
+            message: 'Backfill candidate counts must describe real Entry/Tag assignment pairs',
+            path: ['candidateAssignmentCount'],
+          });
+        }
+      }),
+  })
+  .strict();
+
+export const feedDefaultTagBackfillResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: z
+      .object({
+        feedId: z.string().min(1),
+        tagIds: canonicalTagIdsResponseSchema,
+        affectedEntryCount: z.number().int().nonnegative().safe(),
+        affectedAssignmentCount: z.number().int().nonnegative().safe(),
+      })
+      .strict()
+      .superRefine((data, context) => {
+        if (
+          data.affectedEntryCount > data.affectedAssignmentCount ||
+          data.affectedAssignmentCount > data.affectedEntryCount * data.tagIds.length
+        ) {
+          context.addIssue({
+            code: 'custom',
+            message: 'Backfill affected counts must describe real Entry/Tag assignment pairs',
+            path: ['affectedAssignmentCount'],
+          });
+        }
+      }),
+  })
+  .strict();
+
+const tagTypedErrorBaseSchema = z
+  .object({
+    message: z.string().min(1),
+    requestId: z.string().min(1),
+  })
+  .strict();
+
+export const tagNameConflictErrorResponseSchema = z
+  .object({
+    success: z.literal(false),
+    error: tagTypedErrorBaseSchema.extend({
+      code: z.literal('TAG_NAME_CONFLICT'),
+      existingTagId: z.string().min(1),
+    }),
+  })
+  .strict();
+
+export const tagVersionConflictErrorResponseSchema = z
+  .object({
+    success: z.literal(false),
+    error: tagTypedErrorBaseSchema.extend({
+      code: z.literal('TAG_VERSION_CONFLICT'),
+      tagId: z.string().min(1),
+      currentVersion: z.number().int().positive().safe(),
+    }),
+  })
+  .strict();
+
+export const tagInUseErrorResponseSchema = z
+  .object({
+    success: z.literal(false),
+    error: tagTypedErrorBaseSchema.extend({
+      code: z.literal('TAG_IN_USE'),
+      entryAssignmentCount: z.number().int().nonnegative().safe(),
+      feedDefaultCount: z.number().int().nonnegative().safe(),
+    }),
+  })
+  .strict();
+
+export const feedDefaultTagConflictErrorResponseSchema = z
+  .object({
+    success: z.literal(false),
+    error: tagTypedErrorBaseSchema.extend({
+      code: z.literal('FEED_DEFAULT_TAG_CONFLICT'),
+      feedId: z.string().min(1),
+      tagIds: canonicalTagIdsResponseSchema,
+    }),
+  })
+  .strict();
+
+const TAG_TYPED_ERROR_CODES = new Set([
+  'TAG_NAME_CONFLICT',
+  'TAG_VERSION_CONFLICT',
+  'TAG_IN_USE',
+  'FEED_DEFAULT_TAG_CONFLICT',
+]);
+const tagGenericErrorResponseSchema = apiErrorResponseSchema.refine(
+  (response) => !TAG_TYPED_ERROR_CODES.has(response.error.code),
+  {
+    message: 'Typed Tag errors must include their required identity and conflict details',
+    path: ['error'],
+  },
+);
+
+export const tagActionResultSchema = z.union([
+  tagListResponseSchema,
+  tagMutationResponseSchema,
+  deleteTagResponseSchema,
+  tagNameConflictErrorResponseSchema,
+  tagVersionConflictErrorResponseSchema,
+  tagInUseErrorResponseSchema,
+  tagGenericErrorResponseSchema,
+]);
+export const entryTagListActionResultSchema = z.union([entryTagListResponseSchema, tagGenericErrorResponseSchema]);
+export const entryTagCommandActionResultSchema = z.union([
+  entryTagCommandResponseSchema,
+  tagGenericErrorResponseSchema,
+]);
+export const feedDefaultTagListActionResultSchema = z.union([
+  feedDefaultTagListResponseSchema,
+  tagGenericErrorResponseSchema,
+]);
+export const feedDefaultTagCommandActionResultSchema = z.union([
+  feedDefaultTagCommandResponseSchema,
+  tagGenericErrorResponseSchema,
+]);
+export const feedDefaultTagBackfillPreviewActionResultSchema = z.union([
+  feedDefaultTagBackfillPreviewResponseSchema,
+  feedDefaultTagConflictErrorResponseSchema,
+  tagGenericErrorResponseSchema,
+]);
+export const feedDefaultTagBackfillActionResultSchema = z.union([
+  feedDefaultTagBackfillResponseSchema,
+  feedDefaultTagConflictErrorResponseSchema,
+  tagGenericErrorResponseSchema,
+]);
+
 export const readingEntriesQuerySchema = z
   .object({
     scope: readingScopeSchema,
     limit: z.coerce.number().int().min(1).max(100).default(50),
     cursor: z.string().min(1).optional(),
+    tagIds: canonicalTagIdsRequestSchema.optional(),
   })
   .strict();
 
@@ -858,19 +1263,6 @@ export const readingEntryCommandResponseSchema = z
       .strict(),
   })
   .strict();
-
-const uniqueEntryIdsSchema = z
-  .array(z.string().min(1))
-  .min(1)
-  .superRefine((entryIds, context) => {
-    const seen = new Set<string>();
-    for (const [index, entryId] of entryIds.entries()) {
-      if (seen.has(entryId)) {
-        context.addIssue({ code: 'custom', message: 'Entry ids must be unique', path: [index] });
-      }
-      seen.add(entryId);
-    }
-  });
 
 export const readingBatchCommandRequestSchema = z
   .object({
@@ -1450,6 +1842,39 @@ export type SidecarReadyEvent = z.infer<typeof sidecarReadyEventSchema>;
 export type SidecarStartupStage = z.infer<typeof sidecarStartupStageSchema>;
 export type RefreshFeedResponse = z.infer<typeof refreshFeedResponseSchema>;
 export type RefreshFeedActionResult = z.infer<typeof refreshFeedActionResultSchema>;
+export type Tag = z.infer<typeof tagSchema>;
+export type EntryTagAssignment = z.infer<typeof entryTagAssignmentSchema>;
+export type FeedDefaultTag = z.infer<typeof feedDefaultTagSchema>;
+export type EntryTagItem = z.infer<typeof entryTagItemSchema>;
+export type FeedDefaultTagItem = z.infer<typeof feedDefaultTagItemSchema>;
+export type CreateTagRequest = z.infer<typeof createTagRequestSchema>;
+export type RenameTagRequest = z.infer<typeof renameTagRequestSchema>;
+export type DeleteTagRequest = z.infer<typeof deleteTagRequestSchema>;
+export type EntryTagCommand = z.infer<typeof entryTagCommandSchema>;
+export type EntryTagBatchCommand = z.infer<typeof entryTagBatchCommandSchema>;
+export type FeedDefaultTagCommand = z.infer<typeof feedDefaultTagCommandSchema>;
+export type FeedDefaultTagBackfillRequest = z.infer<typeof feedDefaultTagBackfillRequestSchema>;
+export type TagListResponse = z.infer<typeof tagListResponseSchema>;
+export type TagMutationResponse = z.infer<typeof tagMutationResponseSchema>;
+export type DeleteTagResponse = z.infer<typeof deleteTagResponseSchema>;
+export type EntryTagListResponse = z.infer<typeof entryTagListResponseSchema>;
+export type FeedDefaultTagListResponse = z.infer<typeof feedDefaultTagListResponseSchema>;
+export type EntryTagCommandResponse = z.infer<typeof entryTagCommandResponseSchema>;
+export type EntryTagBatchCommandResponse = z.infer<typeof entryTagBatchCommandResponseSchema>;
+export type FeedDefaultTagCommandResponse = z.infer<typeof feedDefaultTagCommandResponseSchema>;
+export type FeedDefaultTagBackfillPreviewResponse = z.infer<typeof feedDefaultTagBackfillPreviewResponseSchema>;
+export type FeedDefaultTagBackfillResponse = z.infer<typeof feedDefaultTagBackfillResponseSchema>;
+export type TagNameConflictErrorResponse = z.infer<typeof tagNameConflictErrorResponseSchema>;
+export type TagVersionConflictErrorResponse = z.infer<typeof tagVersionConflictErrorResponseSchema>;
+export type TagInUseErrorResponse = z.infer<typeof tagInUseErrorResponseSchema>;
+export type FeedDefaultTagConflictErrorResponse = z.infer<typeof feedDefaultTagConflictErrorResponseSchema>;
+export type TagActionResult = z.infer<typeof tagActionResultSchema>;
+export type EntryTagListActionResult = z.infer<typeof entryTagListActionResultSchema>;
+export type EntryTagCommandActionResult = z.infer<typeof entryTagCommandActionResultSchema>;
+export type FeedDefaultTagListActionResult = z.infer<typeof feedDefaultTagListActionResultSchema>;
+export type FeedDefaultTagCommandActionResult = z.infer<typeof feedDefaultTagCommandActionResultSchema>;
+export type FeedDefaultTagBackfillPreviewActionResult = z.infer<typeof feedDefaultTagBackfillPreviewActionResultSchema>;
+export type FeedDefaultTagBackfillActionResult = z.infer<typeof feedDefaultTagBackfillActionResultSchema>;
 export type ReadingEntry = z.infer<typeof readingEntrySchema>;
 export type ReadingScope = z.infer<typeof readingScopeSchema>;
 export type EntryReadingPosition = z.infer<typeof entryReadingPositionSchema>;

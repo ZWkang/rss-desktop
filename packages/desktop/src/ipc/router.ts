@@ -8,6 +8,7 @@ import { reading } from './reading';
 import { readingData } from './reading-data';
 import { revision } from './revision';
 import { shell } from './shell';
+import { tag } from './tag';
 import { theme } from './theme';
 import { window } from './window';
 
@@ -22,6 +23,7 @@ export const router = {
   readingData,
   revision,
   shell,
+  tag,
   theme,
   window,
 };
