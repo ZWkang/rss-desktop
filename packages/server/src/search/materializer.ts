@@ -133,6 +133,24 @@ export function insertEntrySearchDocument(connection: Database, document: EntryS
     .run(searchDocumentBindings(document));
 }
 
+export function replaceEntrySearchDocument(connection: Database, document: EntrySearchDocument): void {
+  const result = connection
+    .query<unknown, ReturnType<typeof searchDocumentBindings>>(
+      `UPDATE entry_search_documents SET
+         title_text = $titleText,
+         author_text = $authorText,
+         feed_title_text = $feedTitleText,
+         summary_text = $summaryText,
+         content_text = $contentText,
+         html_text = $htmlText
+       WHERE entry_id = $entryId`,
+    )
+    .run(searchDocumentBindings(document));
+  if (result.changes !== 1) {
+    throw new Error(`Search document coverage mismatch for entry: ${document.entryId}`);
+  }
+}
+
 function searchDocumentBindings(document: EntrySearchDocument) {
   return {
     $entryId: document.entryId,

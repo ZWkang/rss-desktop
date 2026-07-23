@@ -42,7 +42,7 @@ export function createMediaRoutes(service: MediaService): Hono<AppBindings> {
 
     try {
       const resource = await service.get(sourceUrl);
-      return new Response(resource.body, {
+      return new Response(Uint8Array.from(resource.body).buffer, {
         status: 200,
         headers: {
           'cache-control': 'private, max-age=31536000, immutable',

@@ -101,6 +101,8 @@ describe('feed renderer actions', () => {
         status: 'not-modified',
         checkedAtMs: 2,
         insertedEntryCount: 0,
+        revisedEntryCount: 0,
+        unchangedEntryCount: 1,
       },
     });
 
