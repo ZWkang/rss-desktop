@@ -136,6 +136,7 @@ function persistStubFeed(
     insertedEntryCount: 0,
     revisedEntryCount: 0,
     unchangedEntryCount: 0,
+    ruleEvaluationStatus: 'not-needed',
   };
 }
 
@@ -335,6 +336,7 @@ describe('opml service import', () => {
         insertedEntryCount: 1,
         revisedEntryCount: 0,
         unchangedEntryCount: 0,
+        ruleEvaluationStatus: 'pending',
       };
     });
 

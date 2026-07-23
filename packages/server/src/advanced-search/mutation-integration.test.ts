@@ -8,12 +8,16 @@ import { createContentRepository } from '../db/content-repository';
 import { createDatabase } from '../db/client';
 import { createFeedRepository } from '../db/feed-repository';
 import { createReadingRepository } from '../db/reading-repository';
+import { createRuleEvaluationRepository } from '../db/rule-evaluation-repository';
+import { createSavedSearchRuleRepository } from '../db/saved-search-rule-repository';
 import { createTagFeedTransactionConsumer, createTagRepository } from '../db/tag-repository';
+import { createRuleEvaluationService } from '../rule/evaluation-service';
+import { createAdvancedSearchService } from './service';
 import { createAdvancedSearchFeedTransactionConsumer } from './feed-consumer';
 import { readAdvancedSearchIndexState } from './generation-state';
 import { createAdvancedSearchIndexBuilder } from './index-builder';
 import { createAdvancedSearchIndexWorker } from './index-worker';
-import { createAdvancedSearchRepository } from './query-repository';
+import { createAdvancedSearchEntryEvaluator, createAdvancedSearchRepository } from './query-repository';
 
 const RESOURCE_ROOT = resolve(import.meta.dir, '../../resources/advanced-search');
 const FEED: Feed = {
@@ -249,6 +253,148 @@ describe('advanced search mutation integration', () => {
       expect(independentState.next_build_number).toBe(terminalBuildNumber + 1);
       await new Promise((resolvePromise) => setTimeout(resolvePromise, 40));
       expect(readAdvancedSearchIndexState(database.connection).next_build_number).toBe(terminalBuildNumber + 1);
+    } finally {
+      await worker.stop();
+      database.close();
+    }
+  }, 60_000);
+
+  test('evaluates only inserted and revised Entries after their current index generation is published', async () => {
+    const database = createDatabase({ path: ':memory:' });
+    database.initialize();
+    const logger = {
+      debug: () => {},
+      info: () => {},
+      warn: () => {},
+      error: () => {},
+      child() {
+        return this;
+      },
+    };
+    const definitions = createSavedSearchRuleRepository(database.connection);
+    definitions.createRule({
+      id: 'rule-inbox',
+      name: '保留收件箱',
+      priority: 1,
+      enabled: true,
+      decision: 'keep',
+      query: {
+        queryVersion: 1,
+        text: null,
+        filter: { type: 'scope', scope: { kind: 'inbox' } },
+        sort: { kind: 'created-at', direction: 'desc' },
+        limit: 50,
+      },
+      nowMs: 40,
+    });
+    const feedRepository = createFeedRepository(database.connection, {
+      transactionConsumers: [createAdvancedSearchFeedTransactionConsumer({ now: () => 41 })],
+    });
+    const builder = createAdvancedSearchIndexBuilder({
+      connection: database.connection,
+      resourceRoot: RESOURCE_ROOT,
+      now: () => 42,
+    });
+    const advancedRepository = createAdvancedSearchRepository({
+      connection: database.connection,
+      resourceRoot: RESOURCE_ROOT,
+    });
+    const advancedService = createAdvancedSearchService({
+      repository: advancedRepository,
+      builder,
+    });
+    const evaluationRepository = createRuleEvaluationRepository(database.connection, definitions);
+    let runNumber = 0;
+    let evaluationNow = 43;
+    const evaluationService = createRuleEvaluationService({
+      repository: evaluationRepository,
+      definitions,
+      evaluator: createAdvancedSearchEntryEvaluator({
+        connection: database.connection,
+        resourceRoot: RESOURCE_ROOT,
+      }),
+      advancedSearchService: advancedService,
+      createRunId: () => `auto-run-${++runNumber}`,
+      now: () => evaluationNow++,
+    });
+    const worker = createAdvancedSearchIndexWorker({
+      repository: advancedRepository,
+      builder,
+      logger,
+      pollIntervalMs: 10,
+      onCurrentIndexReady: () => {
+        evaluationService.evaluatePending();
+      },
+    });
+    try {
+      const created = feedRepository.createFeed(FEED, [ENTRY], {
+        validators: { etag: null, lastModified: null },
+      });
+      evaluationService.enqueue(created.changeSet);
+      expect(created.changeSet).toEqual({
+        insertedEntryIds: ['entry-1'],
+        revisedEntryIds: [],
+        unchangedEntryIds: [],
+      });
+      expect(evaluationRepository.pendingTarget()).toEqual({
+        kind: 'entry-ids',
+        entryIds: ['entry-1'],
+      });
+
+      worker.start();
+      await waitFor(() => evaluationService.getDecisionStatus('entry-1').status === 'current');
+      const firstDetail = evaluationService.getRun('auto-run-1');
+      expect(firstDetail.run).toMatchObject({
+        trigger: 'feed-change',
+        status: 'succeeded',
+        candidateCount: 1,
+        matchedCount: 1,
+      });
+      expect(firstDetail.items[0]).toMatchObject({
+        entryId: 'entry-1',
+        evaluatedRevisionId: database.connection
+          .query<{ id: string }, []>("SELECT id FROM entry_revisions WHERE entry_id = 'entry-1' AND is_current = 1")
+          .get()!.id,
+        evaluatedIndexGeneration: advancedRepository.getStatus().indexGeneration,
+      });
+      expect(evaluationRepository.pendingTarget()).toBeNull();
+
+      const revised = feedRepository.recordSuccessfulFetch(
+        { ...FEED, lastCheckedAtMs: 50, lastSuccessfulAtMs: 50, entryCount: 1 },
+        [{ ...ENTRY, title: '修订标题', updatedAtMs: 50 }],
+        { etag: null, lastModified: null },
+      );
+      evaluationService.enqueue(revised.changeSet);
+      expect(revised.changeSet).toEqual({
+        insertedEntryIds: [],
+        revisedEntryIds: ['entry-1'],
+        unchangedEntryIds: [],
+      });
+      await waitFor(
+        () =>
+          database.connection.query<{ count: number }, []>('SELECT COUNT(*) AS count FROM rule_evaluation_runs').get()!
+            .count === 2,
+      );
+      expect(evaluationService.getRun('auto-run-2').items[0]).toMatchObject({
+        entryId: 'entry-1',
+        evaluatedIndexGeneration: advancedRepository.getStatus().indexGeneration,
+      });
+
+      const unchanged = feedRepository.recordSuccessfulFetch(
+        { ...FEED, lastCheckedAtMs: 51, lastSuccessfulAtMs: 51, entryCount: 1 },
+        [{ ...ENTRY, title: '修订标题', updatedAtMs: 50 }],
+        { etag: null, lastModified: null },
+      );
+      expect(unchanged.changeSet).toEqual({
+        insertedEntryIds: [],
+        revisedEntryIds: [],
+        unchangedEntryIds: ['entry-1'],
+      });
+      await new Promise((resolvePromise) => setTimeout(resolvePromise, 40));
+      expect(
+        database.connection.query<{ count: number }, []>('SELECT COUNT(*) AS count FROM rule_evaluation_runs').get()!
+          .count,
+      ).toBe(2);
     } finally {
       await worker.stop();
       database.close();

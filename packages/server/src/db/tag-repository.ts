@@ -57,6 +57,8 @@ export type TagRepositoryErrorDetails = {
   currentVersion?: number;
   entryAssignmentCount?: number;
   feedDefaultCount?: number;
+  savedSearchReferenceCount?: number;
+  ruleReferenceCount?: number;
   feedId?: string;
   tagIds?: readonly string[];
 };
@@ -66,6 +68,8 @@ export class TagRepositoryError extends Error {
   readonly currentVersion: number | undefined;
   readonly entryAssignmentCount: number | undefined;
   readonly feedDefaultCount: number | undefined;
+  readonly savedSearchReferenceCount: number | undefined;
+  readonly ruleReferenceCount: number | undefined;
   readonly feedId: string | undefined;
   readonly tagIds: readonly string[] | undefined;
 
@@ -81,6 +85,8 @@ export class TagRepositoryError extends Error {
     this.currentVersion = details.currentVersion;
     this.entryAssignmentCount = details.entryAssignmentCount;
     this.feedDefaultCount = details.feedDefaultCount;
+    this.savedSearchReferenceCount = details.savedSearchReferenceCount;
+    this.ruleReferenceCount = details.ruleReferenceCount;
     this.feedId = details.feedId;
     this.tagIds = details.tagIds;
   }
@@ -221,10 +227,27 @@ export function createTagRepository(connection: Database): TagRepository {
         'SELECT COUNT(*) AS count FROM feed_default_tags WHERE tag_id = ?',
         tagId,
       );
-      if (entryAssignmentCount !== 0 || feedDefaultCount !== 0) {
+      const savedSearchReferenceCount = count(
+        connection,
+        'SELECT COUNT(*) AS count FROM saved_search_tag_refs WHERE tag_id = ?',
+        tagId,
+      );
+      const ruleReferenceCount = count(
+        connection,
+        'SELECT COUNT(*) AS count FROM rule_tag_refs WHERE tag_id = ?',
+        tagId,
+      );
+      if (
+        entryAssignmentCount !== 0 ||
+        feedDefaultCount !== 0 ||
+        savedSearchReferenceCount !== 0 ||
+        ruleReferenceCount !== 0
+      ) {
         throw new TagRepositoryError('TAG_IN_USE', 'Tag is still referenced', {
           entryAssignmentCount,
           feedDefaultCount,
+          savedSearchReferenceCount,
+          ruleReferenceCount,
         });
       }
       const result = connection

@@ -11,6 +11,7 @@ import {
 } from './schema';
 import { assertEntryRevisionIntegrity, materializeEntryRevisions } from '../revision/materializer';
 import { materializeEntrySearchDocuments } from '../search/materializer';
+import { assertSavedSearchRuleIntegrity } from './saved-search-rule-repository';
 
 export type CreateDatabaseOptions = {
   path: string;
@@ -73,6 +74,7 @@ export function initializeDatabase(connection: Database): void {
   }
   assertEntryRevisionIntegrity(connection);
   materializeEntrySearchDocuments(connection);
+  assertSavedSearchRuleIntegrity(connection);
 }
 
 function ensureParentDirectory(databasePath: string): void {

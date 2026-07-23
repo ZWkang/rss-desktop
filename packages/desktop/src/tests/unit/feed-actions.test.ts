@@ -103,6 +103,7 @@ describe('feed renderer actions', () => {
         insertedEntryCount: 0,
         revisedEntryCount: 0,
         unchangedEntryCount: 1,
+        ruleEvaluationStatus: 'not-needed',
       },
     });
 

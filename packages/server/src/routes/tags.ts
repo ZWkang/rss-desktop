@@ -268,7 +268,13 @@ function handleTagServiceError(
       );
     }
     case 'TAG_IN_USE': {
-      if (error.entryAssignmentCount === undefined || error.feedDefaultCount === undefined) throw error;
+      if (
+        error.entryAssignmentCount === undefined ||
+        error.feedDefaultCount === undefined ||
+        error.savedSearchReferenceCount === undefined ||
+        error.ruleReferenceCount === undefined
+      )
+        throw error;
       return context.json(
         tagInUseErrorResponseSchema.parse({
           success: false,
@@ -278,6 +284,8 @@ function handleTagServiceError(
             requestId,
             entryAssignmentCount: error.entryAssignmentCount,
             feedDefaultCount: error.feedDefaultCount,
+            savedSearchReferenceCount: error.savedSearchReferenceCount,
+            ruleReferenceCount: error.ruleReferenceCount,
           },
         }),
         409,

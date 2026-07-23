@@ -13,6 +13,7 @@ import {
 } from '@agent-collab/contracts';
 import { Hono, type Context } from 'hono';
 
+import { hasUnsupportedEntryQueryVersion } from '../http/entry-query-version';
 import { createErrorResponse } from '../http/responses';
 import type { AdvancedSearchService } from '../advanced-search/service';
 import { AdvancedSearchRepositoryError } from '../advanced-search/query-repository';
@@ -107,16 +108,6 @@ export function createSearchRoutes(
     });
   }
   return routes;
-}
-
-function hasUnsupportedEntryQueryVersion(body: unknown): boolean {
-  return (
-    typeof body === 'object' &&
-    body !== null &&
-    !Array.isArray(body) &&
-    Object.hasOwn(body, 'queryVersion') &&
-    (body as Record<string, unknown>).queryVersion !== 1
-  );
 }
 
 function invalidRequest(context: Context<AppBindings>, message: string): Response {

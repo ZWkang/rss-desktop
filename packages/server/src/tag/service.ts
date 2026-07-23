@@ -39,6 +39,8 @@ export class TagServiceError extends Error {
   readonly currentVersion: number | undefined;
   readonly entryAssignmentCount: number | undefined;
   readonly feedDefaultCount: number | undefined;
+  readonly savedSearchReferenceCount: number | undefined;
+  readonly ruleReferenceCount: number | undefined;
   readonly feedId: string | undefined;
   readonly tagIds: readonly string[] | undefined;
 
@@ -54,6 +56,8 @@ export class TagServiceError extends Error {
     this.currentVersion = details.currentVersion;
     this.entryAssignmentCount = details.entryAssignmentCount;
     this.feedDefaultCount = details.feedDefaultCount;
+    this.savedSearchReferenceCount = details.savedSearchReferenceCount;
+    this.ruleReferenceCount = details.ruleReferenceCount;
     this.feedId = details.feedId;
     this.tagIds = details.tagIds;
   }
@@ -184,6 +188,8 @@ function mapRepositoryOperation<T>(operation: () => T): T {
         currentVersion: error.currentVersion,
         entryAssignmentCount: error.entryAssignmentCount,
         feedDefaultCount: error.feedDefaultCount,
+        savedSearchReferenceCount: error.savedSearchReferenceCount,
+        ruleReferenceCount: error.ruleReferenceCount,
         feedId: error.feedId,
         tagIds: error.tagIds,
       },

@@ -571,6 +571,307 @@ export const ADVANCED_SEARCH_SQL: readonly string[] = [
   `,
 ];
 
+export const SAVED_SEARCH_RULE_MIGRATION_ID = '014_saved_search_rules';
+
+export const SAVED_SEARCH_RULE_SQL: readonly string[] = [
+  `
+  CREATE TABLE saved_searches (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL CHECK (length(name) > 0),
+    normalized_name TEXT NOT NULL UNIQUE CHECK (length(normalized_name) > 0),
+    version INTEGER NOT NULL CHECK (version >= 1),
+    query_version INTEGER NOT NULL CHECK (query_version = 1),
+    query_json TEXT NOT NULL CHECK (json_valid(query_json)),
+    created_at_ms INTEGER NOT NULL CHECK (created_at_ms >= 0),
+    updated_at_ms INTEGER NOT NULL CHECK (updated_at_ms >= 0)
+  )
+  `,
+  `
+  CREATE TABLE rules (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL CHECK (length(name) > 0),
+    normalized_name TEXT NOT NULL UNIQUE CHECK (length(normalized_name) > 0),
+    version INTEGER NOT NULL CHECK (version >= 1),
+    priority INTEGER NOT NULL UNIQUE CHECK (priority >= 1),
+    enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+    decision TEXT NOT NULL CHECK (decision IN ('keep', 'exclude')),
+    query_version INTEGER NOT NULL CHECK (query_version = 1),
+    query_json TEXT NOT NULL CHECK (json_valid(query_json)),
+    created_at_ms INTEGER NOT NULL CHECK (created_at_ms >= 0),
+    updated_at_ms INTEGER NOT NULL CHECK (updated_at_ms >= 0)
+  )
+  `,
+  `
+  CREATE TABLE rule_set_state (
+    singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1),
+    version INTEGER NOT NULL CHECK (version >= 1),
+    updated_at_ms INTEGER NOT NULL CHECK (updated_at_ms >= 0)
+  )
+  `,
+  `
+  INSERT INTO rule_set_state (singleton_id, version, updated_at_ms)
+  VALUES (1, 1, CAST(unixepoch('subsec') * 1000 AS INTEGER))
+  `,
+  `
+  CREATE TABLE saved_search_tag_refs (
+    saved_search_id TEXT NOT NULL REFERENCES saved_searches(id) ON DELETE CASCADE,
+    tag_id TEXT NOT NULL REFERENCES tags(id) ON DELETE RESTRICT,
+    PRIMARY KEY (saved_search_id, tag_id)
+  )
+  `,
+  `
+  CREATE TABLE rule_tag_refs (
+    rule_id TEXT NOT NULL REFERENCES rules(id) ON DELETE CASCADE,
+    tag_id TEXT NOT NULL REFERENCES tags(id) ON DELETE RESTRICT,
+    PRIMARY KEY (rule_id, tag_id)
+  )
+  `,
+  `
+  CREATE INDEX saved_search_tag_refs_tag_idx
+    ON saved_search_tag_refs(tag_id, saved_search_id)
+  `,
+  `
+  CREATE INDEX rule_tag_refs_tag_idx
+    ON rule_tag_refs(tag_id, rule_id)
+  `,
+  `
+  CREATE TABLE rule_evaluation_runs (
+    id TEXT PRIMARY KEY,
+    trigger TEXT NOT NULL CHECK (trigger IN ('feed-change', 'manual-apply', 'history-replay')),
+    target_json TEXT NOT NULL CHECK (json_valid(target_json)),
+    idempotency_key TEXT NOT NULL UNIQUE CHECK (length(idempotency_key) > 0),
+    input_hash TEXT NOT NULL CHECK (
+      length(input_hash) = 64
+      AND input_hash NOT GLOB '*[^0-9a-f]*'
+    ),
+    retry_of_run_id TEXT REFERENCES rule_evaluation_runs(id) ON DELETE RESTRICT,
+    rule_set_version INTEGER NOT NULL CHECK (rule_set_version >= 1),
+    index_generation TEXT NOT NULL CHECK (length(index_generation) > 0),
+    query_versions_json TEXT NOT NULL CHECK (query_versions_json = '[1]'),
+    status TEXT NOT NULL CHECK (status IN ('succeeded', 'failed')),
+    candidate_count INTEGER CHECK (candidate_count IS NULL OR candidate_count >= 0),
+    matched_count INTEGER CHECK (matched_count IS NULL OR matched_count >= 0),
+    keep_count INTEGER CHECK (keep_count IS NULL OR keep_count >= 0),
+    exclude_count INTEGER CHECK (exclude_count IS NULL OR exclude_count >= 0),
+    unmatched_count INTEGER CHECK (unmatched_count IS NULL OR unmatched_count >= 0),
+    error_code TEXT,
+    error_message TEXT,
+    started_at_ms INTEGER NOT NULL CHECK (started_at_ms >= 0),
+    completed_at_ms INTEGER NOT NULL CHECK (completed_at_ms >= started_at_ms),
+    CHECK (
+      (
+        status = 'succeeded'
+        AND candidate_count IS NOT NULL
+        AND matched_count IS NOT NULL
+        AND keep_count IS NOT NULL
+        AND exclude_count IS NOT NULL
+        AND unmatched_count IS NOT NULL
+        AND matched_count = keep_count + exclude_count
+        AND candidate_count = matched_count + unmatched_count
+        AND error_code IS NULL
+        AND error_message IS NULL
+      )
+      OR
+      (
+        status = 'failed'
+        AND candidate_count IS NULL
+        AND matched_count IS NULL
+        AND keep_count IS NULL
+        AND exclude_count IS NULL
+        AND unmatched_count IS NULL
+        AND error_code IS NOT NULL
+        AND length(error_code) > 0
+        AND error_message IS NOT NULL
+        AND length(error_message) > 0
+      )
+    )
+  )
+  `,
+  `
+  CREATE INDEX rule_evaluation_runs_history_idx
+    ON rule_evaluation_runs(completed_at_ms DESC, id DESC)
+  `,
+  `
+  CREATE TABLE rule_evaluation_items (
+    run_id TEXT NOT NULL REFERENCES rule_evaluation_runs(id) ON DELETE CASCADE,
+    entry_id TEXT NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
+    evaluated_revision_id TEXT NOT NULL REFERENCES entry_revisions(id) ON DELETE CASCADE,
+    evaluated_index_generation TEXT NOT NULL CHECK (length(evaluated_index_generation) > 0),
+    rule_set_version INTEGER NOT NULL CHECK (rule_set_version >= 1),
+    status TEXT NOT NULL CHECK (status IN ('matched', 'unmatched')),
+    evaluated_rules_json TEXT NOT NULL CHECK (json_valid(evaluated_rules_json)),
+    matched_rule_id TEXT,
+    matched_rule_version INTEGER CHECK (matched_rule_version IS NULL OR matched_rule_version >= 1),
+    matched_rule_name TEXT,
+    matched_rule_priority INTEGER CHECK (matched_rule_priority IS NULL OR matched_rule_priority >= 1),
+    decision TEXT CHECK (decision IS NULL OR decision IN ('keep', 'exclude')),
+    evaluated_at_ms INTEGER NOT NULL CHECK (evaluated_at_ms >= 0),
+    PRIMARY KEY (run_id, entry_id),
+    CHECK (
+      (
+        status = 'matched'
+        AND matched_rule_id IS NOT NULL
+        AND length(matched_rule_id) > 0
+        AND matched_rule_version IS NOT NULL
+        AND matched_rule_name IS NOT NULL
+        AND length(matched_rule_name) > 0
+        AND matched_rule_priority IS NOT NULL
+        AND decision IS NOT NULL
+      )
+      OR
+      (
+        status = 'unmatched'
+        AND matched_rule_id IS NULL
+        AND matched_rule_version IS NULL
+        AND matched_rule_name IS NULL
+        AND matched_rule_priority IS NULL
+        AND decision IS NULL
+      )
+    )
+  )
+  `,
+  `
+  CREATE INDEX rule_evaluation_items_entry_history_idx
+    ON rule_evaluation_items(entry_id, evaluated_at_ms DESC, run_id DESC)
+  `,
+  `
+  CREATE TABLE entry_rule_decisions (
+    entry_id TEXT PRIMARY KEY REFERENCES entries(id) ON DELETE CASCADE,
+    evaluated_revision_id TEXT NOT NULL REFERENCES entry_revisions(id) ON DELETE CASCADE,
+    evaluated_index_generation TEXT NOT NULL CHECK (length(evaluated_index_generation) > 0),
+    evaluated_rule_set_version INTEGER NOT NULL CHECK (evaluated_rule_set_version >= 1),
+    rule_id TEXT NOT NULL CHECK (length(rule_id) > 0),
+    rule_version INTEGER NOT NULL CHECK (rule_version >= 1),
+    query_version INTEGER NOT NULL CHECK (query_version = 1),
+    decision TEXT NOT NULL CHECK (decision IN ('keep', 'exclude')),
+    run_id TEXT NOT NULL,
+    decided_at_ms INTEGER NOT NULL CHECK (decided_at_ms >= 0),
+    FOREIGN KEY (run_id, entry_id)
+      REFERENCES rule_evaluation_items(run_id, entry_id)
+      ON DELETE CASCADE
+  )
+  `,
+  `
+  CREATE TABLE pending_rule_evaluations (
+    entry_id TEXT PRIMARY KEY REFERENCES entries(id) ON DELETE CASCADE,
+    current_revision_id TEXT NOT NULL REFERENCES entry_revisions(id) ON DELETE CASCADE,
+    status TEXT NOT NULL CHECK (status IN ('pending', 'failed')),
+    last_run_id TEXT REFERENCES rule_evaluation_runs(id) ON DELETE SET NULL,
+    last_error_code TEXT,
+    last_error_message TEXT,
+    queued_at_ms INTEGER NOT NULL CHECK (queued_at_ms >= 0),
+    updated_at_ms INTEGER NOT NULL CHECK (updated_at_ms >= queued_at_ms),
+    CHECK (
+      (
+        status = 'pending'
+        AND last_run_id IS NULL
+        AND last_error_code IS NULL
+        AND last_error_message IS NULL
+      )
+      OR
+      (
+        status = 'failed'
+        AND last_run_id IS NOT NULL
+        AND last_error_code IS NOT NULL
+        AND length(last_error_code) > 0
+        AND last_error_message IS NOT NULL
+        AND length(last_error_message) > 0
+      )
+    )
+  )
+  `,
+  `
+  CREATE INDEX pending_rule_evaluations_status_idx
+    ON pending_rule_evaluations(status, queued_at_ms, entry_id)
+  `,
+  `
+  CREATE TRIGGER rule_evaluation_items_succeeded_run_insert
+  BEFORE INSERT ON rule_evaluation_items
+  WHEN NOT EXISTS (
+    SELECT 1 FROM rule_evaluation_runs
+    WHERE id = NEW.run_id AND status = 'succeeded'
+  )
+  BEGIN
+    SELECT RAISE(ABORT, 'rule evaluation items require a succeeded run');
+  END
+  `,
+  `
+  CREATE TRIGGER rule_evaluation_items_revision_owner_insert
+  BEFORE INSERT ON rule_evaluation_items
+  WHEN NOT EXISTS (
+    SELECT 1 FROM entry_revisions
+    WHERE id = NEW.evaluated_revision_id AND entry_id = NEW.entry_id
+  )
+  BEGIN
+    SELECT RAISE(ABORT, 'rule evaluation item revision owner mismatch');
+  END
+  `,
+  `
+  CREATE TRIGGER entry_rule_decisions_matched_item_insert
+  BEFORE INSERT ON entry_rule_decisions
+  WHEN NOT EXISTS (
+    SELECT 1
+    FROM rule_evaluation_items
+    WHERE run_id = NEW.run_id
+      AND entry_id = NEW.entry_id
+      AND status = 'matched'
+      AND evaluated_revision_id = NEW.evaluated_revision_id
+      AND evaluated_index_generation = NEW.evaluated_index_generation
+      AND rule_set_version = NEW.evaluated_rule_set_version
+      AND matched_rule_id = NEW.rule_id
+      AND matched_rule_version = NEW.rule_version
+      AND decision = NEW.decision
+      AND evaluated_at_ms = NEW.decided_at_ms
+  )
+  BEGIN
+    SELECT RAISE(ABORT, 'rule decision audit identity mismatch');
+  END
+  `,
+  `
+  CREATE TRIGGER entry_rule_decisions_matched_item_update
+  BEFORE UPDATE ON entry_rule_decisions
+  WHEN NOT EXISTS (
+    SELECT 1
+    FROM rule_evaluation_items
+    WHERE run_id = NEW.run_id
+      AND entry_id = NEW.entry_id
+      AND status = 'matched'
+      AND evaluated_revision_id = NEW.evaluated_revision_id
+      AND evaluated_index_generation = NEW.evaluated_index_generation
+      AND rule_set_version = NEW.evaluated_rule_set_version
+      AND matched_rule_id = NEW.rule_id
+      AND matched_rule_version = NEW.rule_version
+      AND decision = NEW.decision
+      AND evaluated_at_ms = NEW.decided_at_ms
+  )
+  BEGIN
+    SELECT RAISE(ABORT, 'rule decision audit identity mismatch');
+  END
+  `,
+  `
+  CREATE TRIGGER pending_rule_evaluations_revision_owner_insert
+  BEFORE INSERT ON pending_rule_evaluations
+  WHEN NOT EXISTS (
+    SELECT 1 FROM entry_revisions
+    WHERE id = NEW.current_revision_id AND entry_id = NEW.entry_id AND is_current = 1
+  )
+  BEGIN
+    SELECT RAISE(ABORT, 'pending rule evaluation current revision mismatch');
+  END
+  `,
+  `
+  CREATE TRIGGER pending_rule_evaluations_revision_owner_update
+  BEFORE UPDATE OF entry_id, current_revision_id ON pending_rule_evaluations
+  WHEN NOT EXISTS (
+    SELECT 1 FROM entry_revisions
+    WHERE id = NEW.current_revision_id AND entry_id = NEW.entry_id AND is_current = 1
+  )
+  BEGIN
+    SELECT RAISE(ABORT, 'pending rule evaluation current revision mismatch');
+  END
+  `,
+];
+
 export type SchemaMigration = {
   id: string;
   statements: readonly string[];
@@ -590,4 +891,5 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
   { id: ENTRY_WEB_CONTENT_MIGRATION_ID, statements: ENTRY_WEB_CONTENT_SQL },
   { id: TAG_ORGANIZATION_MIGRATION_ID, statements: TAG_ORGANIZATION_SQL },
   { id: ADVANCED_SEARCH_MIGRATION_ID, statements: ADVANCED_SEARCH_SQL },
+  { id: SAVED_SEARCH_RULE_MIGRATION_ID, statements: SAVED_SEARCH_RULE_SQL },
 ];

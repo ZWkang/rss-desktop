@@ -114,6 +114,7 @@ const nullableHttpUrlSchema = z
 
 export const feedFormatSchema = z.enum(['rss', 'atom', 'json-feed']);
 export const feedFetchStatusSchema = z.enum(['updated', 'unchanged', 'not-modified']);
+export const ruleEvaluationEnqueueStatusSchema = z.enum(['not-needed', 'pending', 'failed-to-enqueue']);
 export const feedErrorCodeSchema = z.enum([
   'FEED_URL_BLOCKED',
   'FEED_REDIRECT_BLOCKED',
@@ -528,6 +529,7 @@ const feedMutationResultSchema = z
     insertedEntryCount: z.number().int().nonnegative(),
     revisedEntryCount: z.number().int().nonnegative(),
     unchangedEntryCount: z.number().int().nonnegative(),
+    ruleEvaluationStatus: ruleEvaluationEnqueueStatusSchema,
   })
   .strict()
   .superRefine((result, context) => {
@@ -551,6 +553,16 @@ const feedMutationResultSchema = z
         code: 'custom',
         message: 'not-modified feed results must correspond exactly to an HTTP 304 response',
         path: ['status'],
+      });
+    }
+    if (
+      (changedCount === 0 && result.ruleEvaluationStatus !== 'not-needed') ||
+      (changedCount > 0 && result.ruleEvaluationStatus === 'not-needed')
+    ) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Rule evaluation enqueue status must reflect changed Entry candidates',
+        path: ['ruleEvaluationStatus'],
       });
     }
   });
@@ -1114,6 +1126,8 @@ export const tagInUseErrorResponseSchema = z
       code: z.literal('TAG_IN_USE'),
       entryAssignmentCount: z.number().int().nonnegative().safe(),
       feedDefaultCount: z.number().int().nonnegative().safe(),
+      savedSearchReferenceCount: z.number().int().nonnegative().safe(),
+      ruleReferenceCount: z.number().int().nonnegative().safe(),
     }),
   })
   .strict();
@@ -1600,6 +1614,663 @@ export const advancedSearchErrorCodeSchema = z.enum([
   'SEARCH_HYBRID_UNAVAILABLE',
   'SEARCH_INDEX_FAILED',
   'SEARCH_INDEX_CORRUPTED',
+]);
+
+const savedEntryQuerySchema = entryQueryV1Schema.refine((query) => query.cursor === undefined, {
+  message: 'Stored Entry queries cannot contain a cursor',
+  path: ['cursor'],
+});
+const ruleEntryQuerySchema = savedEntryQuerySchema.refine(
+  (query) => query.text === null || query.text.retrieval === 'lexical',
+  {
+    message: 'Rules only support lexical or filter-only Entry queries',
+    path: ['text', 'retrieval'],
+  },
+);
+const uniqueRuleIdsSchema = z.array(z.string().min(1)).superRefine((ids, context) => {
+  const seen = new Set<string>();
+  for (const [index, id] of ids.entries()) {
+    if (seen.has(id)) {
+      context.addIssue({ code: 'custom', message: 'Rule ids must be unique', path: [index] });
+    }
+    seen.add(id);
+  }
+});
+const sha256HexSchema = z
+  .string()
+  .length(64)
+  .regex(/^[0-9a-f]{64}$/);
+
+export const savedSearchSchema = z
+  .object({
+    id: z.string().min(1),
+    name: z.string().min(1),
+    version: z.number().int().positive().safe(),
+    query: savedEntryQuerySchema,
+    createdAtMs: unixTimestampMsSchema.safe(),
+    updatedAtMs: unixTimestampMsSchema.safe(),
+  })
+  .strict();
+export const createSavedSearchRequestSchema = z
+  .object({ name: z.string().min(1), query: savedEntryQuerySchema })
+  .strict();
+export const updateSavedSearchRequestSchema = z
+  .object({
+    expectedVersion: z.number().int().positive().safe(),
+    name: z.string().min(1),
+    query: savedEntryQuerySchema,
+  })
+  .strict();
+export const deleteSavedSearchRequestSchema = z
+  .object({ expectedVersion: z.number().int().positive().safe() })
+  .strict();
+export const savedSearchListResponseSchema = z
+  .object({ success: z.literal(true), data: z.object({ savedSearches: z.array(savedSearchSchema) }).strict() })
+  .strict();
+export const savedSearchResponseSchema = z
+  .object({ success: z.literal(true), data: z.object({ savedSearch: savedSearchSchema }).strict() })
+  .strict();
+export const deleteSavedSearchResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: z
+      .object({
+        savedSearchId: z.string().min(1),
+        expectedVersion: z.number().int().positive().safe(),
+      })
+      .strict(),
+  })
+  .strict();
+export const savedSearchExecutionQuerySchema = z
+  .object({
+    limit: z.coerce.number().int().min(1).max(100).optional(),
+    cursor: z.string().min(1).optional(),
+  })
+  .strict();
+export const savedSearchExecutionResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: z
+      .object({
+        savedSearchId: z.string().min(1),
+        savedSearchVersion: z.number().int().positive().safe(),
+        queryVersion: z.literal(1),
+        queryHash: sha256HexSchema,
+        filterHash: sha256HexSchema,
+        indexGeneration: z.string().min(1),
+        hits: z.array(advancedSearchHitSchema),
+        nextCursor: z.string().min(1).nullable(),
+      })
+      .strict()
+      .superRefine((data, context) => {
+        for (const [index, hit] of data.hits.entries()) {
+          if (hit.indexedSource.indexGeneration !== data.indexGeneration) {
+            context.addIssue({
+              code: 'custom',
+              message: 'Saved Search hits must match the response generation',
+              path: ['hits', index, 'indexedSource', 'indexGeneration'],
+            });
+          }
+        }
+      }),
+  })
+  .strict();
+
+export const ruleDecisionSchema = z.enum(['keep', 'exclude']);
+export const ruleSchema = z
+  .object({
+    id: z.string().min(1),
+    name: z.string().min(1),
+    version: z.number().int().positive().safe(),
+    priority: z.number().int().positive().safe(),
+    enabled: z.boolean(),
+    decision: ruleDecisionSchema,
+    query: ruleEntryQuerySchema,
+    createdAtMs: unixTimestampMsSchema.safe(),
+    updatedAtMs: unixTimestampMsSchema.safe(),
+  })
+  .strict();
+export const ruleSetStateSchema = z
+  .object({
+    version: z.number().int().positive().safe(),
+    updatedAtMs: unixTimestampMsSchema.safe(),
+  })
+  .strict();
+export const createRuleRequestSchema = z
+  .object({
+    name: z.string().min(1),
+    priority: z.number().int().positive().safe(),
+    enabled: z.boolean(),
+    decision: ruleDecisionSchema,
+    query: ruleEntryQuerySchema,
+  })
+  .strict();
+export const updateRuleRequestSchema = createRuleRequestSchema
+  .extend({ expectedVersion: z.number().int().positive().safe() })
+  .strict();
+export const deleteRuleRequestSchema = z.object({ expectedVersion: z.number().int().positive().safe() }).strict();
+export const ruleReorderRequestSchema = z
+  .object({
+    expectedRuleSetVersion: z.number().int().positive().safe(),
+    ruleIds: uniqueRuleIdsSchema,
+  })
+  .strict();
+export const ruleListResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: z.object({ rules: z.array(ruleSchema), ruleSet: ruleSetStateSchema }).strict(),
+  })
+  .strict();
+export const ruleResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: z.object({ rule: ruleSchema, ruleSet: ruleSetStateSchema }).strict(),
+  })
+  .strict();
+export const deleteRuleResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: z
+      .object({
+        ruleId: z.string().min(1),
+        expectedVersion: z.number().int().positive().safe(),
+        ruleSet: ruleSetStateSchema,
+      })
+      .strict(),
+  })
+  .strict();
+export const ruleReorderResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: z.object({ rules: z.array(ruleSchema), ruleSet: ruleSetStateSchema }).strict(),
+  })
+  .strict();
+
+export const ruleEvaluationTargetSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('entry-ids'), entryIds: uniqueEntryIdsSchema }).strict(),
+  z.object({ kind: z.literal('all-entries') }).strict(),
+]);
+export const ruleEvaluationTextTraceSchema = z
+  .object({
+    retrieval: z.literal('lexical'),
+    matched: z.boolean(),
+    bm25: z.number().finite().nullable(),
+    matchedFields: z.array(searchFieldSchema),
+    excerpt: advancedSearchExcerptSchema.nullable(),
+  })
+  .strict()
+  .superRefine((trace, context) => {
+    if (trace.matched !== (trace.bm25 !== null)) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Lexical matched state must agree with bm25 evidence',
+        path: ['matched'],
+      });
+    }
+    if (!trace.matched && (trace.matchedFields.length !== 0 || trace.excerpt !== null)) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Unmatched lexical traces cannot contain matched evidence',
+        path: ['matchedFields'],
+      });
+    }
+    if (trace.matched && trace.matchedFields.length === 0) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Matched lexical traces require at least one matched field',
+        path: ['matchedFields'],
+      });
+    }
+  });
+export const evaluatedRuleSchema = z
+  .object({
+    ruleId: z.string().min(1),
+    ruleVersion: z.number().int().positive().safe(),
+    name: z.string().min(1),
+    priority: z.number().int().positive().safe(),
+    queryVersion: z.literal(1),
+    matched: z.boolean(),
+    queryTrace: z
+      .object({
+        text: ruleEvaluationTextTraceSchema.nullable(),
+        filter: entryFilterTraceSchema.nullable(),
+      })
+      .strict(),
+  })
+  .strict();
+const evaluatedRulesSchema = z.array(evaluatedRuleSchema).superRefine((rules, context) => {
+  const ids = new Set<string>();
+  let matchedIndex = -1;
+  for (const [index, rule] of rules.entries()) {
+    if (ids.has(rule.ruleId)) {
+      context.addIssue({ code: 'custom', message: 'Evaluated Rule ids must be unique', path: [index, 'ruleId'] });
+    }
+    ids.add(rule.ruleId);
+    if (index > 0 && rules[index - 1]!.priority >= rule.priority) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Evaluated Rules must use ascending unique priorities',
+        path: [index, 'priority'],
+      });
+    }
+    if (rule.matched) {
+      matchedIndex = index;
+    }
+  }
+  if (matchedIndex >= 0 && matchedIndex !== rules.length - 1) {
+    context.addIssue({
+      code: 'custom',
+      message: 'Rule evaluation must stop at the first match',
+      path: [matchedIndex, 'matched'],
+    });
+  }
+});
+export const matchedRuleSnapshotSchema = z
+  .object({
+    ruleId: z.string().min(1),
+    ruleVersion: z.number().int().positive().safe(),
+    name: z.string().min(1),
+    priority: z.number().int().positive().safe(),
+  })
+  .strict();
+const ruleEvaluationItemIdentitySchema = z.object({
+  entryId: z.string().min(1),
+  evaluatedRevisionId: z.string().min(1),
+  evaluatedIndexGeneration: z.string().min(1),
+  ruleSetVersion: z.number().int().positive().safe(),
+  evaluatedRules: evaluatedRulesSchema,
+  evaluatedAtMs: unixTimestampMsSchema.safe(),
+});
+export const ruleEvaluationItemSchema = z.discriminatedUnion('status', [
+  ruleEvaluationItemIdentitySchema
+    .extend({
+      status: z.literal('matched'),
+      matchedRule: matchedRuleSnapshotSchema,
+      decision: ruleDecisionSchema,
+    })
+    .strict()
+    .superRefine((item, context) => {
+      const matched = item.evaluatedRules.at(-1);
+      if (
+        matched?.matched !== true ||
+        matched.ruleId !== item.matchedRule.ruleId ||
+        matched.ruleVersion !== item.matchedRule.ruleVersion ||
+        matched.priority !== item.matchedRule.priority
+      ) {
+        context.addIssue({
+          code: 'custom',
+          message: 'Matched Rule snapshot must identify the terminal evaluated Rule',
+          path: ['matchedRule'],
+        });
+      }
+    }),
+  ruleEvaluationItemIdentitySchema
+    .extend({
+      status: z.literal('unmatched'),
+    })
+    .strict()
+    .refine((item) => item.evaluatedRules.every((rule) => !rule.matched), {
+      message: 'Unmatched items cannot contain a matched Rule',
+      path: ['evaluatedRules'],
+    }),
+]);
+export const ruleEvaluationPreviewRequestSchema = z
+  .object({
+    target: ruleEvaluationTargetSchema,
+    limit: z.number().int().min(1).max(100).default(50),
+    cursor: z.string().min(1).optional(),
+  })
+  .strict();
+export const ruleEvaluationPreviewCursorPayloadSchema = z
+  .object({
+    version: z.literal(1),
+    targetHash: sha256HexSchema,
+    inputSnapshotHash: sha256HexSchema,
+    ruleSetVersion: z.number().int().positive().safe(),
+    indexGeneration: z.string().min(1),
+    lastCreatedAtMs: unixTimestampMsSchema.safe(),
+    lastEntryId: z.string().min(1),
+  })
+  .strict();
+const ruleEvaluationSummarySchema = z
+  .object({
+    candidateCount: z.number().int().nonnegative().safe(),
+    matchedCount: z.number().int().nonnegative().safe(),
+    keepCount: z.number().int().nonnegative().safe(),
+    excludeCount: z.number().int().nonnegative().safe(),
+    unmatchedCount: z.number().int().nonnegative().safe(),
+  })
+  .strict()
+  .superRefine((summary, context) => {
+    if (
+      summary.matchedCount !== summary.keepCount + summary.excludeCount ||
+      summary.candidateCount !== summary.matchedCount + summary.unmatchedCount
+    ) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Rule evaluation counts must describe one result per candidate',
+        path: ['candidateCount'],
+      });
+    }
+  });
+export const ruleEvaluationPreviewResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: ruleEvaluationSummarySchema
+      .extend({
+        target: ruleEvaluationTargetSchema,
+        ruleSetVersion: z.number().int().positive().safe(),
+        queryVersions: z.tuple([z.literal(1)]),
+        indexGeneration: z.string().min(1),
+        inputSnapshotHash: sha256HexSchema,
+        items: z.array(ruleEvaluationItemSchema),
+        nextCursor: z.string().min(1).nullable(),
+      })
+      .strict()
+      .superRefine((data, context) => {
+        if (data.items.length > data.candidateCount) {
+          context.addIssue({
+            code: 'custom',
+            message: 'Preview page cannot exceed the candidate count',
+            path: ['items'],
+          });
+        }
+        if (data.target.kind === 'entry-ids' && data.candidateCount !== data.target.entryIds.length) {
+          context.addIssue({
+            code: 'custom',
+            message: 'Explicit preview targets require one candidate per requested Entry',
+            path: ['candidateCount'],
+          });
+        }
+        const entryIds = new Set<string>();
+        for (const [index, item] of data.items.entries()) {
+          if (entryIds.has(item.entryId)) {
+            context.addIssue({
+              code: 'custom',
+              message: 'Preview items must identify unique Entries',
+              path: ['items', index, 'entryId'],
+            });
+          }
+          entryIds.add(item.entryId);
+          if (item.ruleSetVersion !== data.ruleSetVersion || item.evaluatedIndexGeneration !== data.indexGeneration) {
+            context.addIssue({
+              code: 'custom',
+              message: 'Preview items must match the preview snapshot identity',
+              path: ['items', index],
+            });
+          }
+          if (data.target.kind === 'entry-ids' && !data.target.entryIds.includes(item.entryId)) {
+            context.addIssue({
+              code: 'custom',
+              message: 'Preview items must belong to the requested target',
+              path: ['items', index, 'entryId'],
+            });
+          }
+        }
+      }),
+  })
+  .strict();
+
+export const ruleEvaluationRunTriggerSchema = z.enum(['feed-change', 'manual-apply', 'history-replay']);
+const ruleEvaluationRunIdentitySchema = z.object({
+  id: z.string().min(1),
+  trigger: ruleEvaluationRunTriggerSchema,
+  target: ruleEvaluationTargetSchema,
+  idempotencyKey: z.string().min(1),
+  inputHash: sha256HexSchema,
+  retryOfRunId: z.string().min(1).nullable(),
+  ruleSetVersion: z.number().int().positive().safe(),
+  indexGeneration: z.string().min(1),
+  queryVersions: z.tuple([z.literal(1)]),
+  startedAtMs: unixTimestampMsSchema.safe(),
+  completedAtMs: unixTimestampMsSchema.safe(),
+});
+export const ruleEvaluationRunSchema = z
+  .discriminatedUnion('status', [
+    ruleEvaluationRunIdentitySchema
+      .merge(ruleEvaluationSummarySchema)
+      .extend({
+        status: z.literal('succeeded'),
+        error: z.null(),
+      })
+      .strict(),
+    ruleEvaluationRunIdentitySchema
+      .extend({
+        status: z.literal('failed'),
+        candidateCount: z.null(),
+        matchedCount: z.null(),
+        keepCount: z.null(),
+        excludeCount: z.null(),
+        unmatchedCount: z.null(),
+        error: z.object({ code: z.string().min(1), message: z.string().min(1) }).strict(),
+      })
+      .strict(),
+  ])
+  .superRefine((run, context) => {
+    if (run.completedAtMs < run.startedAtMs) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Rule evaluation completion cannot precede its start',
+        path: ['completedAtMs'],
+      });
+    }
+    if (
+      (run.target.kind === 'all-entries' && run.trigger !== 'history-replay') ||
+      (run.target.kind === 'entry-ids' && run.trigger === 'history-replay')
+    ) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Rule evaluation trigger must match its target kind',
+        path: ['trigger'],
+      });
+    }
+    if (run.trigger === 'feed-change' && run.retryOfRunId !== null) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Automatic Rule evaluation runs cannot be explicit retries',
+        path: ['retryOfRunId'],
+      });
+    }
+    if (
+      run.status === 'succeeded' &&
+      run.target.kind === 'entry-ids' &&
+      run.candidateCount !== run.target.entryIds.length
+    ) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Explicit Rule evaluation runs require one candidate per requested Entry',
+        path: ['candidateCount'],
+      });
+    }
+  });
+export const ruleEvaluationApplyRequestSchema = z
+  .object({
+    target: ruleEvaluationTargetSchema,
+    idempotencyKey: z.string().min(1),
+    retryOfRunId: z.string().min(1).optional(),
+  })
+  .strict();
+export const ruleEvaluationRunResponseSchema = z
+  .object({ success: z.literal(true), data: z.object({ run: ruleEvaluationRunSchema }).strict() })
+  .strict();
+export const ruleEvaluationHistoryQuerySchema = z
+  .object({
+    limit: z.coerce.number().int().min(1).max(100).default(50),
+    cursor: z.string().min(1).optional(),
+  })
+  .strict();
+export const ruleEvaluationHistoryResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: z
+      .object({
+        runs: z.array(ruleEvaluationRunSchema),
+        nextCursor: z.string().min(1).nullable(),
+      })
+      .strict(),
+  })
+  .strict();
+export const ruleEvaluationRunDetailResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: z
+      .object({
+        run: ruleEvaluationRunSchema,
+        items: z.array(ruleEvaluationItemSchema),
+      })
+      .strict()
+      .superRefine((data, context) => {
+        if (data.run.status === 'failed') {
+          if (data.items.length !== 0) {
+            context.addIssue({
+              code: 'custom',
+              message: 'Failed Rule runs cannot contain audit items',
+              path: ['items'],
+            });
+          }
+          return;
+        }
+        const entryIds = new Set<string>();
+        let matchedCount = 0;
+        let keepCount = 0;
+        let excludeCount = 0;
+        let unmatchedCount = 0;
+        for (const [index, item] of data.items.entries()) {
+          if (entryIds.has(item.entryId)) {
+            context.addIssue({
+              code: 'custom',
+              message: 'Rule evaluation detail items must identify unique Entries',
+              path: ['items', index, 'entryId'],
+            });
+          }
+          entryIds.add(item.entryId);
+          if (
+            item.ruleSetVersion !== data.run.ruleSetVersion ||
+            item.evaluatedIndexGeneration !== data.run.indexGeneration ||
+            item.evaluatedAtMs < data.run.startedAtMs ||
+            item.evaluatedAtMs > data.run.completedAtMs ||
+            (data.run.target.kind === 'entry-ids' && !data.run.target.entryIds.includes(item.entryId))
+          ) {
+            context.addIssue({
+              code: 'custom',
+              message: 'Rule evaluation detail item does not belong to the run snapshot',
+              path: ['items', index],
+            });
+          }
+          if (item.status === 'matched') {
+            matchedCount += 1;
+            if (item.decision === 'keep') keepCount += 1;
+            else excludeCount += 1;
+          } else {
+            unmatchedCount += 1;
+          }
+        }
+        if (
+          data.items.length > data.run.candidateCount ||
+          matchedCount > data.run.matchedCount ||
+          keepCount > data.run.keepCount ||
+          excludeCount > data.run.excludeCount ||
+          unmatchedCount > data.run.unmatchedCount
+        ) {
+          context.addIssue({
+            code: 'custom',
+            message: 'Rule evaluation detail exceeds the run summary',
+            path: ['items'],
+          });
+        }
+      }),
+  })
+  .strict();
+
+export const ruleDecisionSchemaRecord = z
+  .object({
+    entryId: z.string().min(1),
+    evaluatedRevisionId: z.string().min(1),
+    evaluatedIndexGeneration: z.string().min(1),
+    evaluatedRuleSetVersion: z.number().int().positive().safe(),
+    ruleId: z.string().min(1),
+    ruleVersion: z.number().int().positive().safe(),
+    queryVersion: z.literal(1),
+    decision: ruleDecisionSchema,
+    runId: z.string().min(1),
+    decidedAtMs: unixTimestampMsSchema.safe(),
+  })
+  .strict();
+export const ruleDecisionStatusSchema = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('unevaluated'), entryId: z.string().min(1) }).strict(),
+  z
+    .object({
+      status: z.literal('pending'),
+      entryId: z.string().min(1),
+      revisionId: z.string().min(1),
+      queuedAtMs: unixTimestampMsSchema.safe(),
+    })
+    .strict(),
+  z
+    .object({
+      status: z.literal('failed'),
+      entryId: z.string().min(1),
+      runId: z.string().min(1),
+      code: z.string().min(1),
+      message: z.string().min(1),
+    })
+    .strict(),
+  z
+    .object({
+      status: z.literal('unmatched'),
+      entryId: z.string().min(1),
+      runId: z.string().min(1),
+      evaluatedAtMs: unixTimestampMsSchema.safe(),
+    })
+    .strict(),
+  z
+    .object({
+      status: z.literal('current'),
+      entryId: z.string().min(1),
+      decision: ruleDecisionSchemaRecord,
+    })
+    .strict()
+    .refine((value) => value.entryId === value.decision.entryId, {
+      message: 'Current Rule decision must belong to the requested Entry',
+      path: ['decision', 'entryId'],
+    }),
+  z
+    .object({
+      status: z.literal('stale'),
+      entryId: z.string().min(1),
+      decision: ruleDecisionSchemaRecord,
+    })
+    .strict()
+    .refine((value) => value.entryId === value.decision.entryId, {
+      message: 'Stale Rule decision must belong to the requested Entry',
+      path: ['decision', 'entryId'],
+    }),
+]);
+export const ruleDecisionStatusResponseSchema = z
+  .object({ success: z.literal(true), data: ruleDecisionStatusSchema })
+  .strict();
+
+export const savedSearchActionResultSchema = z.union([
+  savedSearchListResponseSchema,
+  savedSearchResponseSchema,
+  deleteSavedSearchResponseSchema,
+  savedSearchExecutionResponseSchema,
+  apiErrorResponseSchema,
+]);
+export const ruleActionResultSchema = z.union([
+  ruleListResponseSchema,
+  ruleResponseSchema,
+  deleteRuleResponseSchema,
+  ruleReorderResponseSchema,
+  apiErrorResponseSchema,
+]);
+export const ruleEvaluationActionResultSchema = z.union([
+  ruleEvaluationPreviewResponseSchema,
+  ruleEvaluationRunResponseSchema,
+  ruleEvaluationHistoryResponseSchema,
+  ruleEvaluationRunDetailResponseSchema,
+  ruleDecisionStatusResponseSchema,
+  apiErrorResponseSchema,
 ]);
 
 export function normalizeEntryQueryText(value: string): string {
@@ -2241,6 +2912,7 @@ export type FeedEntriesQuery = z.infer<typeof feedEntriesQuerySchema>;
 export type FeedEntriesResponse = z.infer<typeof feedEntriesResponseSchema>;
 export type FeedErrorCode = z.infer<typeof feedErrorCodeSchema>;
 export type FeedFetchStatus = z.infer<typeof feedFetchStatusSchema>;
+export type RuleEvaluationEnqueueStatus = z.infer<typeof ruleEvaluationEnqueueStatusSchema>;
 export type FeedFormat = z.infer<typeof feedFormatSchema>;
 export type FeedLastError = z.infer<typeof feedLastErrorSchema>;
 export type FeedListResponse = z.infer<typeof feedListResponseSchema>;
@@ -2369,6 +3041,47 @@ export type AdvancedSearchStatusActionResult = z.infer<typeof advancedSearchStat
 export type AdvancedSearchRebuildActionResult = z.infer<typeof advancedSearchRebuildActionResultSchema>;
 export type AdvancedSearchCursorPayload = z.infer<typeof advancedSearchCursorPayloadSchema>;
 export type AdvancedSearchErrorCode = z.infer<typeof advancedSearchErrorCodeSchema>;
+export type SavedSearch = z.infer<typeof savedSearchSchema>;
+export type CreateSavedSearchRequest = z.infer<typeof createSavedSearchRequestSchema>;
+export type UpdateSavedSearchRequest = z.infer<typeof updateSavedSearchRequestSchema>;
+export type DeleteSavedSearchRequest = z.infer<typeof deleteSavedSearchRequestSchema>;
+export type SavedSearchListResponse = z.infer<typeof savedSearchListResponseSchema>;
+export type SavedSearchResponse = z.infer<typeof savedSearchResponseSchema>;
+export type DeleteSavedSearchResponse = z.infer<typeof deleteSavedSearchResponseSchema>;
+export type SavedSearchExecutionQuery = z.infer<typeof savedSearchExecutionQuerySchema>;
+export type SavedSearchExecutionResponse = z.infer<typeof savedSearchExecutionResponseSchema>;
+export type SavedSearchActionResult = z.infer<typeof savedSearchActionResultSchema>;
+export type RuleDecision = z.infer<typeof ruleDecisionSchema>;
+export type Rule = z.infer<typeof ruleSchema>;
+export type RuleSetState = z.infer<typeof ruleSetStateSchema>;
+export type CreateRuleRequest = z.infer<typeof createRuleRequestSchema>;
+export type UpdateRuleRequest = z.infer<typeof updateRuleRequestSchema>;
+export type DeleteRuleRequest = z.infer<typeof deleteRuleRequestSchema>;
+export type RuleReorderRequest = z.infer<typeof ruleReorderRequestSchema>;
+export type RuleListResponse = z.infer<typeof ruleListResponseSchema>;
+export type RuleResponse = z.infer<typeof ruleResponseSchema>;
+export type DeleteRuleResponse = z.infer<typeof deleteRuleResponseSchema>;
+export type RuleReorderResponse = z.infer<typeof ruleReorderResponseSchema>;
+export type RuleActionResult = z.infer<typeof ruleActionResultSchema>;
+export type RuleEvaluationTarget = z.infer<typeof ruleEvaluationTargetSchema>;
+export type RuleEvaluationTextTrace = z.infer<typeof ruleEvaluationTextTraceSchema>;
+export type EvaluatedRule = z.infer<typeof evaluatedRuleSchema>;
+export type MatchedRuleSnapshot = z.infer<typeof matchedRuleSnapshotSchema>;
+export type RuleEvaluationItem = z.infer<typeof ruleEvaluationItemSchema>;
+export type RuleEvaluationPreviewRequest = z.infer<typeof ruleEvaluationPreviewRequestSchema>;
+export type RuleEvaluationPreviewCursorPayload = z.infer<typeof ruleEvaluationPreviewCursorPayloadSchema>;
+export type RuleEvaluationPreviewResponse = z.infer<typeof ruleEvaluationPreviewResponseSchema>;
+export type RuleEvaluationRunTrigger = z.infer<typeof ruleEvaluationRunTriggerSchema>;
+export type RuleEvaluationRun = z.infer<typeof ruleEvaluationRunSchema>;
+export type RuleEvaluationApplyRequest = z.infer<typeof ruleEvaluationApplyRequestSchema>;
+export type RuleEvaluationRunResponse = z.infer<typeof ruleEvaluationRunResponseSchema>;
+export type RuleEvaluationHistoryQuery = z.infer<typeof ruleEvaluationHistoryQuerySchema>;
+export type RuleEvaluationHistoryResponse = z.infer<typeof ruleEvaluationHistoryResponseSchema>;
+export type RuleEvaluationRunDetailResponse = z.infer<typeof ruleEvaluationRunDetailResponseSchema>;
+export type RuleDecisionRecord = z.infer<typeof ruleDecisionSchemaRecord>;
+export type RuleDecisionStatus = z.infer<typeof ruleDecisionStatusSchema>;
+export type RuleDecisionStatusResponse = z.infer<typeof ruleDecisionStatusResponseSchema>;
+export type RuleEvaluationActionResult = z.infer<typeof ruleEvaluationActionResultSchema>;
 export type ReadingCounts = z.infer<typeof readingCountsSchema>;
 export type ReadingCountsResponse = z.infer<typeof readingCountsResponseSchema>;
 export type ReadingCountsActionResult = z.infer<typeof readingCountsActionResultSchema>;
