@@ -1,2 +1,10 @@
-{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `python3 .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
-{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"检查公网发布、提交身份、本机路径与 Git 历史卫生。"}
+{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"实施和提交前检查公网内容、身份、路径与历史卫生。"}
+{"file":".trellis/spec/shared/index.md","reason":"遵守跨包边界、错误显式暴露、远程内容与桌面安全链路。"}
+{"file":".trellis/spec/shared/conditional-fetch-diagnostics.md","reason":"复用逐跳公网地址与稳定抓取诊断模式，不复用 Feed 错误命名。"}
+{"file":".trellis/spec/guides/code-reuse-thinking-guide.md","reason":"新增 content 契约、错误与 fetcher 前先复用公共地址和响应结构。"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"规划 contracts、server、HTTP、IPC 与 Desktop action 的完整数据流。"}
+{"file":".trellis/spec/contracts/backend/index.md","reason":"新增严格 content snapshot/state/detail 生产者契约。"}
+{"file":".trellis/spec/contracts/frontend/index.md","reason":"Desktop action 必须解析共享 schema 并核对 Entry 归属。"}
+{"file":".trellis/spec/server/backend/index.md","reason":"落实 migration 011、短事务、路由注入和真实 SQLite/HTTP 测试。"}
+{"file":".trellis/spec/desktop/frontend/index.md","reason":"独立 content IPC/action，不泄漏 sidecar 能力或创建不可用 UI。"}
+{"file":".trellis/tasks/07-23-p3-web-content-extraction/research/extractor-and-security-boundary.md","reason":"使用 Readability/jsdom/DOMPurify 时遵守零脚本、零子资源与受控 fetch 边界。"}
