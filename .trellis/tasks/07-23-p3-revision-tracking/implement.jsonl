@@ -1,2 +1,10 @@
-{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `python3 .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
-{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"检查公网发布、提交身份、本机路径与 Git 历史卫生。"}
+{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"实现与提交前执行公网仓库身份、路径、内容和历史门禁。"}
+{"file":".trellis/spec/shared/index.md","reason":"遵守跨包契约、显式失败、设计源文件只读与全仓质量门。"}
+{"file":".trellis/spec/server/backend/index.md","reason":"遵守 Server 路由、SQLite migration、事务和真实临时库测试入口。"}
+{"file":".trellis/spec/server/index.md","reason":"遵守 Feed 写事务、migration 顺序、search projection 一致性与启动失败语义。"}
+{"file":".trellis/spec/contracts/backend/index.md","reason":"revision 与刷新计数跨边界结构由 Zod schema 单一拥有。"}
+{"file":".trellis/spec/contracts/frontend/index.md","reason":"Desktop action 必须解析并绑定 revision 响应与请求 identity。"}
+{"file":".trellis/spec/desktop/frontend/index.md","reason":"Revision Dialog 复用现有 primitive，并保持 Renderer、IPC 与打包验证边界。"}
+{"file":".trellis/spec/shared/local-search.md","reason":"修订必须同事务更新 current Entry 与六字段搜索投影并保持严格完整性。"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"跟踪 Feed、SQLite、HTTP、IPC、action 与 Dialog 的完整数据流。"}
+{"file":".trellis/spec/guides/code-reuse-thinking-guide.md","reason":"复用共享 schema、HTML 文本提取、HTTP error 与现有 UI primitive。"}

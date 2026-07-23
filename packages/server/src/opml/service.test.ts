@@ -128,8 +128,15 @@ function persistStubFeed(
     },
     [],
     { folderPath, validators: { etag: null, lastModified: null } },
-  );
-  return { feed, status: 'unchanged', checkedAtMs: now, insertedEntryCount: 0 };
+  ).feed;
+  return {
+    feed,
+    status: 'unchanged',
+    checkedAtMs: now,
+    insertedEntryCount: 0,
+    revisedEntryCount: 0,
+    unchangedEntryCount: 0,
+  };
 }
 
 describe('opml service preview', () => {
@@ -237,7 +244,7 @@ describe('opml service preview', () => {
     const preview = opmlService.preview(`<opml version="2.0"><body>
       <outline text="A" xmlUrl="${baseUrl}/feed-a" /></body></opml>`);
     expect(preview.items[0]?.status).toBe('duplicate');
-    expect(preview.items[0]?.existingFeedId).toBe(created.id);
+    expect(preview.items[0]?.existingFeedId).toBe(created.feed.id);
   });
 });
 
@@ -320,8 +327,15 @@ describe('opml service import', () => {
           },
         ],
         { folderPath: options?.folderPath, validators: { etag: null, lastModified: null } },
-      );
-      return { feed, status: 'updated', checkedAtMs: now, insertedEntryCount: 1 };
+      ).feed;
+      return {
+        feed,
+        status: 'updated',
+        checkedAtMs: now,
+        insertedEntryCount: 1,
+        revisedEntryCount: 0,
+        unchangedEntryCount: 0,
+      };
     });
 
     const result = await importingService.import(`<opml version="2.0"><body>

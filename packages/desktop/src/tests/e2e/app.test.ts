@@ -60,8 +60,12 @@ test.describe.serial('packaged local application', () => {
     expect(sidebarBrandBox?.y).toBeGreaterThanOrEqual(36);
     expect(titlebarContentBox?.x).toBeGreaterThanOrEqual(84);
     await expect(page.getByRole('heading', { level: 2, name: '还没有可阅读的条目' })).toBeVisible();
+    await page.getByRole('button', { name: '设置' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: '设置' })).toBeVisible();
     await expect(page.getByTestId('app-version')).toHaveText(`v${packageJson.version}`);
     await expect(page.getByTestId('app-platform')).toHaveText('macOS');
+    await page.getByRole('link', { name: '返回' }).click();
+    await expect(page.getByRole('heading', { level: 2, name: '还没有可阅读的条目' })).toBeVisible();
     await expect(page.getByRole('textbox', { name: '网站或 Feed URL' })).toHaveCount(0);
     expect(existsSync(path.join(userDataDirectory, 'agent-collab.sqlite'))).toBe(true);
     await page.getByRole('button', { name: '全部来源 0' }).click();

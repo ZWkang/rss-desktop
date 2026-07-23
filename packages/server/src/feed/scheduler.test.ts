@@ -426,6 +426,8 @@ function refreshResult(feedId: string, checkedAtMs: number): RefreshFeedResponse
     status: 'unchanged',
     checkedAtMs,
     insertedEntryCount: 0,
+    revisedEntryCount: 0,
+    unchangedEntryCount: 0,
   };
 }
 
