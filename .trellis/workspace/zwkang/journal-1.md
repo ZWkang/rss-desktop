@@ -795,3 +795,37 @@
 ### Next Steps
 
 - None - task complete
+
+
+## Session 22: Reader workspace 三栏统一 ScrollArea + spec 沉淀
+
+**Date**: 2026-07-23
+**Task**: Reader workspace 三栏统一 ScrollArea + spec 沉淀
+**Package**: desktop
+**Branch**: `main`
+
+### Summary
+
+把 feed-workspace.tsx 内 5 处 overflow-y-auto (sidebar / timeline / article / sources-mgmt / source-detail) 统一替换为 shadcn ScrollArea (Radix Viewport)。新增 components/ui/scroll-area.tsx 时 additive 扩展 viewportRef / viewportClassName / viewportProps 三 prop,不改 shadcn base 样式;timeline scrollContainerRef 挂到 Viewport,scrollTop / IntersectionObserver 语义等价,157 workspace 测试零改测通过。追加 .trellis/spec/desktop/frontend/index.md '滚动容器规范' 段,固定 renderer 层新增滚动容器一律走 ScrollArea 约束。ResizeObserver 最小 mock 加到 tests/unit/setup.ts。5 处 dialog 内 max-h-* 场景保留原生,均加代码注释例外说明。check:residue pre/post commit 双绿,typecheck + test + lint 全绿。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `7e00f22` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
