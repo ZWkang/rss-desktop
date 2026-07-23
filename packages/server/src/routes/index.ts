@@ -2,6 +2,7 @@ import type { ServiceIndexResponse } from '@agent-collab/contracts';
 import { Hono } from 'hono';
 
 import { createHealthRoutes } from './health';
+import { createEntryContentRoutes } from './content';
 import { createEntryRoutes } from './entries';
 import { createFeedDiscoveryRoutes } from './feed-discovery';
 import { createFeedRoutes } from './feeds';
@@ -13,6 +14,7 @@ import { createReadingDataRoutes } from './reading-data';
 import { createEntryRevisionRoutes } from './revisions';
 import { createSearchRoutes } from './search';
 import type { FolderRepository } from '../db/folder-repository';
+import type { ContentService } from '../content/service';
 import type { FeedDiscoveryService } from '../feed/discovery-service';
 import type { FeedService } from '../feed/service';
 import { createFolderService } from '../folder/service';
@@ -26,6 +28,7 @@ import type { AppBindings, ServerConfig } from '../types';
 
 export function createApiRoutes(
   config: ServerConfig,
+  contentService: ContentService,
   feedDiscoveryService: FeedDiscoveryService,
   feedService: FeedService,
   folderRepository: FolderRepository,
@@ -50,6 +53,8 @@ export function createApiRoutes(
           '/api/feed-discovery',
           '/api/feeds',
           '/api/entries',
+          '/api/entries/:entryId/content',
+          '/api/entries/:entryId/content/extraction',
           '/api/entries/:entryId/revisions',
           '/api/entries/:entryId/revisions/:revisionId',
           '/api/folders',
@@ -84,6 +89,7 @@ export function createApiRoutes(
   routes.route('/feeds', createFeedRoutes(feedService));
   routes.route('/feeds', createFeedFolderRoutes(folderService));
   routes.route('/entries', createEntryRoutes(feedService));
+  routes.route('/entries', createEntryContentRoutes(contentService));
   routes.route('/entries', createEntryRevisionRoutes(revisionService));
   routes.route('/folders', createFolderRoutes(folderService));
   routes.route('/media', createMediaRoutes(mediaService));

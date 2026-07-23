@@ -2,7 +2,9 @@ import { apiErrorResponseSchema, healthResponseSchema, serviceIndexResponseSchem
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
 import { createApp } from './app';
+import { createContentService } from './content/service';
 import { createDatabase, type AgentCollabDatabase } from './db/client';
+import { createContentRepository } from './db/content-repository';
 import { createFeedRepository } from './db/feed-repository';
 import { createFolderRepository, type FolderRepository } from './db/folder-repository';
 import { createReadingRepository } from './db/reading-repository';
@@ -69,6 +71,7 @@ function createTestApp(config: ServerConfig = testConfig) {
   return createApp({
     config,
     logger: noopLogger,
+    contentService: createContentService({ repository: createContentRepository(database.connection) }),
     feedDiscoveryService: createFeedDiscoveryService(),
     feedService,
     folderRepository,
@@ -100,6 +103,8 @@ describe('createApp', () => {
       '/api/feed-discovery',
       '/api/feeds',
       '/api/entries',
+      '/api/entries/:entryId/content',
+      '/api/entries/:entryId/content/extraction',
       '/api/entries/:entryId/revisions',
       '/api/entries/:entryId/revisions/:revisionId',
       '/api/folders',
@@ -137,6 +142,8 @@ describe('createApp', () => {
       '/api/feed-discovery',
       '/api/feeds',
       '/api/entries',
+      '/api/entries/:entryId/content',
+      '/api/entries/:entryId/content/extraction',
       '/api/entries/:entryId/revisions',
       '/api/entries/:entryId/revisions/:revisionId',
       '/api/folders',

@@ -42,6 +42,8 @@ describe('createDatabase', () => {
 
       expect(tables.map((table) => table.name)).toEqual([
         'entries',
+        'entry_content_extraction_states',
+        'entry_content_snapshots',
         'entry_reading_positions',
         'entry_reading_states',
         'entry_revisions',
