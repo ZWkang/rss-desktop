@@ -13,6 +13,7 @@ import {
   type ReadingCounts,
   type ReadingEntry,
   type ReadingEntryCommand,
+  type RefreshFeedResponse,
   type ReadingScope,
   type ReadingScopeCommandScope,
 } from '@agent-collab/contracts';
@@ -141,6 +142,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
 import { ArticleTopbar } from '@/components/article-topbar';
+import { RevisionHistoryDialog } from '@/components/revision-history-dialog';
 import { SelectionActionBar } from '@/components/selection-action-bar';
 import { SourcesHeader } from '@/components/sources-header';
 import ToggleTheme from '@/components/toggle-theme';
@@ -748,12 +750,7 @@ export default function FeedWorkspace({
       const result = await refreshFeed(feedId);
       setConfirmedFeeds(feedsRef.current.map((feed) => (feed.id === result.feed.id ? result.feed : feed)));
       void refreshFeedUnreadCounts(feedsRef.current);
-      const title =
-        result.status === 'updated'
-          ? `新增 ${result.insertedEntryCount} 篇条目`
-          : result.status === 'not-modified'
-            ? '服务器确认没有更新'
-            : '完成检查但没有新条目';
+      const title = refreshResultTitle(result);
       const toastOptions = {
         description: `检查完成于 ${formatTimestamp(result.checkedAtMs)}`,
       };
@@ -2795,6 +2792,7 @@ type ArticlePaneProps = {
 function ArticlePane(props: ArticlePaneProps): ReactElement {
   const [linkError, setLinkError] = useState<string | null>(null);
   const [positionNotice, setPositionNotice] = useState<Notice | null>(null);
+  const [revisionHistoryEntryId, setRevisionHistoryEntryId] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestProgressRef = useRef<number | null>(null);
@@ -2919,6 +2917,8 @@ function ArticlePane(props: ArticlePaneProps): ReactElement {
     applyRestoredProgress(progress);
   };
 
+  const revisionHistoryOpen = article !== null && revisionHistoryEntryId === article.id;
+
   return (
     <section className="flex min-h-0 min-w-0 flex-col bg-background" data-testid="article-pane">
       {article === null || props.entry === null || content === null ? (
@@ -2943,6 +2943,9 @@ function ArticlePane(props: ArticlePaneProps): ReactElement {
               void openExternalLink(url).catch((error: unknown) => {
                 setLinkError(error instanceof Error ? error.message : String(error));
               });
+            }}
+            revisionHistory={{
+              onOpenRevisionHistory: () => setRevisionHistoryEntryId(article.id),
             }}
           />
           {positionNotice === null ? null : (
@@ -3024,6 +3027,11 @@ function ArticlePane(props: ArticlePaneProps): ReactElement {
           </ScrollArea>
         </>
       )}
+      <RevisionHistoryDialog
+        entryId={article?.id ?? null}
+        onOpenChange={(open) => setRevisionHistoryEntryId(open && article !== null ? article.id : null)}
+        open={revisionHistoryOpen}
+      />
     </section>
   );
 }
@@ -3994,6 +4002,19 @@ function domainForNullable(value: string | null): string | null {
 
 function formatLabel(format: Feed['format']): string {
   return format === 'json-feed' ? 'JSON Feed' : format.toUpperCase();
+}
+
+function refreshResultTitle(result: RefreshFeedResponse['data']): string {
+  if (result.insertedEntryCount > 0 && result.revisedEntryCount > 0) {
+    return `新增 ${result.insertedEntryCount} 篇条目，修订 ${result.revisedEntryCount} 篇条目`;
+  }
+  if (result.insertedEntryCount > 0) {
+    return `新增 ${result.insertedEntryCount} 篇条目`;
+  }
+  if (result.revisedEntryCount > 0) {
+    return `修订 ${result.revisedEntryCount} 篇条目`;
+  }
+  return result.status === 'not-modified' ? '服务器确认没有更新' : '完成检查，没有内容变化';
 }
 
 function formatTimestamp(value: number | null): string {

@@ -5,11 +5,21 @@ import path from 'node:path';
 
 import { chromium, expect, type Browser, type Page, test } from '@playwright/test';
 import { findLatestBuild, parseElectronApp } from 'electron-playwright-helpers';
+import { z } from 'zod';
 
 import packageJson from '../../../package.json';
 
 const LIVE_FEED_URL = 'https://www.ruanyifeng.com/blog/atom.xml';
 const LIVE_FEED_TITLE = '阮一峰的网络日志';
+const CONTROLLED_REVISION_FEED_TITLE = '受控修订 Feed';
+const CONTROLLED_REVISION_ENTRY_TITLE = '受控修订文章';
+const controlledRevisionSeedSchema = z
+  .object({
+    entryTitle: z.string(),
+    feedTitle: z.string(),
+    sequenceNumbers: z.array(z.number().int().positive()),
+  })
+  .strict();
 const userDataDirectory = mkdtempSync(path.join(tmpdir(), 'agent-collab-packaged-e2e-'));
 const pageErrors: string[] = [];
 
@@ -112,7 +122,7 @@ test.describe.serial('packaged local application', () => {
     await page.getByRole('button', { name: '刷新来源' }).click();
     const refreshNotice = page
       .locator('[data-sonner-toast] [data-title]')
-      .filter({ hasText: /服务器确认没有更新|完成检查但没有新条目|新增 \d+ 篇条目/ });
+      .filter({ hasText: /服务器确认没有更新|完成检查，没有内容变化|新增 \d+ 篇条目/ });
     await expect(refreshNotice).toBeVisible({ timeout: 30_000 });
     await expect(refreshNotice).not.toBeVisible({ timeout: 5_000 });
     await page.screenshot({ path: testInfo.outputPath('p1-feed-subscription.png'), fullPage: true });
@@ -141,7 +151,75 @@ test.describe.serial('packaged local application', () => {
     await expect(page.getByTestId('article-pane').getByRole('heading', { level: 1 })).toBeVisible();
     expect(pageErrors).toEqual([]);
   });
+
+  test('reads controlled A → timestamp-only A → B → A revision history from app.asar after restart', async () => {
+    await closePackagedApp(browser, packagedApp);
+    const seeded = await seedControlledRevisionHistory(path.join(userDataDirectory, 'agent-collab.sqlite'));
+    expect(seeded.feedTitle).toBe(CONTROLLED_REVISION_FEED_TITLE);
+    expect(seeded.entryTitle).toBe(CONTROLLED_REVISION_ENTRY_TITLE);
+    expect(seeded.sequenceNumbers).toEqual([3, 2, 1]);
+
+    ({ browser, packagedApp, page } = await launchPackagedApp(userDataDirectory));
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+    await openControlledRevisionHistory();
+    await assertControlledRevisionHistory();
+    await page.screenshot({ path: test.info().outputPath('p3-revision-history.png'), fullPage: true });
+
+    await closePackagedApp(browser, packagedApp);
+    ({ browser, packagedApp, page } = await launchPackagedApp(userDataDirectory));
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+    await openControlledRevisionHistory();
+    await assertControlledRevisionHistory();
+    expect(pageErrors).toEqual([]);
+  });
 });
+
+type ControlledRevisionSeed = z.infer<typeof controlledRevisionSeedSchema>;
+
+async function seedControlledRevisionHistory(databasePath: string): Promise<ControlledRevisionSeed> {
+  const repositoryRoot = path.resolve(process.cwd(), '../..');
+  const seedScript = path.join(repositoryRoot, 'packages/server/src/testing/seed-controlled-revision-history.ts');
+  const child = spawn('bun', [seedScript, databasePath], {
+    cwd: repositoryRoot,
+    env: process.env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const output = await collectChildOutput(child, 'Controlled revision seed');
+  const lines = output.stdout.trim().split('\n');
+  const serialized = lines.at(-1);
+  if (serialized === undefined || serialized.length === 0) {
+    throw new Error(`Controlled revision seed returned no result: ${output.stderr}`);
+  }
+  return controlledRevisionSeedSchema.parse(JSON.parse(serialized));
+}
+
+async function openControlledRevisionHistory(): Promise<void> {
+  await expect(page.getByRole('button', { name: `阅读来源 ${CONTROLLED_REVISION_FEED_TITLE}` })).toBeVisible({
+    timeout: 15_000,
+  });
+  await page.getByRole('button', { name: `阅读来源 ${CONTROLLED_REVISION_FEED_TITLE}` }).click();
+  const entry = page.getByRole('button', { name: `阅读条目 ${CONTROLLED_REVISION_ENTRY_TITLE}` });
+  await expect(entry).toBeVisible({ timeout: 15_000 });
+  await entry.click();
+  await expect(page.getByTestId('article-pane').getByRole('heading', { level: 1 })).toHaveText(
+    CONTROLLED_REVISION_ENTRY_TITLE,
+  );
+  await page.getByRole('button', { name: '查看修订历史' }).click();
+  await expect(page.getByRole('dialog', { name: '修订历史' })).toBeVisible();
+}
+
+async function assertControlledRevisionHistory(): Promise<void> {
+  const dialog = page.getByRole('dialog', { name: '修订历史' });
+  const revisionList = dialog.getByRole('list', { name: '版本列表' });
+  await expect(revisionList.getByRole('button', { name: '查看版本 3' })).toContainText('当前');
+  await expect(revisionList.getByRole('button', { name: '查看版本 2' })).toBeVisible();
+  await expect(revisionList.getByRole('button', { name: '查看版本 1' })).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: CONTROLLED_REVISION_ENTRY_TITLE })).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: '与前一版本的差异' })).toBeVisible();
+  await expect(dialog.locator('del')).toHaveText('Bet');
+  await expect(dialog.locator('ins')).toHaveText('Alph');
+  await expect(dialog.getByText('Alpha', { exact: true })).toBeVisible();
+}
 
 async function launchPackagedApp(userDataPath: string): Promise<{
   browser: Browser;
@@ -250,5 +328,26 @@ function waitForProcessExit(child: ChildProcess, timeoutMs: number): Promise<boo
       resolve(true);
     };
     child.once('exit', onExit);
+  });
+}
+
+function collectChildOutput(child: ChildProcess, label: string): Promise<{ stderr: string; stdout: string }> {
+  return new Promise((resolve, reject) => {
+    let stdout = '';
+    let stderr = '';
+    child.stdout?.on('data', (chunk: Buffer) => {
+      stdout += chunk.toString('utf8');
+    });
+    child.stderr?.on('data', (chunk: Buffer) => {
+      stderr += chunk.toString('utf8');
+    });
+    child.once('error', reject);
+    child.once('exit', (code, signal) => {
+      if (code !== 0) {
+        reject(new Error(`${label} failed (code=${String(code)}, signal=${String(signal)}): ${stderr}`));
+        return;
+      }
+      resolve({ stderr, stdout });
+    });
   });
 }

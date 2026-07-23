@@ -8,11 +8,13 @@ import {
   ExternalLinkIcon,
   EyeIcon,
   EyeOffIcon,
+  HistoryIcon,
   StarIcon,
   type LucideIcon,
 } from 'lucide-react';
 import type { MouseEvent, ReactElement } from 'react';
 
+import type { RevisionHistoryMountContract } from '@/components/revision-history-dialog';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/utils/tailwind';
@@ -25,6 +27,7 @@ export type ArticleTopbarProps = {
   onCommand: (command: ReadingEntryCommand['command']) => void;
   onOpenNext: () => void;
   onOpenExternalLink: (url: string) => void;
+  revisionHistory: Pick<RevisionHistoryMountContract, 'onOpenRevisionHistory'>;
 };
 
 type IconButtonSpec = {
@@ -136,6 +139,16 @@ export function ArticleTopbar(props: ArticleTopbarProps): ReactElement {
         )}
       </div>
       <div className="flex shrink-0 items-center gap-0.5">
+        <Button
+          aria-label="查看修订历史"
+          onClick={props.revisionHistory.onOpenRevisionHistory}
+          size="icon-sm"
+          title="查看修订历史"
+          variant="ghost"
+        >
+          <HistoryIcon aria-hidden="true" />
+        </Button>
+        <span aria-hidden="true" className="mx-1.5 h-3.5 w-px bg-border" />
         {iconButtons.map((spec) =>
           spec.hidden === true ? null : (
             <Button

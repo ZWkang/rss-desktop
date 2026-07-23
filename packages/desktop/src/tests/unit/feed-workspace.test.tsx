@@ -58,6 +58,10 @@ const readingDataActions = vi.hoisted(() => ({
   exportReadingDataToFile: vi.fn(),
   selectReadingDataImportFile: vi.fn(),
 }));
+const revisionActions = vi.hoisted(() => ({
+  getEntryRevision: vi.fn(),
+  listEntryRevisions: vi.fn(),
+}));
 const toastActions = vi.hoisted(() => ({ info: vi.fn(), success: vi.fn() }));
 
 vi.mock('@/actions/feed', async (importOriginal) => {
@@ -80,6 +84,10 @@ vi.mock('@/actions/opml', async (importOriginal) => {
 vi.mock('@/actions/reading-data', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/actions/reading-data')>();
   return { ...original, ...readingDataActions };
+});
+vi.mock('@/actions/revision', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/actions/revision')>();
+  return { ...original, ...revisionActions };
 });
 vi.mock('sonner', () => ({ toast: toastActions }));
 
@@ -1042,6 +1050,8 @@ describe('FeedWorkspace', () => {
       status: 'updated',
       checkedAtMs: FEED.lastCheckedAtMs,
       insertedEntryCount: 1,
+      revisedEntryCount: 0,
+      unchangedEntryCount: 0,
     });
     render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
 
@@ -1120,6 +1130,8 @@ describe('FeedWorkspace', () => {
       status: 'updated',
       checkedAtMs: FEED.lastCheckedAtMs,
       insertedEntryCount: 1,
+      revisedEntryCount: 0,
+      unchangedEntryCount: 0,
     });
     readingActions.listReadingEntries
       .mockResolvedValueOnce({ entries: [], nextCursor: null })
@@ -1154,6 +1166,8 @@ describe('FeedWorkspace', () => {
       status: 'unchanged',
       checkedAtMs: FEED.lastCheckedAtMs,
       insertedEntryCount: 0,
+      revisedEntryCount: 0,
+      unchangedEntryCount: 0,
     });
     render(<FeedWorkspace initialFeeds={[]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
 
@@ -1239,6 +1253,8 @@ describe('FeedWorkspace', () => {
       status: 'unchanged',
       checkedAtMs: FEED.lastCheckedAtMs,
       insertedEntryCount: 0,
+      revisedEntryCount: 0,
+      unchangedEntryCount: 1,
     });
     render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
     await user.click(screen.getByRole('button', { name: `阅读来源 ${FEED.title}` }));
@@ -1246,7 +1262,7 @@ describe('FeedWorkspace', () => {
     await screen.findByRole('heading', { level: 1, name: ENTRY.title });
 
     await user.click(screen.getByRole('button', { name: '刷新来源' }));
-    expect(toastActions.info).toHaveBeenCalledWith('完成检查但没有新条目', {
+    expect(toastActions.info).toHaveBeenCalledWith('完成检查，没有内容变化', {
       description: `检查完成于 ${new Intl.DateTimeFormat('zh-CN', {
         dateStyle: 'medium',
         timeStyle: 'short',
@@ -1268,6 +1284,8 @@ describe('FeedWorkspace', () => {
       status: 'unchanged',
       checkedAtMs: FEED.lastCheckedAtMs,
       insertedEntryCount: 0,
+      revisedEntryCount: 0,
+      unchangedEntryCount: 1,
     });
     render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
 
@@ -1280,28 +1298,84 @@ describe('FeedWorkspace', () => {
     expect(screen.getByRole('heading', { level: 1, name: ENTRY.title })).toBeInTheDocument();
   });
 
-  test.each([
-    ['updated', 2, '新增 2 篇条目', 'success'],
-    ['not-modified', 0, '服务器确认没有更新', 'info'],
-  ] as const)('shows the real %s refresh result in a transient toast', async (status, count, title, toastKind) => {
+  test('mounts the real revision history dialog from the opened article topbar', async () => {
     const user = userEvent.setup();
-    feedActions.refreshFeed.mockResolvedValue({
-      feed: { ...FEED, lastHttpStatus: status === 'not-modified' ? 304 : 200 },
-      status,
-      checkedAtMs: FEED.lastCheckedAtMs,
-      insertedEntryCount: count,
+    const currentRevision = {
+      id: 'revision-1',
+      entryId: ENTRY.id,
+      sequenceNo: 1,
+      sourceKind: 'feed' as const,
+      sourceUpdatedAtMs: ENTRY.updatedAtMs,
+      discoveredAtMs: ENTRY.createdAtMs,
+      isCurrent: true,
+    };
+    readingActions.listReadingEntries.mockResolvedValue({ entries: [readingEntry(ENTRY)], nextCursor: null });
+    revisionActions.listEntryRevisions.mockResolvedValue({
+      revisions: [currentRevision],
+      nextCursor: null,
+    });
+    revisionActions.getEntryRevision.mockResolvedValue({
+      revision: {
+        ...currentRevision,
+        url: ENTRY.url,
+        title: ENTRY.title,
+        author: ENTRY.author,
+        summary: ENTRY.summary,
+        bodyText: 'body',
+        publishedAtMs: ENTRY.publishedAtMs,
+        updatedAtMs: ENTRY.updatedAtMs,
+      },
+      previousRevisionId: null,
+      diff: [],
     });
     render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
-    await user.click(screen.getByRole('button', { name: '全部来源 1' }));
-    await user.click(within(screen.getByTestId('source-detail-pane')).getByRole('button', { name: '刷新来源' }));
 
-    expect(toastActions[toastKind]).toHaveBeenCalledWith(title, {
-      description: `检查完成于 ${new Intl.DateTimeFormat('zh-CN', {
-        dateStyle: 'medium',
-        timeStyle: 'short',
-      }).format(FEED.lastCheckedAtMs)}`,
-    });
+    await user.click(screen.getByRole('button', { name: `阅读来源 ${FEED.title}` }));
+    await user.click(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` }));
+    expect(revisionActions.listEntryRevisions).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: '查看修订历史' }));
+
+    expect(await screen.findByRole('dialog', { name: '修订历史' })).toBeVisible();
+    await waitFor(() =>
+      expect(revisionActions.listEntryRevisions).toHaveBeenCalledWith(ENTRY.id, {
+        limit: 20,
+      }),
+    );
+    expect(await screen.findByRole('button', { name: '查看版本 1' })).toBeVisible();
+    expect(revisionActions.getEntryRevision).toHaveBeenCalledWith(ENTRY.id, currentRevision.id);
   });
+
+  test.each([
+    ['updated', 2, 0, 0, '新增 2 篇条目', 'success'],
+    ['updated', 0, 1, 0, '修订 1 篇条目', 'success'],
+    ['updated', 2, 1, 0, '新增 2 篇条目，修订 1 篇条目', 'success'],
+    ['unchanged', 0, 0, 1, '完成检查，没有内容变化', 'info'],
+    ['not-modified', 0, 0, 0, '服务器确认没有更新', 'info'],
+  ] as const)(
+    'shows the real %s refresh result for inserted=%i revised=%i in a transient toast',
+    async (status, insertedCount, revisedCount, unchangedCount, title, toastKind) => {
+      const user = userEvent.setup();
+      feedActions.refreshFeed.mockResolvedValue({
+        feed: { ...FEED, lastHttpStatus: status === 'not-modified' ? 304 : 200 },
+        status,
+        checkedAtMs: FEED.lastCheckedAtMs,
+        insertedEntryCount: insertedCount,
+        revisedEntryCount: revisedCount,
+        unchangedEntryCount: unchangedCount,
+      });
+      render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+      await user.click(screen.getByRole('button', { name: '全部来源 1' }));
+      await user.click(within(screen.getByTestId('source-detail-pane')).getByRole('button', { name: '刷新来源' }));
+
+      expect(toastActions[toastKind]).toHaveBeenCalledWith(title, {
+        description: `检查完成于 ${new Intl.DateTimeFormat('zh-CN', {
+          dateStyle: 'medium',
+          timeStyle: 'short',
+        }).format(FEED.lastCheckedAtMs)}`,
+      });
+    },
+  );
 
   test('keeps sidecar lifecycle failures separate from reading content', () => {
     render(

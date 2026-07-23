@@ -64,6 +64,9 @@ function renderTopbar(overrides: Partial<ArticleTopbarProps> = {}): {
     onCommand: vi.fn(),
     onOpenNext: vi.fn(),
     onOpenExternalLink: vi.fn(),
+    revisionHistory: {
+      onOpenRevisionHistory: vi.fn(),
+    },
     ...overrides,
   };
   const utils = render(<ArticleTopbar {...props} />);
@@ -131,5 +134,14 @@ describe('ArticleTopbar', () => {
     const { props } = renderTopbar();
     await user.click(screen.getByRole('button', { name: '下一篇' }));
     expect(props.onOpenNext).toHaveBeenCalledTimes(1);
+  });
+
+  test('opens the mounted revision history from the article hot area', async () => {
+    const user = userEvent.setup();
+    const { props } = renderTopbar();
+
+    await user.click(screen.getByRole('button', { name: '查看修订历史' }));
+
+    expect(props.revisionHistory.onOpenRevisionHistory).toHaveBeenCalledTimes(1);
   });
 });
