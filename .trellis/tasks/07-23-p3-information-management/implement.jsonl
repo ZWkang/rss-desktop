@@ -1,0 +1,4 @@
+{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"检查公网发布、提交身份、本机路径与 Git 历史卫生。"}
+{"file":".trellis/spec/shared/index.md","reason":"遵循产品阶段 source of truth、包边界与跨层质量门。"}
+{"file":".trellis/spec/shared/local-search.md","reason":"以 P2 基础搜索的现有契约作为 P3 检索升级基线。"}
+{"file":".trellis/spec/shared/reading-state.md","reason":"确保 P3 派生数据不覆盖 P2 阅读状态与集合事实。"}

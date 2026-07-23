@@ -1,0 +1,33 @@
+{
+  "id": "p3-information-management",
+  "name": "p3-information-management",
+  "title": "规划与实现 P3 高级信息管理",
+  "description": "定义 P3 高级信息管理完成门，协调六个独立子任务并执行最终集成验收。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": "desktop",
+  "priority": "P1",
+  "creator": "zwkang",
+  "assignee": "zwkang",
+  "createdAt": "2026-07-23",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "feat/p3-information-management",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "07-23-p3-web-content-extraction",
+    "07-23-p3-advanced-search",
+    "07-23-p3-tags-organization",
+    "07-23-p3-saved-search-rules",
+    "07-23-p3-revision-tracking",
+    "07-23-p3-near-duplicate-clustering"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}
