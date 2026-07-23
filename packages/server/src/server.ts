@@ -7,6 +7,7 @@ import { createFeedRepository } from './db/feed-repository';
 import { createFolderRepository } from './db/folder-repository';
 import { createReadingRepository } from './db/reading-repository';
 import { createReadingDataRepository } from './db/reading-data-repository';
+import { createRevisionRepository } from './db/revision-repository';
 import { createSearchRepository } from './db/search-repository';
 import { createFeedDiscoveryService } from './feed/discovery-service';
 import { normalizeFeedUrl, type FeedAddressPolicy } from './feed/fetcher';
@@ -22,6 +23,7 @@ import { createMediaService } from './media/service';
 import { createOpmlService } from './opml/service';
 import { createReadingService } from './reading/service';
 import { createReadingDataService } from './reading-data/service';
+import { createRevisionService } from './revision/service';
 import { createSearchService } from './search/service';
 import type { Logger } from './lib/logger';
 import type { RunningServer, ServerConfig } from './types';
@@ -87,6 +89,9 @@ export async function startServer(
       normalizeFeedUrl,
     }),
     readingService,
+    revisionService: createRevisionService({
+      repository: createRevisionRepository(database.connection),
+    }),
     searchService: createSearchService({ repository: createSearchRepository(database.connection) }),
   });
   let server: ReturnType<typeof Bun.serve>;

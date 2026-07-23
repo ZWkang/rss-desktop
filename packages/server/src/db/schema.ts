@@ -161,6 +161,44 @@ export const ENTRY_SEARCH_DOCUMENT_SQL: readonly string[] = [
   `,
 ];
 
+export const ENTRY_REVISION_MIGRATION_ID = '010_entry_revisions';
+
+export const ENTRY_REVISION_SQL: readonly string[] = [
+  `
+  CREATE TABLE entry_revisions (
+    id TEXT PRIMARY KEY,
+    entry_id TEXT NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
+    sequence_no INTEGER NOT NULL CHECK (sequence_no >= 1),
+    content_hash TEXT NOT NULL CHECK (
+      length(content_hash) = 64
+      AND content_hash NOT GLOB '*[^0-9a-f]*'
+    ),
+    source_kind TEXT NOT NULL CHECK (source_kind = 'feed'),
+    source_updated_at_ms INTEGER CHECK (source_updated_at_ms IS NULL OR source_updated_at_ms >= 0),
+    discovered_at_ms INTEGER NOT NULL CHECK (discovered_at_ms >= 0),
+    is_current INTEGER NOT NULL CHECK (is_current IN (0, 1)),
+    url TEXT,
+    title TEXT NOT NULL,
+    author TEXT,
+    summary TEXT,
+    content_html TEXT,
+    content_text TEXT,
+    published_at_ms INTEGER,
+    updated_at_ms INTEGER,
+    UNIQUE(entry_id, sequence_no)
+  )
+  `,
+  `
+  CREATE UNIQUE INDEX entry_revisions_one_current_idx
+    ON entry_revisions(entry_id)
+    WHERE is_current = 1
+  `,
+  `
+  CREATE INDEX entry_revisions_entry_order_idx
+    ON entry_revisions(entry_id, sequence_no DESC, id DESC)
+  `,
+];
+
 export type SchemaMigration = {
   id: string;
   statements: readonly string[];
@@ -176,4 +214,5 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
   { id: FOLDER_EDITING_MIGRATION_ID, statements: FOLDER_EDITING_SQL },
   { id: READING_POSITION_MIGRATION_ID, statements: READING_POSITION_SQL },
   { id: ENTRY_SEARCH_DOCUMENT_MIGRATION_ID, statements: ENTRY_SEARCH_DOCUMENT_SQL },
+  { id: ENTRY_REVISION_MIGRATION_ID, statements: ENTRY_REVISION_SQL },
 ];

@@ -96,16 +96,18 @@ export function createFeedService(options: CreateFeedServiceOptions): FeedServic
       const feedId = randomUUID();
       const feed = buildFeed(document, canonicalUrl, feedId, checkedAtMs, checkedAtMs, fetched.httpStatus);
       const entries = buildEntries(document, feedId, checkedAtMs);
-      const createdFeed = repository.createFeed(feed, entries, {
+      const result = repository.createFeed(feed, entries, {
         folderPath: createOptions?.folderPath,
         validators: fetched.validators,
       });
 
       return {
-        feed: createdFeed,
-        status: entries.length > 0 ? 'updated' : 'unchanged',
+        feed: result.feed,
+        status: result.changeSet.insertedEntryIds.length > 0 ? 'updated' : 'unchanged',
         checkedAtMs,
-        insertedEntryCount: entries.length,
+        insertedEntryCount: result.changeSet.insertedEntryIds.length,
+        revisedEntryCount: 0,
+        unchangedEntryCount: 0,
       };
     },
     refreshFeed: (feedId) => {
@@ -188,6 +190,8 @@ async function refreshFeedOnce(
         status: 'not-modified',
         checkedAtMs,
         insertedEntryCount: 0,
+        revisedEntryCount: 0,
+        unchangedEntryCount: 0,
       };
     }
 
@@ -204,9 +208,14 @@ async function refreshFeedOnce(
     const result = repository.recordSuccessfulFetch(refreshedFeed, entries, fetched.validators);
     return {
       feed: result.feed,
-      status: result.insertedEntryCount > 0 ? 'updated' : 'unchanged',
+      status:
+        result.changeSet.insertedEntryIds.length > 0 || result.changeSet.revisedEntryIds.length > 0
+          ? 'updated'
+          : 'unchanged',
       checkedAtMs,
-      insertedEntryCount: result.insertedEntryCount,
+      insertedEntryCount: result.changeSet.insertedEntryIds.length,
+      revisedEntryCount: result.changeSet.revisedEntryIds.length,
+      unchangedEntryCount: result.changeSet.unchangedEntryIds.length,
     };
   } catch (error) {
     const serviceError = asFeedServiceError(error);

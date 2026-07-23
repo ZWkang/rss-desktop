@@ -32,11 +32,11 @@ export function buildEntrySearchDocument(entry: Entry, feedTitle: string): Entry
     feedTitleText: normalizeSearchText(feedTitle),
     summaryText: normalizeSearchText(entry.summary ?? ''),
     contentText: normalizeSearchText(entry.contentText ?? ''),
-    htmlText: normalizeSearchText(extractHtmlText(entry.contentHtml ?? '')),
+    htmlText: normalizeSearchText(extractSafeHtmlText(entry.contentHtml ?? '')),
   };
 }
 
-function extractHtmlText(html: string): string {
+export function extractSafeHtmlText(html: string): string {
   const fragment = parseFragment(html) as unknown as SearchNode;
   const text: string[] = [];
   collectText(fragment, text);

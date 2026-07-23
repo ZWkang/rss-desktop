@@ -10,6 +10,7 @@ import { createMediaRoutes } from './media';
 import { createOpmlRoutes } from './opml';
 import { createReadingRoutes } from './reading';
 import { createReadingDataRoutes } from './reading-data';
+import { createEntryRevisionRoutes } from './revisions';
 import { createSearchRoutes } from './search';
 import type { FolderRepository } from '../db/folder-repository';
 import type { FeedDiscoveryService } from '../feed/discovery-service';
@@ -19,6 +20,7 @@ import type { MediaService } from '../media/service';
 import type { OpmlService } from '../opml/service';
 import type { ReadingDataService } from '../reading-data/service';
 import type { ReadingService } from '../reading/service';
+import type { RevisionService } from '../revision/service';
 import type { SearchService } from '../search/service';
 import type { AppBindings, ServerConfig } from '../types';
 
@@ -31,6 +33,7 @@ export function createApiRoutes(
   opmlService: OpmlService,
   readingDataService: ReadingDataService,
   readingService: ReadingService,
+  revisionService: RevisionService,
   searchService: SearchService,
 ): Hono<AppBindings> {
   const routes = new Hono<AppBindings>();
@@ -47,6 +50,8 @@ export function createApiRoutes(
           '/api/feed-discovery',
           '/api/feeds',
           '/api/entries',
+          '/api/entries/:entryId/revisions',
+          '/api/entries/:entryId/revisions/:revisionId',
           '/api/folders',
           '/api/folders/:folderId',
           '/api/feeds/:feedId/folder',
@@ -79,6 +84,7 @@ export function createApiRoutes(
   routes.route('/feeds', createFeedRoutes(feedService));
   routes.route('/feeds', createFeedFolderRoutes(folderService));
   routes.route('/entries', createEntryRoutes(feedService));
+  routes.route('/entries', createEntryRevisionRoutes(revisionService));
   routes.route('/folders', createFolderRoutes(folderService));
   routes.route('/media', createMediaRoutes(mediaService));
   routes.route('/opml', createOpmlRoutes(opmlService));
