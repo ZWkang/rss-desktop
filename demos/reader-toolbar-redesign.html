@@ -205,7 +205,9 @@
         border-radius: var(--r-md);
         background: transparent;
         color: var(--body-strong);
-        transition: background 120ms, border-color 120ms;
+        transition:
+          background 120ms,
+          border-color 120ms;
       }
       .icon-btn i {
         font-size: 16px;
@@ -423,7 +425,9 @@
         font-size: 12px;
         color: var(--body-strong);
         white-space: nowrap;
-        transition: background 120ms, border-color 120ms;
+        transition:
+          background 120ms,
+          border-color 120ms;
       }
       .toggle-btn i {
         font-size: 14px;
@@ -867,7 +871,9 @@
         background: transparent;
         color: var(--body);
         position: relative;
-        transition: background 120ms, color 120ms;
+        transition:
+          background 120ms,
+          color 120ms;
       }
       .art-icon i {
         font-size: 15px;
@@ -950,7 +956,6 @@
       .art-meta.after {
         padding: 0 var(--art-pad-x) 22px;
       }
-
     </style>
   </head>
   <body>
@@ -958,8 +963,8 @@
       <div class="eyebrow">Design fixture · reader workspace</div>
       <h1>工具区精修:导入导出与多选浮层</h1>
       <p>
-        两处工具区都在把"低频操作"或"临时状态"用"常驻布局"表达,导致工作台顶部密度过高、阅读注意力被拉走。
-        本 fixture 只演示视觉方案,不动产品代码。左列保留现状 (before),右列给出目标形态 (after)。
+        两处工具区都在把"低频操作"或"临时状态"用"常驻布局"表达,导致工作台顶部密度过高、阅读注意力被拉走。 本 fixture
+        只演示视觉方案,不动产品代码。左列保留现状 (before),右列给出目标形态 (after)。
       </p>
     </header>
 
@@ -995,7 +1000,9 @@
               <button class="src-row"><span class="dot"></span>Anthropic<span class="count">12</span></button>
               <button class="src-row"><span class="dot"></span>OpenAI Blog<span class="count">12</span></button>
               <button class="src-row active"><span class="dot"></span>The Verge<span class="count">14</span></button>
-              <button class="src-row warn"><span class="dot"></span>Daring Fireball<span class="count">21</span></button>
+              <button class="src-row warn">
+                <span class="dot"></span>Daring Fireball<span class="count">21</span>
+              </button>
               <button class="src-row"><span class="dot"></span>阮一峰的网络日志<span class="count">4</span></button>
               <button class="src-row"><span class="dot"></span>Simon Willison<span class="count">9</span></button>
             </div>
@@ -1019,20 +1026,14 @@
                   </button>
                   <div class="menu" role="menu">
                     <div class="menu-label">订阅源</div>
-                    <button class="menu-item" role="menuitem">
-                      <i class="ph ph-upload-simple"></i>导入 OPML
-                    </button>
-                    <button class="menu-item" role="menuitem">
-                      <i class="ph ph-download-simple"></i>导出 OPML
-                    </button>
+                    <button class="menu-item" role="menuitem"><i class="ph ph-upload-simple"></i>导入 OPML</button>
+                    <button class="menu-item" role="menuitem"><i class="ph ph-download-simple"></i>导出 OPML</button>
                     <div class="menu-sep"></div>
                     <div class="menu-label">阅读数据</div>
                     <button class="menu-item" role="menuitem">
                       <i class="ph ph-clock-counter-clockwise"></i>恢复备份
                     </button>
-                    <button class="menu-item" role="menuitem">
-                      <i class="ph ph-floppy-disk"></i>导出备份
-                    </button>
+                    <button class="menu-item" role="menuitem"><i class="ph ph-floppy-disk"></i>导出备份</button>
                   </div>
                 </div>
               </div>
@@ -1042,7 +1043,9 @@
               <button class="src-row"><span class="dot"></span>Anthropic<span class="count">12</span></button>
               <button class="src-row"><span class="dot"></span>OpenAI Blog<span class="count">12</span></button>
               <button class="src-row active"><span class="dot"></span>The Verge<span class="count">14</span></button>
-              <button class="src-row warn"><span class="dot"></span>Daring Fireball<span class="count">21</span></button>
+              <button class="src-row warn">
+                <span class="dot"></span>Daring Fireball<span class="count">21</span>
+              </button>
               <button class="src-row"><span class="dot"></span>阮一峰的网络日志<span class="count">4</span></button>
               <button class="src-row"><span class="dot"></span>Simon Willison<span class="count">9</span></button>
             </div>
@@ -1054,7 +1057,9 @@
         <div class="card">
           <div class="n">01 · 主次分层</div>
           <h4>唯一主 CTA</h4>
-          <p>"添加订阅源"是新用户首次动作,升为 solid ink 按钮;导入导出全部沉入 ghost icon 触发的下拉,阅读界面主气质回归。</p>
+          <p>
+            "添加订阅源"是新用户首次动作,升为 solid ink 按钮;导入导出全部沉入 ghost icon 触发的下拉,阅读界面主气质回归。
+          </p>
         </div>
         <div class="card">
           <div class="n">02 · 语义分组</div>
@@ -1064,7 +1069,10 @@
         <div class="card">
           <div class="n">03 · 组件复用</div>
           <h4>与批量操作同语汇</h4>
-          <p>与已有 <code>DropdownMenu</code>(批量操作) 完全同款,减少心智模型,单测只需将 <code>getByRole('button')</code> 换成 <code>getByRole('menuitem')</code>。</p>
+          <p>
+            与已有 <code>DropdownMenu</code>(批量操作) 完全同款,减少心智模型,单测只需将
+            <code>getByRole('button')</code> 换成 <code>getByRole('menuitem')</code>。
+          </p>
         </div>
       </div>
     </section>
@@ -1155,9 +1163,7 @@
                 <h3>The Verge</h3>
               </div>
               <div class="head-actions">
-                <button class="toggle-btn is-on" aria-pressed="true">
-                  <i class="ph ph-check-square"></i>选择
-                </button>
+                <button class="toggle-btn is-on" aria-pressed="true"><i class="ph ph-check-square"></i>选择</button>
                 <button class="btn-flat"><i class="ph ph-arrows-clockwise"></i>刷新</button>
               </div>
             </div>
@@ -1228,17 +1234,26 @@
         <div class="card">
           <div class="n">01 · 显式选择模式</div>
           <h4>[◫ 选择] toggle</h4>
-          <p>头部一个显式开关掌控进入/退出多选态;未激活时列表回归纯阅读态,checkbox 与浮层都不出现,不再"划过就误勾"。快捷键 <code>V</code> 或 <code>Esc</code> 退出。</p>
+          <p>
+            头部一个显式开关掌控进入/退出多选态;未激活时列表回归纯阅读态,checkbox
+            与浮层都不出现,不再"划过就误勾"。快捷键 <code>V</code> 或 <code>Esc</code> 退出。
+          </p>
         </div>
         <div class="card">
           <div class="n">02 · 浅色浮层</div>
           <h4>与 warm-paper 家族一致</h4>
-          <p>浮层色改回 canvas 家族 + hairline 边 + backdrop-blur,与整页语言一致;按钮 <code>nowrap</code> 保证中文标签横排不再竖压。</p>
+          <p>
+            浮层色改回 canvas 家族 + hairline 边 + backdrop-blur,与整页语言一致;按钮
+            <code>nowrap</code> 保证中文标签横排不再竖压。
+          </p>
         </div>
         <div class="card">
           <div class="n">03 · 主动词直出</div>
           <h4>常用 4 项一步触达</h4>
-          <p>标记已读 / 收藏 / 稍后读 / 归档 一级可见;取消类逆操作与低频项收入 <code>⋯</code>;比现状 8 项全塞 dropdown 效率高一倍。</p>
+          <p>
+            标记已读 / 收藏 / 稍后读 / 归档 一级可见;取消类逆操作与低频项收入 <code>⋯</code>;比现状 8 项全塞 dropdown
+            效率高一倍。
+          </p>
         </div>
       </div>
     </section>
@@ -1281,9 +1296,7 @@
               <a class="origin" href="#">原文 <i class="ph ph-arrow-square-out"></i></a>
             </div>
             <div class="art-body">
-              <blockquote class="art-quote">
-                这里记录每周值得分享的科技内容,周五发布。…
-              </blockquote>
+              <blockquote class="art-quote">这里记录每周值得分享的科技内容,周五发布。…</blockquote>
               <p>这里记录每周值得分享的科技内容,周五发布。</p>
               <p>本刊已开源,欢迎投稿。另有 “谁在招人” 服务,发布程序员招聘信息。合作请联系。</p>
               <p>大模型对内存的需求已经超过传统 Web 应用一个数量级,这一期我们从工程师视角梳理关键指标。</p>
@@ -1333,9 +1346,7 @@
               <span class="time">6 min read</span>
             </div>
             <div class="art-body">
-              <blockquote class="art-quote">
-                这里记录每周值得分享的科技内容,周五发布。…
-              </blockquote>
+              <blockquote class="art-quote">这里记录每周值得分享的科技内容,周五发布。…</blockquote>
               <p>这里记录每周值得分享的科技内容,周五发布。</p>
               <p>本刊已开源,欢迎投稿。另有 “谁在招人” 服务,发布程序员招聘信息。合作请联系。</p>
               <p>大模型对内存的需求已经超过传统 Web 应用一个数量级,这一期我们从工程师视角梳理关键指标。</p>
@@ -1353,7 +1364,10 @@
         <div class="card">
           <div class="n">02 · 主 CTA 收敛</div>
           <h4>[下一篇 →] 而非"已读+下一篇"</h4>
-          <p>标签只留一个动作动词,已读作为自动副作用;高度 28px 与 icon 按钮等重,视觉不再压过左侧面包屑。快捷键 <code>J</code> 显式标注。</p>
+          <p>
+            标签只留一个动作动词,已读作为自动副作用;高度 28px 与 icon 按钮等重,视觉不再压过左侧面包屑。快捷键
+            <code>J</code> 显式标注。
+          </p>
         </div>
         <div class="card">
           <div class="n">03 · 状态即形态</div>
@@ -1363,12 +1377,28 @@
       </div>
 
       <!-- Overflow guard demo -->
-      <div style="margin-top: 28px;">
-        <div class="label" style="display: inline-flex; align-items: center; gap: 8px; font-family: var(--font-mono); font-size: 10.5px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px;">
-          <span class="dot" style="width:6px; height:6px; border-radius:50%; background: var(--warning); display: inline-block;"></span>
+      <div style="margin-top: 28px">
+        <div
+          class="label"
+          style="
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            font-family: var(--font-mono);
+            font-size: 10.5px;
+            letter-spacing: 0.14em;
+            text-transform: uppercase;
+            color: var(--muted);
+            margin-bottom: 8px;
+          "
+        >
+          <span
+            class="dot"
+            style="width: 6px; height: 6px; border-radius: 50%; background: var(--warning); display: inline-block"
+          ></span>
           Overflow guard · 极长源名下的 truncate 行为
         </div>
-        <div class="art-frame" style="min-height: 0;">
+        <div class="art-frame" style="min-height: 0">
           <div class="art-topbar">
             <div class="crumb">
               <a class="src" href="#">The Startup Chief Product Officer's Sunday Brief — Product, Growth &amp; Ops</a>
@@ -1390,14 +1420,16 @@
             </div>
           </div>
         </div>
-        <p style="margin: 10px 0 0; font-size: 12px; color: var(--muted); max-width: 62ch;">
-          源名(<code>.src</code>)是可变宽项,超长时省略号截断;时间 / 原文链接 / 图标组 / 主 CTA 全部 <code>flex-shrink: 0</code>,即使源名极长也不会挤掉右侧动作。悬停源名可用 <code>title</code> 属性显示完整文本。
+        <p style="margin: 10px 0 0; font-size: 12px; color: var(--muted); max-width: 62ch">
+          源名(<code>.src</code>)是可变宽项,超长时省略号截断;时间 / 原文链接 / 图标组 / 主 CTA 全部
+          <code>flex-shrink: 0</code>,即使源名极长也不会挤掉右侧动作。悬停源名可用 <code>title</code> 属性显示完整文本。
         </p>
       </div>
     </section>
 
     <div class="fixture-note">
-      <b>Fixture 说明</b> · demos/ 静态设计稿,不参与产品打包 · 复用 shared.css 现有 token,无新增变量 · Zero em-dash · MOTION 2 baseline
+      <b>Fixture 说明</b> · demos/ 静态设计稿,不参与产品打包 · 复用 shared.css 现有 token,无新增变量 · Zero em-dash ·
+      MOTION 2 baseline
     </div>
   </body>
 </html>
