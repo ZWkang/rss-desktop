@@ -1,5 +1,7 @@
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { describe, expect, test } from 'bun:test';
 
@@ -99,9 +101,34 @@ describe('repository structure', () => {
     const rootManifest = await readManifest('package.json');
 
     expect(rootManifest['simple-git-hooks']).toEqual({
-      'pre-commit': 'bun run check:residue && bunx lint-staged',
+      'pre-commit': 'bun run check:residue && bunx lint-staged --config lint-staged.config.mjs',
       'commit-msg': 'bun scripts/check-residue.ts --commit-message-file "$1" && bunx commitlint --edit "$1"',
     });
+  });
+
+  test('excludes immutable advanced-search resources from every staged formatter task', async () => {
+    const configModule = (await import(new URL('../lint-staged.config.mjs', import.meta.url).href)) as {
+      default: Record<string, (filenames: string[]) => string | string[]>;
+      excludeImmutableAdvancedSearchResources: (filenames: string[]) => string[];
+    };
+    const vendoredRelative = 'packages/server/resources/advanced-search/runtime/transformers.web.mjs';
+    const vendoredAbsolute = resolve(fileURLToPath(rootUrl), vendoredRelative);
+    const sourceRelative = 'packages/server/src/advanced-search/query-repository.ts';
+    const sourceAbsolute = resolve(fileURLToPath(rootUrl), sourceRelative);
+
+    expect(
+      configModule.excludeImmutableAdvancedSearchResources([
+        vendoredRelative,
+        vendoredAbsolute,
+        sourceRelative,
+        sourceAbsolute,
+      ]),
+    ).toEqual([sourceRelative, sourceAbsolute]);
+    for (const task of Object.values(configModule.default)) {
+      expect(task([vendoredRelative, vendoredAbsolute])).toEqual([]);
+      expect(String(task([vendoredRelative, sourceRelative]))).not.toContain(vendoredRelative);
+      expect(String(task([vendoredRelative, sourceRelative]))).toContain(sourceRelative);
+    }
   });
 
   test('injects the public repository hygiene spec after each Trellis task creation', async () => {

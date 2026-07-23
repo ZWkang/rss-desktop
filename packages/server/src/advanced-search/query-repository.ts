@@ -6,6 +6,7 @@ import {
   advancedSearchCursorPayloadSchema,
   advancedSearchHitSchema,
   advancedSearchStatusSchema,
+  assertEntryQueryAllowedForRule,
   canonicalizeEntryQueryV1,
   entryQueryV1Schema,
   type AdvancedSearchCursorPayload,
@@ -122,7 +123,12 @@ type RankedCandidate = Candidate & {
 };
 
 export type AdvancedSearchRepositoryErrorCode =
-  AdvancedSearchErrorCode | 'INVALID_REQUEST' | 'TAG_NOT_FOUND' | 'FEED_NOT_FOUND' | 'FOLDER_NOT_FOUND';
+  | AdvancedSearchErrorCode
+  | 'INVALID_REQUEST'
+  | 'ENTRY_NOT_FOUND'
+  | 'TAG_NOT_FOUND'
+  | 'FEED_NOT_FOUND'
+  | 'FOLDER_NOT_FOUND';
 
 export class AdvancedSearchRepositoryError extends Error {
   constructor(
@@ -138,6 +144,26 @@ export class AdvancedSearchRepositoryError extends Error {
 export type AdvancedSearchRepository = {
   query: (query: EntryQueryV1) => Promise<AdvancedSearchResponse['data']>;
   getStatus: () => AdvancedSearchStatus;
+};
+
+export type AdvancedSearchEntryLexicalTrace = {
+  matched: boolean;
+  bm25: number | null;
+  matchedFields: SearchField[];
+  excerpt: string | null;
+};
+
+export type AdvancedSearchEntryEvaluation = {
+  entryId: string;
+  query: CanonicalEntryQueryV1;
+  matched: boolean;
+  lexical: AdvancedSearchEntryLexicalTrace | null;
+  filterTrace: EntryFilterTrace | null;
+  indexedSource: AdvancedSearchHit['indexedSource'];
+};
+
+export type AdvancedSearchEntryEvaluator = {
+  evaluate: (input: { entryId: string; query: EntryQueryV1 }) => AdvancedSearchEntryEvaluation;
 };
 
 export function createAdvancedSearchRepository(options: {
@@ -157,6 +183,18 @@ export function createAdvancedSearchRepository(options: {
   return {
     query: (query) => queryAdvancedSearch(options.connection, options.resourceRoot, getEmbeddingRuntime, now, query),
     getStatus: () => getAdvancedSearchStatus(options.connection),
+  };
+}
+
+export function createAdvancedSearchEntryEvaluator(options: {
+  connection: Database;
+  resourceRoot: string;
+  now?: () => number;
+}): AdvancedSearchEntryEvaluator {
+  const now = options.now ?? Date.now;
+  return {
+    evaluate: ({ entryId, query }) =>
+      evaluateAdvancedSearchEntry(options.connection, options.resourceRoot, now, entryId, query),
   };
 }
 
@@ -205,6 +243,65 @@ export function getAdvancedSearchStatus(connection: Database): AdvancedSearchSta
   });
 }
 
+function evaluateAdvancedSearchEntry(
+  connection: Database,
+  resourceRoot: string,
+  now: () => number,
+  entryId: string,
+  query: EntryQueryV1,
+): AdvancedSearchEntryEvaluation {
+  const canonical = assertEntryQueryAllowedForRule(query);
+  const status = getAdvancedSearchStatus(connection);
+  assertCapabilityReady(status, 'lexical');
+  const state = readAdvancedSearchIndexState(connection);
+  const manifestGeneration = requireGeneration(state.active_lexical_build_generation);
+  assertFilterIdentities(connection, canonical.filter);
+
+  const lexicalTokenizer =
+    canonical.text === null ? null : createRequiredLexicalTokenizer(connection, resourceRoot, now);
+  try {
+    const projections = readAdvancedSearchSourceProjections(connection, lexicalTokenizer ?? undefined);
+    assertManifestIntegrity(connection, manifestGeneration, projections, lexicalTokenizer !== null);
+    const candidateRows = readCandidates(connection, manifestGeneration);
+    if (candidateRows.length !== projections.length) {
+      throw new Error('Advanced search candidate coverage mismatch');
+    }
+    const row = candidateRows.find((candidate) => candidate.id === entryId);
+    if (row === undefined) {
+      throw new AdvancedSearchRepositoryError('ENTRY_NOT_FOUND', `Entry not found: ${entryId}`);
+    }
+    const tagIds = parseCanonicalTagIds(row.tag_ids_json);
+    const filterTrace = canonical.filter === null ? null : evaluateFilter(connection, row, canonical.filter);
+    const lexical =
+      canonical.text === null
+        ? null
+        : evaluateEntryLexical(
+            connection,
+            manifestGeneration,
+            row,
+            canonical.text.value,
+            requireTokenizer(lexicalTokenizer),
+          );
+    return {
+      entryId,
+      query: canonical,
+      matched: (lexical?.matched ?? true) && (filterTrace?.matched ?? true),
+      lexical,
+      filterTrace,
+      indexedSource: {
+        baseRevisionId: row.base_revision_id,
+        contentSnapshotId: row.content_snapshot_id,
+        contentKind: row.content_kind,
+        tagIds,
+        indexGeneration: status.indexGeneration,
+      },
+    };
+  } catch (error) {
+    if (error instanceof AdvancedSearchRepositoryError) throw error;
+    throw corruptedIndex(error);
+  }
+}
+
 async function queryAdvancedSearch(
   connection: Database,
   resourceRoot: string,
@@ -242,21 +339,7 @@ async function queryAdvancedSearch(
 
   let lexicalTokenizer: LocalJiebaTokenizer | null = null;
   if (canonical.text?.retrieval === 'lexical' || canonical.text?.retrieval === 'hybrid') {
-    try {
-      lexicalTokenizer = createLocalJiebaTokenizer(resourceRoot);
-    } catch (error) {
-      markAdvancedSearchCapabilityUnavailable(
-        connection,
-        'lexical',
-        createAdvancedSearchStableError('SEARCH_LEXICAL_UNAVAILABLE', 'Local lexical search resources are unavailable'),
-        now(),
-      );
-      throw new AdvancedSearchRepositoryError(
-        'SEARCH_LEXICAL_UNAVAILABLE',
-        'Local lexical search resources are unavailable',
-        { cause: error },
-      );
-    }
+    lexicalTokenizer = createRequiredLexicalTokenizer(connection, resourceRoot, now);
   }
 
   let projections: AdvancedSearchSourceProjection[];
@@ -538,21 +621,11 @@ function rankLexical(
   text: string,
   tokenizer: LocalJiebaTokenizer,
 ): Map<string, LexicalRanking> {
-  const queryTokens = tokenizer.tokenize(text);
+  const { expression, queryTokens } = createLexicalExpression(tokenizer, text);
   if (queryTokens.length === 0 || candidates.length === 0) return new Map();
-  const expression = queryTokens.map(quoteFtsToken).join(' AND ');
   const candidateIds = new Set(candidates.map((candidate) => candidate.row.id));
   const candidateById = new Map(candidates.map((candidate) => [candidate.row.id, candidate]));
-  const scores = connection
-    .query<LexicalScoreRow, { $generation: string; $expression: string }>(
-      `SELECT
-         entry_id,
-         bm25(entry_search_lexical_fts, 0, 0, 8, 4, 3, 2, 1, 2) AS bm25_score
-       FROM entry_search_lexical_fts
-       WHERE build_generation = $generation
-         AND entry_search_lexical_fts MATCH $expression`,
-    )
-    .all({ $generation: generation, $expression: expression })
+  const scores = readLexicalScores(connection, generation, expression, null)
     .filter((row) => candidateIds.has(row.entry_id))
     .toSorted((left, right) => {
       const scoreOrder = left.bm25_score - right.bm25_score;
@@ -576,6 +649,79 @@ function rankLexical(
       ];
     }),
   );
+}
+
+function evaluateEntryLexical(
+  connection: Database,
+  generation: string,
+  row: CandidateRow,
+  text: string,
+  tokenizer: LocalJiebaTokenizer,
+): AdvancedSearchEntryLexicalTrace {
+  const { expression, queryTokens } = createLexicalExpression(tokenizer, text);
+  const score = queryTokens.length === 0 ? undefined : readLexicalScores(connection, generation, expression, row.id)[0];
+  if (score === undefined) {
+    return { matched: false, bm25: null, matchedFields: [], excerpt: null };
+  }
+  const matchedFields = findMatchedFields(row, queryTokens);
+  return {
+    matched: true,
+    bm25: score.bm25_score,
+    matchedFields,
+    excerpt: findLexicalExcerpt(row, matchedFields),
+  };
+}
+
+function createLexicalExpression(
+  tokenizer: LocalJiebaTokenizer,
+  text: string,
+): { queryTokens: string[]; expression: string } {
+  const queryTokens = tokenizer.tokenize(text);
+  return {
+    queryTokens,
+    expression: queryTokens.map(quoteFtsToken).join(' AND '),
+  };
+}
+
+function createRequiredLexicalTokenizer(
+  connection: Database,
+  resourceRoot: string,
+  now: () => number,
+): LocalJiebaTokenizer {
+  try {
+    return createLocalJiebaTokenizer(resourceRoot);
+  } catch (error) {
+    markAdvancedSearchCapabilityUnavailable(
+      connection,
+      'lexical',
+      createAdvancedSearchStableError('SEARCH_LEXICAL_UNAVAILABLE', 'Local lexical search resources are unavailable'),
+      now(),
+    );
+    throw new AdvancedSearchRepositoryError(
+      'SEARCH_LEXICAL_UNAVAILABLE',
+      'Local lexical search resources are unavailable',
+      { cause: error },
+    );
+  }
+}
+
+function readLexicalScores(
+  connection: Database,
+  generation: string,
+  expression: string,
+  entryId: string | null,
+): LexicalScoreRow[] {
+  return connection
+    .query<LexicalScoreRow, { $entryId: string | null; $expression: string; $generation: string }>(
+      `SELECT
+         entry_id,
+         bm25(entry_search_lexical_fts, 0, 0, 8, 4, 3, 2, 1, 2) AS bm25_score
+       FROM entry_search_lexical_fts
+       WHERE build_generation = $generation
+         AND ($entryId IS NULL OR entry_id = $entryId)
+         AND entry_search_lexical_fts MATCH $expression`,
+    )
+    .all({ $entryId: entryId, $expression: expression, $generation: generation });
 }
 
 async function rankSemantic(

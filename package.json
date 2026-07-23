@@ -46,12 +46,8 @@
     "simple-git-hooks": "^2.13.1",
     "zwkang-prettier-config": "^0.0.3"
   },
-  "lint-staged": {
-    "*.{js,jsx,ts,tsx,mjs,cjs}": "oxlint --fix",
-    "*.{js,jsx,ts,tsx,mjs,cjs,json,yml,yaml,md}": "prettier --write"
-  },
   "simple-git-hooks": {
-    "pre-commit": "bun run check:residue && bunx lint-staged",
+    "pre-commit": "bun run check:residue && bunx lint-staged --config lint-staged.config.mjs",
     "commit-msg": "bun scripts/check-residue.ts --commit-message-file \"$1\" && bunx commitlint --edit \"$1\""
   },
   "trustedDependencies": [

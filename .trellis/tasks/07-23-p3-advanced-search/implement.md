@@ -17,7 +17,7 @@
 
 ## 2. Contracts first
 
-- [ ] 为 `EntryQueryV1`、递归 filter AST、canonicalization、sort refinements、SearchHit/filter trace、status/rebuild/response 和 typed errors 写红测试。
+- [x] 为 `EntryQueryV1`、递归 filter AST、canonicalization、sort refinements、SearchHit/filter trace、status/rebuild/response 和 typed errors 写红测试。
 - [ ] 覆盖 unknown field、空/重复/未排序 tagIds、重复 AST child、非法 text/sort 组合、semantic/hybrid rule rejection helper 和深层 nested AST。
 - [ ] 冻结 cursor payload 的 queryHash/filterHash/sort/indexGeneration/last rank+Entry ID；坏 cursor 与跨身份 cursor 均为失败。
 - [ ] 保留现有 `SearchEntries*` schema/types 原样；Contracts 只新增真实 POST/status/rebuild 结构，不暴露 row/vector/raw HTML。
@@ -69,9 +69,9 @@ bun run --filter @agent-collab/server typecheck
 
 ## 7. Query, filter, ranking and cursor
 
-- [ ] canonical filter AST 复用 ReadingRepository scope predicate 与 Tag membership predicate；不存在 identity 显式 404。
+- [x] canonical filter AST 复用 ReadingRepository scope predicate 与 Tag membership predicate；不存在 identity 显式 404。
 - [ ] 实现 lexical、semantic 和等权 RRF 完整排名；固定同分顺序，不截断候选。
-- [ ] 构建 recursive `EntryFilterTrace`，逐叶验证 all/any/not/scope/tags-all 的 matched 结果。
+- [x] 构建 recursive `EntryFilterTrace`，逐叶验证 all/any/not/scope/tags-all 的 matched 结果。
 - [ ] 实现 relevance 与 filter-only created-at 排序；分页重算当前 generation 并校验 last rank/Entry ID。
 - [ ] fact、document、build、config 任一变化使旧 cursor 409；query/filter/sort 不同为 400。
 - [ ] capability 非 ready 时返回 mode-specific building/failed/unavailable；断言 POST 从未调用 P2 contains repository。
@@ -79,7 +79,7 @@ bun run --filter @agent-collab/server typecheck
 ## 8. HTTP and server composition
 
 - [ ] 保持现有 GET route/service/repository contract 与测试不变。
-- [ ] 同一路径增加 POST query，并增加 GET status、POST rebuild；body/success 都过共享 schema，已知错误映射稳定 code，未知错误继续抛出。
+- [x] 同一路径增加 POST query，并增加 GET status、POST rebuild；body/success 都过共享 schema，已知错误映射稳定 code，未知错误继续抛出。
 - [ ] 更新 service index 与 createApp/server dependency injection；路由不得自己创建数据库、模型或 worker。
 - [ ] 覆盖 bearer auth、invalid JSON、AST/cursor、identity 404、status matrix、rebuild 幂等/冲突、request id 与 query/rebuild 零网络。
 
@@ -108,10 +108,12 @@ bun run --filter @agent-collab/desktop typecheck
 
 ## 10. Downstream and parent handoff
 
-- [ ] 向 saved-search/rules 冻结 `queryVersion=1`、exact AST/canonicalization、current revision/content/tag target、SearchHit/filter trace、cursor/sort/generation。
-- [ ] 明确规则只能使用 lexical/null text；semantic/hybrid saved search 可查询，但不能成为规则命中条件。
+- [x] 向 saved-search/rules 冻结 `queryVersion=1`、exact AST/canonicalization、current revision/content/tag target、SearchHit/filter trace、cursor/sort/generation。
+- [x] 明确规则只能使用 lexical/null text；semantic/hybrid saved search 可查询，但不能成为规则命中条件。
 - [ ] 向父任务记录 migration 013 表、dirty mutation points、sidecar/model resources、Desktop mount 与 packaged E2E 场景。
-- [ ] 下游 migration 014/015 不复制 query parser、索引表、embedding 或 search generation。
+- [x] 下游 migration 014/015 不复制 query parser、索引表、embedding 或 search generation。
+- [x] 从 `@agent-collab/server/advanced-search` 公开逐 Entry evaluator；复用 canonical `EntryQueryV1`、current document/fact 与目标 Entry FTS 判断，命中和未命中都返回完整 lexical/filter trace，不执行全查询排名。
+- [x] 非 `queryVersion=1` 的显式版本在 Contracts/HTTP 边界稳定返回 `ENTRY_QUERY_VERSION_UNSUPPORTED`；缺失版本及其他 strict Zod 错误仍为 `INVALID_REQUEST`。
 
 ## 11. Full validation and rollback points
 
