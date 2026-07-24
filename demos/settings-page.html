@@ -1,0 +1,688 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>Settings · base design</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=EB+Garamond:wght@500;600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="https://unpkg.com/@phosphor-icons/web@2.1.1/src/regular/style.css" />
+    <link rel="stylesheet" href="./shared.css" />
+    <style>
+      /* ============================================================
+         Settings base design · desktop 设置页骨架
+         Mode: redesign-preserve, tokens locked to demos/shared.css
+         Dials: VARIANCE 4 · MOTION 2 · DENSITY 5
+         Read:  hairline-driven editorial polish, restraint over motion.
+         ============================================================ */
+
+      body {
+        padding: 56px 0 96px;
+      }
+
+      /* -------------------------------------------------------------
+         Doc wrapper
+         ------------------------------------------------------------- */
+      .doc-head {
+        max-width: 1160px;
+        margin: 0 auto 40px;
+        padding: 0 32px;
+      }
+      .doc-head .eyebrow {
+        font-family: var(--font-mono);
+        font-size: 10.5px;
+        letter-spacing: 0.22em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      .doc-head h1 {
+        font-family: var(--font-display);
+        font-weight: 600;
+        font-size: 42px;
+        line-height: 1.08;
+        letter-spacing: -0.025em;
+        margin: 12px 0 14px;
+        color: var(--ink);
+      }
+      .doc-head p {
+        max-width: 60ch;
+        margin: 0;
+        color: var(--body);
+        font-size: 14.5px;
+        line-height: 1.7;
+      }
+
+      .doc-section {
+        max-width: 1160px;
+        margin: 0 auto;
+        padding: 0 32px;
+      }
+      .doc-section + .doc-section {
+        margin-top: 64px;
+      }
+      .section-head {
+        display: flex;
+        align-items: baseline;
+        gap: 16px;
+        padding-bottom: 14px;
+        border-bottom: 1px solid var(--hairline);
+        margin-bottom: 24px;
+      }
+      .section-head h2 {
+        font-family: var(--font-display);
+        font-weight: 600;
+        font-size: 22px;
+        letter-spacing: -0.015em;
+        margin: 0;
+        color: var(--ink);
+      }
+      .section-head .note {
+        margin-left: auto;
+        font-size: 12.5px;
+        color: var(--muted);
+      }
+
+      /* -------------------------------------------------------------
+         Settings shell frame
+         ------------------------------------------------------------- */
+      .settings-shell {
+        display: grid;
+        grid-template-columns: 248px 1fr;
+        min-height: 680px;
+        background: var(--canvas);
+        border: 1px solid var(--hairline);
+        border-radius: var(--r-lg);
+        box-shadow: var(--shadow-shell), var(--shadow-inset-hairline);
+        overflow: hidden;
+      }
+
+      /* -------- Sidebar -------- */
+      .sb {
+        display: flex;
+        flex-direction: column;
+        border-right: 1px solid var(--hairline);
+        background: var(--surface-soft);
+      }
+      .sb-head {
+        padding: 22px 20px 14px;
+      }
+      .sb-head .name {
+        font-family: var(--font-display);
+        font-weight: 600;
+        font-size: 20px;
+        letter-spacing: -0.015em;
+        color: var(--ink);
+        line-height: 1;
+      }
+
+      .sb-search {
+        position: relative;
+        margin: 4px 16px 12px;
+      }
+      .sb-search i {
+        position: absolute;
+        left: 10px;
+        top: 50%;
+        transform: translateY(-50%);
+        font-size: 14px;
+        color: var(--muted);
+      }
+      .sb-search input {
+        width: 100%;
+        height: 30px;
+        padding: 0 40px 0 30px;
+        background: var(--canvas);
+        border: 1px solid var(--hairline);
+        border-radius: var(--r-md);
+        font-family: inherit;
+        font-size: 12.5px;
+        color: var(--body-strong);
+        outline: none;
+      }
+      .sb-search input::placeholder {
+        color: var(--muted-soft);
+      }
+      .sb-search input:focus {
+        border-color: var(--muted);
+      }
+      .sb-search .kbd {
+        position: absolute;
+        right: 8px;
+        top: 50%;
+        transform: translateY(-50%);
+        font-family: var(--font-mono);
+        font-size: 10px;
+        letter-spacing: 0.06em;
+        color: var(--muted-soft);
+        padding: 2px 6px;
+        border: 1px solid var(--hairline);
+        border-radius: var(--r-sm);
+        background: var(--canvas);
+      }
+
+      .sb-nav {
+        flex: 1;
+        overflow-y: auto;
+        padding: 6px 0 10px;
+      }
+      .sb-group + .sb-group {
+        margin-top: 16px;
+      }
+      .sb-group-label {
+        padding: 10px 22px 6px;
+        font-family: var(--font-mono);
+        font-size: 10px;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      .sb-item {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 8px 22px;
+        border: none;
+        background: transparent;
+        width: 100%;
+        text-align: left;
+        color: var(--body);
+        font-size: 13px;
+        position: relative;
+        line-height: 1.3;
+      }
+      .sb-item i {
+        font-size: 15px;
+        color: var(--muted-soft);
+        width: 16px;
+        text-align: center;
+      }
+      .sb-item:hover {
+        background: var(--hover-soft);
+        color: var(--body-strong);
+      }
+      .sb-item:hover i {
+        color: var(--muted);
+      }
+      .sb-item.active {
+        background: rgba(168, 74, 47, 0.05);
+        color: var(--ink);
+        font-weight: 500;
+      }
+      .sb-item.active i {
+        color: var(--primary);
+      }
+      .sb-item.active::before {
+        content: '';
+        position: absolute;
+        left: 0;
+        top: 8px;
+        bottom: 8px;
+        width: 2px;
+        background: var(--primary);
+        border-radius: 0 2px 2px 0;
+      }
+
+      .sb-foot {
+        padding: 14px 22px 16px;
+        border-top: 1px solid var(--hairline);
+        font-family: var(--font-mono);
+        font-size: 10.5px;
+        color: var(--muted-soft);
+        letter-spacing: 0.02em;
+      }
+
+      /* -------- Content -------- */
+      .ct {
+        display: flex;
+        flex-direction: column;
+        background: var(--canvas);
+        min-width: 0;
+      }
+      .ct-head {
+        display: flex;
+        align-items: flex-end;
+        gap: 24px;
+        padding: 36px 48px 24px;
+        border-bottom: 1px solid var(--hairline);
+      }
+      .ct-head .crumb {
+        font-family: var(--font-mono);
+        font-size: 10.5px;
+        letter-spacing: 0.18em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      .ct-head h1 {
+        font-family: var(--font-display);
+        font-weight: 600;
+        font-size: 34px;
+        letter-spacing: -0.02em;
+        line-height: 1.05;
+        margin: 8px 0 8px;
+        color: var(--ink);
+      }
+      .ct-head p {
+        max-width: 58ch;
+        margin: 0;
+        color: var(--body);
+        font-size: 13.5px;
+        line-height: 1.65;
+      }
+      .ct-head .meta {
+        margin-left: auto;
+        padding-bottom: 4px;
+        text-align: right;
+      }
+      .ct-head .meta .autosave {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: var(--muted);
+        letter-spacing: 0.02em;
+      }
+      .ct-head .meta .autosave i {
+        font-size: 13px;
+        color: var(--success);
+      }
+      .ct-head .meta .autosave .ts {
+        color: var(--muted-soft);
+      }
+      .ct-head .meta .hint {
+        display: block;
+        margin-top: 4px;
+        font-size: 11px;
+        color: var(--muted-soft);
+      }
+
+      .ct-body {
+        flex: 1;
+        overflow-y: auto;
+        padding: 32px 48px 56px;
+      }
+      .card {
+        background: var(--canvas);
+        border: 1px solid var(--hairline);
+        border-radius: var(--r-lg);
+        padding: 22px 26px 20px;
+        box-shadow: var(--shadow-entry);
+      }
+      .card + .card {
+        margin-top: 24px;
+      }
+      .card-head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 16px;
+        margin-bottom: 4px;
+      }
+      .card-head h3 {
+        font-family: var(--font-display);
+        font-weight: 600;
+        font-size: 19px;
+        letter-spacing: -0.01em;
+        margin: 0;
+        color: var(--ink);
+      }
+      .card-head .hint {
+        font-size: 12px;
+        color: var(--muted);
+      }
+
+      .row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 32px;
+        padding: 14px 0;
+      }
+      .row + .row {
+        border-top: 1px solid var(--hairline-soft);
+      }
+      .row .label {
+        font-size: 13.5px;
+        font-weight: 500;
+        color: var(--body-strong);
+        line-height: 1.35;
+      }
+      .row .desc {
+        font-size: 12px;
+        color: var(--muted);
+        margin-top: 3px;
+        line-height: 1.6;
+        max-width: 54ch;
+      }
+      .row .ctrl {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 6px;
+      }
+      .row .row-status {
+        font-family: var(--font-mono);
+        font-size: 10.5px;
+        color: var(--muted-soft);
+        letter-spacing: 0.02em;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+      .row .row-status i {
+        font-size: 11px;
+        color: var(--success);
+      }
+
+      /* segmented */
+      .seg {
+        display: inline-flex;
+        padding: 2px;
+        background: var(--surface-soft);
+        border: 1px solid var(--hairline);
+        border-radius: var(--r-md);
+      }
+      .seg button {
+        border: none;
+        background: transparent;
+        padding: 5px 12px;
+        font-size: 12px;
+        color: var(--body);
+        border-radius: var(--r-sm);
+        font-family: inherit;
+        letter-spacing: 0.005em;
+      }
+      .seg button.on {
+        background: var(--canvas);
+        color: var(--ink);
+        font-weight: 500;
+        box-shadow: var(--shadow-entry), var(--shadow-inset-hairline);
+      }
+      .seg button:not(.on):hover {
+        color: var(--body-strong);
+      }
+
+      /* swatch */
+      .swatch {
+        display: inline-flex;
+        gap: 10px;
+      }
+      .swatch span {
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        display: inline-block;
+        position: relative;
+      }
+      .swatch span.on::after {
+        content: '';
+        position: absolute;
+        inset: -4px;
+        border-radius: 50%;
+        border: 1.5px solid var(--ink);
+      }
+
+      /* switch */
+      .sw {
+        position: relative;
+        width: 34px;
+        height: 20px;
+        border-radius: var(--r-pill);
+        background: var(--surface-cream-strong);
+        border: 1px solid var(--hairline);
+        transition: background 140ms, border-color 140ms;
+      }
+      .sw::after {
+        content: '';
+        position: absolute;
+        top: 1px;
+        left: 1px;
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        background: var(--canvas);
+        box-shadow: var(--shadow-entry);
+        transition: transform 140ms;
+      }
+      .sw.on {
+        background: var(--primary);
+        border-color: var(--primary);
+      }
+      .sw.on::after {
+        transform: translateX(14px);
+        background: var(--on-primary);
+      }
+
+      /* empty */
+      .empty {
+        border: 1px dashed var(--hairline);
+        border-radius: var(--r-md);
+        padding: 36px 24px;
+        text-align: center;
+        color: var(--muted);
+        background: transparent;
+        margin-top: 8px;
+      }
+      .empty i {
+        font-size: 22px;
+        color: var(--muted-soft);
+      }
+      .empty .t {
+        font-family: var(--font-display);
+        font-weight: 600;
+        font-size: 17px;
+        color: var(--body-strong);
+        margin: 12px 0 4px;
+        letter-spacing: -0.005em;
+      }
+      .empty .d {
+        font-size: 12.5px;
+        line-height: 1.6;
+        max-width: 42ch;
+        margin: 0 auto;
+      }
+
+      /* dials block */
+      .dials {
+        max-width: 1160px;
+        margin: 56px auto 0;
+        padding: 0 32px;
+        font-family: var(--font-mono);
+        font-size: 10.5px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--muted);
+        display: flex;
+        flex-wrap: wrap;
+        gap: 24px;
+      }
+      .dials span strong {
+        color: var(--body-strong);
+        margin-left: 6px;
+        font-weight: 500;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .sw, .sw::after { transition: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="doc-head">
+      <div class="eyebrow">Settings · base design</div>
+      <h1>桌面端设置页 · 基础骨架</h1>
+      <p>
+        左栏分组导航 + 右栏分块内容。修改即保存，无「保存 / 取消」按钮。此稿只定形与信息层级，控件为视觉占位、不接数据。
+      </p>
+    </header>
+
+    <section class="doc-section">
+      <div class="section-head">
+        <h2>整体骨架</h2>
+        <span class="note">默认停在「外观」；空态放在实验区。</span>
+      </div>
+
+      <div class="settings-shell">
+        <!-- Sidebar -->
+        <aside class="sb">
+          <div class="sb-head">
+            <span class="name">设置</span>
+          </div>
+
+          <div class="sb-search">
+            <i class="ph ph-magnifying-glass"></i>
+            <input type="text" placeholder="搜索设置项" />
+            <span class="kbd">⌘K</span>
+          </div>
+
+          <nav class="sb-nav">
+            <div class="sb-group">
+              <div class="sb-group-label">工作区</div>
+              <button class="sb-item"><i class="ph ph-gear-six"></i>通用</button>
+              <button class="sb-item active"><i class="ph ph-palette"></i>外观</button>
+              <button class="sb-item"><i class="ph ph-book-open"></i>阅读</button>
+            </div>
+            <div class="sb-group">
+              <div class="sb-group-label">数据</div>
+              <button class="sb-item"><i class="ph ph-cloud"></i>同步与账户</button>
+              <button class="sb-item"><i class="ph ph-bell"></i>通知</button>
+              <button class="sb-item"><i class="ph ph-shield-check"></i>隐私与安全</button>
+            </div>
+            <div class="sb-group">
+              <div class="sb-group-label">系统</div>
+              <button class="sb-item"><i class="ph ph-keyboard"></i>快捷键</button>
+              <button class="sb-item"><i class="ph ph-flask"></i>高级</button>
+              <button class="sb-item"><i class="ph ph-info"></i>关于</button>
+            </div>
+          </nav>
+
+          <div class="sb-foot">v0.0.0-preview</div>
+        </aside>
+
+        <!-- Content -->
+        <section class="ct">
+          <header class="ct-head">
+            <div>
+              <div class="crumb">工作区 / 外观</div>
+              <h1>外观</h1>
+              <p>主题、强调色、界面字号与密度。所有修改会自动保存，切换分区不会丢失改动。</p>
+            </div>
+            <div class="meta">
+              <span class="autosave" title="所有更改会自动保存">
+                <i class="ph ph-check-circle"></i>
+                已保存 <span class="ts">12:04</span>
+              </span>
+              <span class="hint">Auto-save</span>
+            </div>
+          </header>
+
+          <div class="ct-body">
+            <article class="card">
+              <div class="card-head">
+                <h3>主题</h3>
+                <span class="hint">跟随系统或手动切换</span>
+              </div>
+              <div class="row">
+                <div>
+                  <div class="label">外观模式</div>
+                  <div class="desc">决定窗口整体明暗。跟随系统时会随系统深浅变化。</div>
+                </div>
+                <div class="ctrl">
+                  <div class="seg">
+                    <button class="on">系统</button>
+                    <button>浅色</button>
+                    <button>深色</button>
+                  </div>
+                </div>
+              </div>
+              <div class="row">
+                <div>
+                  <div class="label">强调色</div>
+                  <div class="desc">用于主按钮、链接与选中态。</div>
+                </div>
+                <div class="ctrl">
+                  <div class="swatch">
+                    <span class="on" style="background: var(--primary)"></span>
+                    <span style="background: var(--accent-cold)"></span>
+                    <span style="background: var(--accent-teal)"></span>
+                    <span style="background: var(--accent-amber)"></span>
+                    <span style="background: var(--error)"></span>
+                  </div>
+                </div>
+              </div>
+              <div class="row">
+                <div>
+                  <div class="label">高对比度</div>
+                  <div class="desc">提升文本与边界对比，适合弱光或视力偏好。</div>
+                </div>
+                <div class="ctrl">
+                  <div class="sw on" role="switch" aria-checked="true"></div>
+                  <span class="row-status">
+                    <i class="ph ph-check"></i>已保存 12:04
+                  </span>
+                </div>
+              </div>
+            </article>
+
+            <article class="card">
+              <div class="card-head">
+                <h3>排版</h3>
+                <span class="hint">影响所有阅读视图</span>
+              </div>
+              <div class="row">
+                <div>
+                  <div class="label">正文字号</div>
+                  <div class="desc">阅读页与信息卡内文的基准字号。</div>
+                </div>
+                <div class="ctrl">
+                  <div class="seg">
+                    <button>S</button>
+                    <button class="on">M</button>
+                    <button>L</button>
+                    <button>XL</button>
+                  </div>
+                </div>
+              </div>
+              <div class="row">
+                <div>
+                  <div class="label">界面密度</div>
+                  <div class="desc">列表行高与卡片留白。紧凑模式适合大信息量。</div>
+                </div>
+                <div class="ctrl">
+                  <div class="seg">
+                    <button>紧凑</button>
+                    <button class="on">默认</button>
+                    <button>宽松</button>
+                  </div>
+                </div>
+              </div>
+            </article>
+
+            <article class="card">
+              <div class="card-head">
+                <h3>实验性外观</h3>
+                <span class="hint">功能可能在后续版本中调整或移除</span>
+              </div>
+              <div class="empty">
+                <i class="ph ph-flask"></i>
+                <div class="t">暂无可用实验项</div>
+                <div class="d">新特性会在此处出现，你可以随时启用或关闭；关闭后不会保留残留状态。</div>
+              </div>
+            </article>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <div class="dials">
+      <span>VARIANCE<strong>4</strong></span>
+      <span>MOTION<strong>2</strong></span>
+      <span>DENSITY<strong>5</strong></span>
+      <span>MODE<strong>redesign-preserve</strong></span>
+      <span>TOKENS<strong>shared.css</strong></span>
+    </div>
+  </body>
+</html>
