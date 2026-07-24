@@ -16,6 +16,24 @@
 
 `packages/desktop/src/routes/index.tsx` 的 loader 获取真实元数据、本地服务状态和 Feed 列表，`FeedWorkspace` 只消费已解析数据；`src/preload.ts` 对 source、origin、channel 和端口数量逐项校验。
 
+## Dialog 生命周期与可访问性
+
+业务组件使用带有 `sr-only` 标题或说明的组合 Dialog 时，关闭后不得把这些语义节点残留在页面可访问性树中。若 primitive 的标题位于 Portal 内容之外，业务层必须只在 `open` 时挂载整个 Dialog，而不是仅传入 `open={false}`。
+
+```tsx
+// 错误：关闭后组合组件自己的 sr-only 标题仍可能留在语义树中
+<CommandDialog open={open}>...</CommandDialog>
+
+// 正确：关闭后整个组合 Dialog 卸载
+{open ? <CommandDialog open onOpenChange={setOpen}>...</CommandDialog> : null}
+```
+
+拥有异步请求的 Dialog 在关闭或运行期变为 disabled 时，必须同时失效在途请求并清空临时输入/结果；迟到响应不得重新写回已关闭界面。单测至少断言：
+
+- Escape 或选择完成后 `dialog` 与其隐藏 heading 均不存在，焦点归还触发器。
+- disabled 从 `false` 变为 `true` 时 Dialog 关闭，后续快捷键不能重开。
+- 关闭前发出的 Promise 完成后不会恢复旧结果。
+
 ## 质量检查
 
 - [ ] 按 [Desktop 前端 Skill 路由](./skill-routing.md) 记录适用 Skill；实质性 UI 变更已运行 `web-design-guidelines`，无表现变化的改动明确为不适用。

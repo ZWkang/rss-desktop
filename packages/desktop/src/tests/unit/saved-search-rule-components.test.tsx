@@ -131,24 +131,21 @@ describe('Saved Search and Rule standalone components', () => {
     expect(screen.queryByLabelText('标签 ID')).not.toBeInTheDocument();
   });
 
-  test('Saved Search manager retries loading and keeps confirmed rows after an open failure', async () => {
+  test('Saved Search manager retries loading and exposes confirmed rows only for management', async () => {
     const user = userEvent.setup();
     const loadSavedSearches = vi
       .fn()
       .mockRejectedValueOnce(new SavedSearchActionError('INTERNAL_SERVER_ERROR', '保存搜索暂不可用', 'saved-load'))
       .mockResolvedValueOnce([savedSearch]);
-    const openSavedSearch = vi
-      .fn()
-      .mockRejectedValue(new SavedSearchActionError('SEARCH_INDEX_FAILED', '索引失败', 'saved-open'));
-
-    render(<SavedSearchManager loadSavedSearches={loadSavedSearches} openSavedSearch={openSavedSearch} />);
+    render(<SavedSearchManager loadSavedSearches={loadSavedSearches} />);
 
     expect(await screen.findByText(/保存搜索暂不可用.*saved-load/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '重试' }));
     expect(await screen.findByText(savedSearch.name)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: '打开结果' }));
-    expect(await screen.findByText(/索引失败.*saved-open/)).toBeInTheDocument();
     expect(screen.getByText(savedSearch.name)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: `编辑 ${savedSearch.name}` })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: `删除 ${savedSearch.name}` })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '打开结果' })).not.toBeInTheDocument();
   });
 
   test('Saved Search manager preserves server code-unit ordering after a local create', async () => {

@@ -48,7 +48,6 @@ import {
   PlusIcon,
   RefreshCwIcon,
   RssIcon,
-  SearchIcon,
   ServerIcon,
   SettingsIcon,
   StarIcon,
@@ -56,10 +55,8 @@ import {
   TriangleAlertIcon,
   Trash2Icon,
   UploadIcon,
-  XIcon,
   type LucideIcon,
 } from 'lucide-react';
-import { Link } from '@tanstack/react-router';
 import {
   useEffect,
   useMemo,
@@ -159,17 +156,14 @@ import { Spinner } from '@/components/ui/spinner';
 import { ArticleTopbar } from '@/components/article-topbar';
 import { BatchTagDialog } from '@/components/batch-tag-dialog';
 import { DuplicateGroupView } from '@/components/duplicate-group-view';
+import { EntrySearchCommand, type EntrySearchSelection } from '@/components/entry-search-command';
 import { EntryTagPicker } from '@/components/entry-tag-picker';
 import { FeedDefaultTagPanel } from '@/components/feed-default-tag-panel';
 import { RevisionHistoryDialog } from '@/components/revision-history-dialog';
 import { EntryRuleDecision } from '@/components/entry-rule-decision';
-import { RuleEvaluationHistoryDialog } from '@/components/rule-evaluation-history-dialog';
 import { RuleEvaluationPreviewDialog } from '@/components/rule-evaluation-preview-dialog';
-import { RuleManager } from '@/components/rule-manager';
-import { SavedSearchManager } from '@/components/saved-search-manager';
 import { SelectionActionBar } from '@/components/selection-action-bar';
 import { SourcesHeader } from '@/components/sources-header';
-import { TagWorkspaceDialog } from '@/components/tag-workspace-dialog';
 import ToggleTheme from '@/components/toggle-theme';
 import WindowControls from '@/components/window-controls';
 import { sanitizeEntryContent } from '@/lib/entry-content';
@@ -244,8 +238,6 @@ type ScopeCommandDialogState = {
   scope: ReadingScopeCommandScope;
 };
 
-type InformationManagementDialog = 'saved-searches' | 'rules';
-
 type WorkspaceFactsReloadResult = {
   feeds: boolean;
   feedUnreadCounts: boolean;
@@ -283,35 +275,6 @@ function advancedEntryQuery(
     sort: { kind: 'relevance' },
     limit: ENTRY_PAGE_LIMIT,
   };
-}
-
-function savedSearchDraftQuery(selection: WorkspaceSelection, activeTagIds: readonly string[]): CanonicalEntryQueryV1 {
-  if (selection.kind === 'saved-search') return selection.savedSearch.query;
-  if (selection.kind === 'search') return advancedEntryQuery(selection.query, selection.retrieval, activeTagIds);
-
-  const clauses = [];
-  if (isReadingSelection(selection)) clauses.push({ type: 'scope' as const, scope: readingScopeFor(selection) });
-  if (activeTagIds.length > 0) {
-    clauses.push({ type: 'tags-all' as const, tagIds: [...activeTagIds].sort() });
-  }
-  const filter =
-    clauses.length === 0
-      ? { type: 'scope' as const, scope: { kind: 'inbox' as const } }
-      : clauses.length === 1
-        ? clauses[0]!
-        : { type: 'all' as const, children: clauses };
-  return {
-    queryVersion: 1,
-    text: null,
-    filter,
-    sort: { kind: 'created-at', direction: 'desc' },
-    limit: ENTRY_PAGE_LIMIT,
-  };
-}
-
-function parseEntrySearchRetrieval(value: string): EntrySearchRetrieval {
-  if (value === 'lexical' || value === 'semantic' || value === 'hybrid') return value;
-  throw new Error(`Unsupported entry search retrieval mode: ${value}`);
 }
 
 function searchModeLabel(retrieval: EntrySearchRetrieval): string {
@@ -357,8 +320,6 @@ export default function FeedWorkspace({
   const [feeds, setFeeds] = useState(initialFeeds);
   const [folders, setFolders] = useState(initialFolders);
   const [selection, setSelection] = useState<WorkspaceSelection>({ kind: 'inbox' });
-  const [searchInput, setSearchInput] = useState('');
-  const [searchMode, setSearchMode] = useState<EntrySearchRetrieval>('hybrid');
   const [searchHits, setSearchHits] = useState<Map<string, AdvancedSearchHit>>(() => new Map());
   const [searchStatus, setSearchStatus] = useState<AdvancedSearchStatus | null>(null);
   const [searchStatusError, setSearchStatusError] = useState<Notice | null>(null);
@@ -420,9 +381,6 @@ export default function FeedWorkspace({
   const [readingDataNotice, setReadingDataNotice] = useState<Notice | null>(null);
   const [isSelectingReadingData, setIsSelectingReadingData] = useState(false);
   const [isExportingReadingData, setIsExportingReadingData] = useState(false);
-  const [informationManagementDialog, setInformationManagementDialog] = useState<InformationManagementDialog | null>(
-    null,
-  );
   const inputRef = useRef<HTMLInputElement>(null);
   const readingContextVersion = useRef(0);
   const readingCountsRequestVersion = useRef(0);
@@ -1224,72 +1182,13 @@ export default function FeedWorkspace({
       setSearchStatus(null);
       setSearchStatusError(null);
       setSearchRebuildError(null);
-      if (nextSelection.kind === 'saved-search') {
-        setSearchInput(nextSelection.savedSearch.query.text?.value ?? '');
-        if (nextSelection.savedSearch.query.text !== null) {
-          setSearchMode(nextSelection.savedSearch.query.text.retrieval);
-        }
-      }
     } else {
-      setSearchInput('');
       searchStatusRef.current = null;
       setSearchStatus(null);
       setSearchStatusError(null);
       setSearchRebuildError(null);
     }
     setSelection(nextSelection);
-  };
-
-  const applyTagFilter = (nextTagIds: string[]): void => {
-    const canonicalTagIds = [...new Set(nextTagIds)].sort();
-    if (activeTagIdsKey === canonicalTagIds.join('\u0000')) return;
-    if (activeTagIds.length === 0 && isReadingSelection(selection) && visibleTimelineAnchorRef.current !== null) {
-      void persistTimelineAnchor(readingScopeFor(selection), visibleTimelineAnchorRef.current);
-    }
-    visibleTimelineAnchorRef.current = null;
-    readingContextVersion.current += 1;
-    readingListVersion.current += 1;
-    searchStatusRequestVersion.current += 1;
-    setIsRebuildingSearch(false);
-    setActiveTagIds(canonicalTagIds);
-    setOpenedEntry(null);
-    setEntries([]);
-    setSearchHits(new Map());
-    setNextCursor(null);
-    setEntriesError(null);
-    setTimelineNotice(null);
-    setTimelineSaveFailure(null);
-    setTimelineHasNewerEntries(false);
-    setPendingTimelineAnchor(null);
-    setSelectedEntryIds(new Set());
-    setIsLoadingMore(false);
-    setEntriesVersion((current) => current + 1);
-  };
-
-  const submitSearch = (event: FormEvent<HTMLFormElement>): void => {
-    event.preventDefault();
-    const query = searchInput.trim();
-    if (query.length === 0) return;
-    if (selection.kind === 'search' && selection.query === query && selection.retrieval === searchMode) {
-      setOpenedEntry(null);
-      setEntriesVersion((current) => current + 1);
-      return;
-    }
-    selectWorkspace({ kind: 'search', query, retrieval: searchMode });
-  };
-
-  const changeSearchInput = (value: string): void => {
-    setSearchInput(value);
-    if (value.length === 0 && (selection.kind === 'search' || selection.kind === 'saved-search')) {
-      selectWorkspace({ kind: 'inbox' });
-    }
-  };
-
-  const changeSearchMode = (retrieval: EntrySearchRetrieval): void => {
-    setSearchMode(retrieval);
-    if (selection.kind === 'search') {
-      selectWorkspace({ kind: 'search', query: selection.query, retrieval });
-    }
   };
 
   const handleRebuildSearch = async (): Promise<void> => {
@@ -1446,6 +1345,14 @@ export default function FeedWorkspace({
     setOpenedEntry(target);
     setReadingCommandFailure(null);
     void runReadingCommand(target, 'mark-read');
+  };
+
+  const handleSelectGlobalSearchResult = ({ hit, query }: EntrySearchSelection): void => {
+    setActiveTagIds([]);
+    selectWorkspace({ kind: 'search', query, retrieval: 'hybrid' });
+    setEntries([hit.entry]);
+    setSearchHits(new Map([[hit.entry.entry.id, hit]]));
+    handleOpenEntry(hit.entry);
   };
 
   const handleOpenNextEntry = async (): Promise<void> => {
@@ -1896,19 +1803,11 @@ export default function FeedWorkspace({
               folders={folders}
               metadata={metadata}
               movingFeedId={movingFeedId}
-              activeTagIds={activeTagIds}
-              searchInput={searchInput}
-              searchMode={searchMode}
-              onSearchInputChange={changeSearchInput}
-              onSearchModeChange={changeSearchMode}
-              onSearchSubmit={submitSearch}
               onCreateRootFolder={() => openFolderDialog({ kind: 'create', parentId: null, parentName: null })}
               onFolderAction={openFolderDialog}
               onMoveFeed={(feedId, folderId) => void handleDropFeedIntoFolder(feedId, folderId)}
-              onApplyTagFilter={applyTagFilter}
-              onOpenRules={() => setInformationManagementDialog('rules')}
-              onOpenSavedSearches={() => setInformationManagementDialog('saved-searches')}
               onOpenSettings={onOpenSettings}
+              onSelectSearchResult={handleSelectGlobalSearchResult}
               onSelectInbox={() => selectWorkspace({ kind: 'inbox' })}
               onSelectUnread={() => selectWorkspace({ kind: 'unread' })}
               onSelectFavorite={() => selectWorkspace({ kind: 'favorite' })}
@@ -2196,52 +2095,6 @@ export default function FeedWorkspace({
           />
         )}
       </Dialog>
-
-      <Dialog
-        onOpenChange={(open) => {
-          if (!open) setInformationManagementDialog(null);
-        }}
-        open={informationManagementDialog !== null}
-      >
-        {informationManagementDialog === 'saved-searches' ? (
-          <DialogContent className="grid max-h-[min(760px,calc(100dvh-4rem))] grid-rows-[auto_minmax(0,1fr)] overscroll-contain sm:max-w-4xl">
-            <DialogHeader>
-              <DialogTitle>保存搜索管理</DialogTitle>
-              <DialogDescription>保存当前结构化查询，打开时继续使用阅读器唯一的搜索结果区。</DialogDescription>
-            </DialogHeader>
-            <ScrollArea className="min-h-0">
-              <div className="pr-4">
-                <SavedSearchManager
-                  initialQuery={savedSearchDraftQuery(selection, activeTagIds)}
-                  openSavedSearch={async (savedSearch) => {
-                    setInformationManagementDialog(null);
-                    setActiveTagIds([]);
-                    selectWorkspace({ kind: 'saved-search', savedSearch });
-                  }}
-                />
-              </div>
-            </ScrollArea>
-          </DialogContent>
-        ) : informationManagementDialog === 'rules' ? (
-          <DialogContent className="grid max-h-[min(760px,calc(100dvh-4rem))] grid-rows-[auto_auto_minmax(0,1fr)] overscroll-contain sm:max-w-5xl">
-            <DialogHeader>
-              <DialogTitle>规则管理</DialogTitle>
-              <DialogDescription>
-                规则只形成独立的保留或排除结论；默认阅读范围、搜索结果、标签和阅读状态都不会被改写。
-              </DialogDescription>
-            </DialogHeader>
-            <div className="flex flex-wrap gap-2">
-              <RuleEvaluationPreviewDialog target={{ kind: 'all-entries' }} triggerLabel="预览全部历史规则" />
-              <RuleEvaluationHistoryDialog />
-            </div>
-            <ScrollArea className="min-h-0">
-              <div className="pr-4">
-                <RuleManager />
-              </div>
-            </ScrollArea>
-          </DialogContent>
-        ) : null}
-      </Dialog>
     </>
   );
 }
@@ -2439,7 +2292,6 @@ function AppTitlebar({
 }
 
 type FeedSidebarProps = {
-  activeTagIds: string[];
   attentionCount: number;
   canAddFeed: boolean;
   feeds: Feed[];
@@ -2448,18 +2300,11 @@ type FeedSidebarProps = {
   folders: Folder[];
   metadata: AppMetadata;
   movingFeedId: string | null;
-  searchInput: string;
-  searchMode: EntrySearchRetrieval;
-  onSearchInputChange: (value: string) => void;
-  onSearchModeChange: (retrieval: EntrySearchRetrieval) => void;
-  onSearchSubmit: (event: FormEvent<HTMLFormElement>) => void;
-  onApplyTagFilter: (tagIds: string[]) => void;
   onCreateRootFolder: () => void;
   onFolderAction: (state: FolderDialogState) => void;
   onMoveFeed: (feedId: string, folderId: string | null) => void;
-  onOpenRules: () => void;
-  onOpenSavedSearches: () => void;
   onOpenSettings: () => void;
+  onSelectSearchResult: (selection: EntrySearchSelection) => void;
   onSelectInbox: () => void;
   onSelectUnread: () => void;
   onSelectFavorite: () => void;
@@ -2529,103 +2374,7 @@ function FeedSidebar(props: FeedSidebarProps): ReactElement {
       </div>
 
       <div className="px-3.5 pb-3 pt-1">
-        <form className="space-y-2" onSubmit={props.onSearchSubmit} role="search">
-          <label className="sr-only" htmlFor="saved-entry-search">
-            搜索已保存文章
-          </label>
-          <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md border bg-background px-2.5 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30">
-            <SearchIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
-            <input
-              autoComplete="off"
-              className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground placeholder:text-muted-foreground focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
-              disabled={!canSearch}
-              id="saved-entry-search"
-              name="saved-entry-search"
-              onChange={(event) => props.onSearchInputChange(event.target.value)}
-              placeholder="搜索订阅或文章…"
-              type="search"
-              value={props.searchInput}
-            />
-            {props.searchInput.length === 0 ? (
-              <kbd className="shrink-0 rounded border bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-                ⌘K
-              </kbd>
-            ) : (
-              <Button
-                aria-label="清空搜索"
-                className="size-5 text-muted-foreground"
-                onClick={() => props.onSearchInputChange('')}
-                size="icon-sm"
-                type="button"
-                variant="ghost"
-              >
-                <XIcon aria-hidden="true" className="size-3" />
-              </Button>
-            )}
-          </div>
-          <div className="flex items-center gap-2">
-            <label
-              className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground"
-              htmlFor="search-mode"
-            >
-              模式
-            </label>
-            <Select
-              disabled={!canSearch}
-              onValueChange={(value) => props.onSearchModeChange(parseEntrySearchRetrieval(value))}
-              value={props.searchMode}
-            >
-              <SelectTrigger aria-label="搜索模式" className="h-7 min-w-0 flex-1 text-xs" id="search-mode">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  <SelectItem value="lexical">词法</SelectItem>
-                  <SelectItem value="semantic">语义</SelectItem>
-                  <SelectItem value="hybrid">混合</SelectItem>
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-            <Button
-              aria-label="提交搜索"
-              disabled={!canSearch || props.searchInput.trim().length === 0}
-              size="sm"
-              type="submit"
-              variant="secondary"
-            >
-              搜索
-            </Button>
-          </div>
-        </form>
-        <div className="mt-2">
-          <TagWorkspaceDialog
-            activeTagIds={props.activeTagIds}
-            disabled={!props.canAddFeed || props.selection.kind === 'saved-search'}
-            onApply={props.onApplyTagFilter}
-          />
-        </div>
-        <div className="mt-1 grid grid-cols-2 gap-1">
-          <Button
-            aria-label="管理保存搜索"
-            disabled={!props.canAddFeed}
-            onClick={props.onOpenSavedSearches}
-            size="sm"
-            variant="ghost"
-          >
-            <DatabaseIcon aria-hidden="true" data-icon="inline-start" />
-            保存搜索
-          </Button>
-          <Button
-            aria-label="管理规则"
-            disabled={!props.canAddFeed}
-            onClick={props.onOpenRules}
-            size="sm"
-            variant="ghost"
-          >
-            <CheckSquareIcon aria-hidden="true" data-icon="inline-start" />
-            规则
-          </Button>
-        </div>
+        <EntrySearchCommand disabled={!canSearch} feeds={props.feeds} onSelectResult={props.onSelectSearchResult} />
       </div>
 
       <ScrollArea className="min-h-0 flex-1">

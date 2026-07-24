@@ -5,6 +5,7 @@ import { cn } from '@/utils/tailwind';
 
 import AppearanceSection from './sections/appearance';
 import ComingSoonSection from './sections/coming-soon';
+import ReadingSettingsSection from './sections/reading';
 import { SECTION_META, type SectionId } from './sections';
 import SettingsContent from './settings-content';
 import SettingsSidebar from './settings-sidebar';
@@ -41,7 +42,13 @@ export default function SettingsShell(): ReactElement {
               className={cn('flex flex-col gap-6', id === activeId ? undefined : 'hidden')}
               aria-hidden={id === activeId ? undefined : true}
             >
-              {id === 'appearance' ? <AppearanceSection /> : <ComingSoonSection label={SECTION_META[id].label} />}
+              {id === 'appearance' ? (
+                <AppearanceSection />
+              ) : id === 'reading' ? (
+                <ReadingSettingsSection />
+              ) : (
+                <ComingSoonSection label={SECTION_META[id].label} />
+              )}
             </div>
           ))}
         </SettingsContent>

@@ -5,7 +5,6 @@ import { useCallback, useEffect, useRef, useState, type ReactElement } from 'rea
 import {
   createSavedSearch as createSavedSearchAction,
   deleteSavedSearch as deleteSavedSearchAction,
-  executeSavedSearch as executeSavedSearchAction,
   listSavedSearches as listSavedSearchesAction,
   updateSavedSearch as updateSavedSearchAction,
 } from '@/actions/saved-search';
@@ -13,15 +12,7 @@ import { defaultEntryQuery, EntryQueryEditor, entryQuerySummary } from '@/compon
 import { definitionErrorMessage } from '@/components/rule-component-utils';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import {
-  Card,
-  CardAction,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   Dialog,
   DialogContent,
@@ -44,7 +35,6 @@ export type SavedSearchManagerProps = {
   createSavedSearch?: typeof createSavedSearchAction;
   updateSavedSearch?: typeof updateSavedSearchAction;
   deleteSavedSearch?: typeof deleteSavedSearchAction;
-  openSavedSearch?: (savedSearch: SavedSearch) => Promise<void>;
 };
 
 export function SavedSearchManager({
@@ -53,9 +43,6 @@ export function SavedSearchManager({
   createSavedSearch = createSavedSearchAction,
   updateSavedSearch = updateSavedSearchAction,
   deleteSavedSearch = deleteSavedSearchAction,
-  openSavedSearch = async (savedSearch) => {
-    await executeSavedSearchAction(savedSearch, { limit: savedSearch.query.limit });
-  },
 }: SavedSearchManagerProps): ReactElement {
   const [savedSearches, setSavedSearches] = useState<SavedSearch[] | null>(null);
   const [loading, setLoading] = useState(true);
@@ -152,19 +139,6 @@ export function SavedSearchManager({
     }
   };
 
-  const open = async (savedSearch: SavedSearch): Promise<void> => {
-    if (pending !== null) return;
-    setPending(`open:${savedSearch.id}`);
-    setMutationFailure(null);
-    try {
-      await openSavedSearch(savedSearch);
-    } catch (error) {
-      setMutationFailure(definitionErrorMessage(error));
-    } finally {
-      setPending(null);
-    }
-  };
-
   return (
     <section aria-labelledby="saved-search-manager-title" className="flex flex-col gap-4">
       <div className="flex items-start justify-between gap-3">
@@ -172,7 +146,7 @@ export function SavedSearchManager({
           <h2 className="font-medium" id="saved-search-manager-title">
             保存搜索
           </h2>
-          <p className="text-muted-foreground">保存完整查询；打开时始终读取当前本地事实。</p>
+          <p className="text-muted-foreground">保存完整查询定义；在这里创建、编辑和删除。</p>
         </div>
         <Button disabled={pending !== null} onClick={openCreate}>
           <PlusIcon aria-hidden="true" data-icon="inline-start" />
@@ -209,7 +183,7 @@ export function SavedSearchManager({
               <PlayIcon aria-hidden="true" />
             </EmptyMedia>
             <EmptyTitle>还没有保存搜索</EmptyTitle>
-            <EmptyDescription>把常用的文本与过滤条件保存下来，之后可直接重新执行。</EmptyDescription>
+            <EmptyDescription>把常用的文本与过滤条件保存为可持续维护的查询定义。</EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
             <Button onClick={openCreate}>创建第一个保存搜索</Button>
@@ -249,16 +223,6 @@ export function SavedSearchManager({
               <CardContent>
                 <p className="text-muted-foreground">版本 {savedSearch.version}</p>
               </CardContent>
-              <CardFooter>
-                <Button disabled={pending !== null} onClick={() => void open(savedSearch)} variant="outline">
-                  {pending === `open:${savedSearch.id}` ? (
-                    <Spinner data-icon="inline-start" />
-                  ) : (
-                    <PlayIcon aria-hidden="true" data-icon="inline-start" />
-                  )}
-                  打开结果
-                </Button>
-              </CardFooter>
             </Card>
           ))}
         </div>

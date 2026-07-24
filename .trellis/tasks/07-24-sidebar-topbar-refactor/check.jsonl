@@ -1,0 +1,5 @@
+{"file":".trellis/spec/desktop/frontend/index.md","reason":"检查 Command、Settings 分区、键盘交互、错误状态和真实 app.asar 验证是否符合 Desktop 规范。"}
+{"file":".trellis/spec/desktop/frontend/skill-routing.md","reason":"检查实现与 UI 审查阶段实际加载了匹配技能，并明确记录不适用项。"}
+{"file":".trellis/spec/guides/code-reuse-thinking-guide.md","reason":"检查是否复用现有 manager、action、Dialog 与 shadcn 组件，避免重复契约和重复状态。"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"检查搜索与规则的 UI 迁移没有绕过既有 IPC、契约解析或服务端事实。"}
+{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"检查公网发布、提交身份、本机路径与 Git 历史卫生。"}

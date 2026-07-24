@@ -1,0 +1,5 @@
+{"file":".trellis/spec/desktop/frontend/index.md","reason":"实现 Command 搜索与 Settings 规则分区前读取 Desktop 前端组件、状态、路由和可访问性规范。"}
+{"file":".trellis/spec/desktop/frontend/skill-routing.md","reason":"按 Desktop 前端任务事实加载 shadcn、React 与 UI 检查技能，并排除不适用规则。"}
+{"file":".trellis/spec/guides/code-reuse-thinking-guide.md","reason":"复用现有搜索 handler、RuleManager、SavedSearchManager 与 shadcn primitive，避免平行实现。"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"确认 UI 重组不改变 Desktop action、IPC、Server 与 Contracts 的既有数据流。"}
+{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"检查公网发布、提交身份、本机路径与 Git 历史卫生。"}
