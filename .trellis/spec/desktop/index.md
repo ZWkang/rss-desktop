@@ -34,6 +34,7 @@
 - `WorkspaceSelection` 是 `inbox | unread | favorite | later | archive | feed | folder | search | all-sources | needs-attention` 判别联合。前八种显示 `EntryListPane + ArticlePane`；后两种显示 `SourceListPane + SourceDetailPane`。Search 是独立本地结果视图，不属于 `ReadingScope`；Folder 名称代表包含后代的递归阅读范围，不是来源管理筛选；抓取诊断只属于来源管理详情，不能常驻挤占阅读区。
 - 左栏必须真实填满本地搜索、`收件箱`、`未读`、`收藏`、`稍后读`、`归档`、`全部来源`、`需要处理`、真实 Sources、可编辑文件夹和本地 SQLite 状态。固定底栏保持 avatar、双行本地数据库/版本/平台文本、真实 `ServiceStatusBadge` 与可用设置入口四段同栏；不能把这些事实移到另一页面来假装满足侧栏合同，也不能渲染无处理器的 disabled/no-op 设置按钮。前五项数量来自服务端 reading counts，Folder 数量来自对应递归范围的服务端未读计数，不能用当前页或直接 Feed 数估算；`需要处理` 只取 `lastError !== null`。AI 等尚无数据契约的能力不得因为参考 HTML 中存在就创建入口。
 - 左栏当前导航/来源使用不透明 `surface-cream-strong` 暖底、圆角和中等字重；中栏当前条目使用同一不透明暖底铺满整行、不加卡片圆角。不能用半透明背景、描边卡片或主色实底替代 `reader-home.html` 的选择层级。
+- 无衬线 UI 字体链必须以 `@fontsource-variable/geist` 实际注册的 `Geist Variable` 开头，随后在 macOS 优先回退 `PingFang SC`；中文 fallback 调整不得改写正文使用的 `--font-serif`。
 - 添加订阅由左栏 `+` 和空状态 CTA 共同打开同一个受控 Dialog。URL 校验、请求错误和 request id 留在 Dialog；成功后进入新 Feed 并加载真实 Entry，但不自动打开第一篇正文；重复订阅定位现有 Feed。首页不得常驻添加表单。
 - 阅读列表统一消费 `ReadingEntry`。进入任一阅读范围、切换范围、刷新和加载更多都不得自动选择条目；重复选择当前范围是 no-op，不能清空已加载列表或正文。
 - 搜索输入必须有可访问 label，并只在 Enter 或按钮时提交 trim 后非空 query；输入空白不发请求，清空后回收件箱并清除正文/选择。搜索结果复用 `ReadingEntry` 与正文/状态命令，包含归档文章并继续按 createdAt/id 排序；search 不读取/保存 scope position，也不显示范围命令。

@@ -39,6 +39,24 @@ test('searches all articles with the fixed global hybrid contract and renders se
 
   const trigger = screen.getByRole('button', { name: '搜索全部文章' });
   expect(trigger).toHaveTextContent('搜索全部文章');
+  expect(trigger).toHaveAttribute('data-variant', 'outline');
+  expect(trigger).toHaveAttribute('type', 'button');
+  expect(trigger).toHaveClass(
+    'h-8',
+    'px-2.5',
+    'text-[13px]',
+    'font-normal',
+    'transition-colors',
+    'hover:bg-background',
+    'hover:text-foreground',
+    'focus-visible:ring-2',
+    'disabled:pointer-events-none',
+    'disabled:opacity-50',
+  );
+  expect(trigger).not.toHaveClass('h-9', 'text-sm', 'font-medium', 'transition-all');
+  expect(trigger.querySelector('svg')).toHaveAttribute('data-icon', 'inline-start');
+  expect(trigger.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+  expect(trigger.querySelector('kbd')).toHaveTextContent('⌘K');
   await user.click(trigger);
   expect(screen.getByRole('dialog', { name: '搜索全部文章' })).toHaveClass('sm:max-w-[520px]');
   await user.type(screen.getByRole('combobox', { name: '搜索全部文章' }), '阅读器');
@@ -83,6 +101,11 @@ test('opens by keyboard, returns focus after Escape, and stays disabled without 
   const trigger = screen.getByRole('button', { name: '搜索全部文章' });
   await waitFor(() => expect(trigger).toHaveFocus());
   expect(screen.queryByRole('heading', { name: '搜索全部文章' })).not.toBeInTheDocument();
+
+  await user.keyboard('{Meta>}k{/Meta}');
+  expect(screen.getByRole('dialog', { name: '搜索全部文章' })).toBeInTheDocument();
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(trigger).toHaveFocus());
 
   await user.click(trigger);
   expect(screen.getByRole('dialog', { name: '搜索全部文章' })).toBeInTheDocument();

@@ -81,12 +81,38 @@ test.describe.serial('packaged local application', () => {
     expect(sidebarBrandBox?.y).toBeGreaterThanOrEqual(36);
     expect(titlebarContentBox?.x).toBeGreaterThanOrEqual(84);
     await expect(page.getByRole('heading', { level: 2, name: '还没有可阅读的条目' })).toBeVisible();
-    await expect(page.getByRole('button', { name: '搜索全部文章' })).toBeDisabled();
+    const searchTrigger = page.getByRole('button', { name: '搜索全部文章' });
+    await expect(searchTrigger).toBeDisabled();
+    expect((await searchTrigger.boundingBox())?.height).toBe(32);
+    expect(
+      await searchTrigger.evaluate((element) => {
+        const style = getComputedStyle(element);
+        return {
+          fontSize: style.fontSize,
+          fontWeight: style.fontWeight,
+          paddingLeft: style.paddingLeft,
+          paddingRight: style.paddingRight,
+        };
+      }),
+    ).toEqual({ fontSize: '13px', fontWeight: '400', paddingLeft: '10px', paddingRight: '10px' });
+    await expect(searchTrigger.locator('svg')).toBeVisible();
+    expect(await searchTrigger.locator('svg').boundingBox()).toMatchObject({ height: 14, width: 14 });
+    await expect(searchTrigger.locator('kbd')).toHaveText('⌘K');
     await expect(page.getByRole('heading', { name: '搜索全部文章' })).toHaveCount(0);
     await expect(page.getByTestId('app-version')).toHaveText(`v${packageJson.version}`);
     await expect(page.getByTestId('app-platform')).toHaveText('macOS');
     await page.getByRole('button', { name: '设置' }).click();
-    await expect(page.getByRole('heading', { level: 1, name: '外观' })).toBeVisible();
+    const appearanceHeading = page.getByRole('heading', { level: 1, name: '外观' });
+    await expect(appearanceHeading).toBeVisible();
+    const settingsFontFamily = await appearanceHeading.evaluate((element) => getComputedStyle(element).fontFamily);
+    expect(settingsFontFamily.split(',').map((family) => family.trim().replaceAll('"', ''))).toEqual([
+      'Geist Variable',
+      'PingFang SC',
+      'Hiragino Sans GB',
+      'Microsoft YaHei',
+      'Noto Sans CJK SC',
+      'sans-serif',
+    ]);
     await page.getByRole('button', { name: '阅读' }).click();
     await expect(page.getByRole('heading', { name: '信息管理' })).toBeVisible();
     await expect(page.getByText('暂无标签。创建第一个标签后即可整理文章。')).toBeVisible();
@@ -174,7 +200,16 @@ test.describe.serial('packaged local application', () => {
     await expect(entriesPane.getByRole('heading', { level: 1, name: '收件箱' })).toBeVisible();
     await expect(inboxNavigation).toHaveAttribute('aria-current', 'page');
     await expect(page.getByRole('heading', { name: '选择一篇文章开始阅读' })).toBeVisible();
-    await page.getByRole('button', { name: '搜索全部文章' }).click();
+    const restoredSearchTrigger = page.getByRole('button', { name: '搜索全部文章' });
+    await expect(restoredSearchTrigger).toBeEnabled();
+    await page.screenshot({ path: testInfo.outputPath('p3-sidebar-search-trigger.png'), fullPage: true });
+    await page.keyboard.press('Meta+K');
+    await expect(page.getByRole('dialog', { name: '搜索全部文章' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', { name: '搜索全部文章' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: '搜索全部文章' })).toHaveCount(0);
+    await expect(restoredSearchTrigger).toBeFocused();
+    await restoredSearchTrigger.click();
     const searchbox = page.getByRole('combobox', { name: '搜索全部文章' });
     await searchbox.fill(targetEntryTitle);
     const commandResult = page.getByRole('option', { name: targetEntryTitle });

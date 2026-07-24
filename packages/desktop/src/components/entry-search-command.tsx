@@ -110,7 +110,7 @@ export function EntrySearchCommand({
     <>
       <Button
         aria-label="搜索全部文章"
-        className="h-9 w-full justify-start gap-2 px-3 text-left"
+        className="h-8 w-full justify-start gap-2 bg-background px-2.5 text-left text-[13px] font-normal text-muted-foreground transition-colors has-data-[icon=inline-start]:pl-2.5 hover:bg-background hover:text-foreground"
         disabled={disabled}
         onClick={() => setOpen(true)}
         ref={triggerRef}
@@ -118,7 +118,7 @@ export function EntrySearchCommand({
         variant="outline"
       >
         <SearchIcon aria-hidden="true" data-icon="inline-start" />
-        <span className="min-w-0 flex-1 truncate text-sm">搜索全部文章</span>
+        <span className="min-w-0 flex-1 truncate">搜索全部文章</span>
         <kbd className="shrink-0 rounded border bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
           ⌘K
         </kbd>

@@ -58,7 +58,7 @@
 }
 
 @theme inline {
-  --font-sans: 'Geist', sans-serif;
+  --font-sans: 'Geist Variable', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif;
   --font-serif: 'Iowan Old Style', Charter, 'Songti SC', 'STSong', Georgia, serif;
   --font-mono: 'Geist Mono', monospace;
   --color-background: var(--background);
