@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 26
+- **Total Sessions**: 27
 - **Last Active**: 2026-07-24
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~976 | Active |
+| `journal-1.md` | ~1010 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 27 | 2026-07-24 | 搜索结果直接打开文章 | `65fc930` | `main` |
 | 26 | 2026-07-24 | 重构全局搜索与阅读设置 | `ece8bc7` | `main` |
 | 25 | 2026-07-24 | Review 昨日提交并修复阅读与侧栏回归 | `f04ec1cbd021ee4fee730abe75f1842d8fe46570` | `main` |
 | 24 | 2026-07-23 | 完成 P2 收尾与蓝图校准 | `148b47d`, `1b18431` | `main` |

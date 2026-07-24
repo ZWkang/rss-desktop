@@ -387,7 +387,9 @@
 
 ### Main Changes
 
-(Add details)
+- 全局搜索结果选择后只打开右侧文章，不再切换到搜索工作区或改写当前中栏。
+- 使用带工作区上下文和权威列表版本的归属标记，避免迟到的阅读命令响应污染或复活中栏条目。
+- 补齐 Inbox、Feed、Folder 的点击与 Enter 路径，以及跨工作区、同工作区刷新竞态回归。
 
 ### Git Commits
 
@@ -399,7 +401,11 @@
 
 ### Testing
 
-- [OK] (Add test results)
+- [OK] Desktop focused 97/97
+- [OK] Desktop full 36 files / 253 tests
+- [OK] Lint、TypeCheck、Package
+- [OK] 真实 app.asar E2E 3/3
+- [OK] Residue、git diff check、任务文件 Prettier
 
 ### Status
 
@@ -962,6 +968,40 @@
 | Hash | Message |
 |------|---------|
 | `ece8bc7` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
+
+
+## Session 27: 搜索结果直接打开文章
+
+**Date**: 2026-07-24
+**Task**: 搜索结果直接打开文章
+**Package**: desktop
+**Branch**: `main`
+
+### Summary
+
+全局搜索选择结果后直接在右侧打开文章，保持当前中栏上下文，并补齐列表归属竞态与打包态回归验证。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `65fc930` | (see git log) |
 
 ### Testing
 
