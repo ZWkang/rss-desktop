@@ -387,9 +387,7 @@
 
 ### Main Changes
 
-- 全局搜索结果选择后只打开右侧文章，不再切换到搜索工作区或改写当前中栏。
-- 使用带工作区上下文和权威列表版本的归属标记，避免迟到的阅读命令响应污染或复活中栏条目。
-- 补齐 Inbox、Feed、Folder 的点击与 Enter 路径，以及跨工作区、同工作区刷新竞态回归。
+(Add details)
 
 ### Git Commits
 
@@ -401,11 +399,7 @@
 
 ### Testing
 
-- [OK] Desktop focused 97/97
-- [OK] Desktop full 36 files / 253 tests
-- [OK] Lint、TypeCheck、Package
-- [OK] 真实 app.asar E2E 3/3
-- [OK] Residue、git diff check、任务文件 Prettier
+- [OK] (Add test results)
 
 ### Status
 
@@ -995,7 +989,9 @@
 
 ### Main Changes
 
-(Add details)
+- 全局搜索结果选择后只打开右侧文章，不再切换到搜索工作区或改写当前中栏。
+- 使用带工作区上下文和权威列表版本的归属标记，避免迟到的阅读命令响应污染或复活中栏条目。
+- 补齐 Inbox、Feed、Folder 的点击与 Enter 路径，以及跨工作区、同工作区刷新竞态回归。
 
 ### Git Commits
 
@@ -1005,7 +1001,51 @@
 
 ### Testing
 
-- [OK] (Add test results)
+- [OK] Desktop focused 97/97
+- [OK] Desktop full 36 files / 253 tests
+- [OK] Lint、TypeCheck、Package
+- [OK] 真实 app.asar E2E 3/3
+- [OK] Residue、git diff check、任务文件 Prettier
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
+
+
+## Session 28: 校准搜索入口与中文字体
+
+**Date**: 2026-07-24
+**Task**: 校准搜索入口与中文字体
+**Package**: desktop
+**Branch**: `main`
+
+### Summary
+
+恢复侧栏紧凑搜索入口，修正 Geist Variable 与中文系统字体 fallback，并完成打包态视觉与交互回归。
+
+### Main Changes
+
+- 将侧栏全局搜索入口恢复为 32px 高、13px 常规字重、左右 10px 内边距的紧凑触发器。
+- 修正打包字体注册名为 `Geist Variable`，并补齐 `PingFang SC` 等中文系统 fallback；正文衬线字体保持不变。
+- 保留点击、Meta/Ctrl+K、Escape 焦点归还、Command 卸载与搜索结果直开链路。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `023c859` | (see git log) |
+
+### Testing
+
+- [OK] EntrySearchCommand focused 5/5
+- [OK] Desktop full 36 files / 253 tests
+- [OK] Lint、TypeCheck、Package
+- [OK] 真实 app.asar E2E 3/3 与视觉截图复核
+- [OK] Residue、git diff check、改动文件 Prettier
 
 ### Status
 
