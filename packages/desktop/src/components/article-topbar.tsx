@@ -16,7 +16,6 @@ import type { MouseEvent, ReactElement } from 'react';
 
 import type { RevisionHistoryMountContract } from '@/components/revision-history-dialog';
 import { Button } from '@/components/ui/button';
-import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/utils/tailwind';
 
 export type ArticleTopbarProps = {
@@ -148,9 +147,10 @@ export function ArticleTopbar(props: ArticleTopbarProps): ReactElement {
         <span aria-hidden="true" className="mx-1.5 h-3.5 w-px bg-border" />
         {iconButtons.map((spec) => (
           <Button
+            aria-busy={props.isCommandPending}
             aria-label={spec.ariaLabel}
             aria-pressed={spec.active}
-            className={cn(spec.active && 'text-primary')}
+            className={cn(spec.active && 'text-primary', props.isCommandPending && 'pointer-events-none opacity-60')}
             disabled={props.isCommandPending}
             key={spec.ariaLabel}
             onClick={() => props.onCommand(spec.command)}
@@ -158,11 +158,7 @@ export function ArticleTopbar(props: ArticleTopbarProps): ReactElement {
             title={spec.tooltip}
             variant="ghost"
           >
-            {props.isCommandPending ? (
-              <Spinner />
-            ) : (
-              <spec.icon aria-hidden="true" className={cn(spec.active && 'fill-current')} />
-            )}
+            <spec.icon aria-hidden="true" className={cn(spec.active && 'fill-current')} />
           </Button>
         ))}
         <span aria-hidden="true" className="mx-1.5 h-3.5 w-px bg-border" />
