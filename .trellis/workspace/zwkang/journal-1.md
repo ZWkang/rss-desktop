@@ -940,3 +940,37 @@
 ### Next Steps
 
 - None - task complete
+
+
+## Session 26: 重构全局搜索与阅读设置
+
+**Date**: 2026-07-24
+**Task**: 重构全局搜索与阅读设置
+**Package**: desktop
+**Branch**: `main`
+
+### Summary
+
+将首页搜索改为 shadcn Command 全局文章结果面板，选择结果直接打开文章；保存搜索、标签与规则管理迁入设置阅读页，并补齐可访问性与真实 app.asar E2E。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `ece8bc7` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
