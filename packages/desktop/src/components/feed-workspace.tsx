@@ -58,6 +58,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -388,10 +389,16 @@ export default function FeedWorkspace({
   const feedUnreadCountsRequestVersion = useRef(0);
   const folderUnreadCountsRequestVersion = useRef(0);
   const readingListVersion = useRef(0);
+  const entryListOwnershipVersionRef = useRef(0);
   const searchStatusRequestVersion = useRef(0);
   const searchStatusRef = useRef<AdvancedSearchStatus | null>(null);
   const pendingReadingEntryIdsRef = useRef(new Set<string>());
   const openedEntryRef = useRef<ReadingEntry | null>(null);
+  const openedEntryListMembershipRef = useRef<{
+    contextVersion: number;
+    entryId: string;
+    listVersion: number;
+  } | null>(null);
   const feedsRef = useRef(initialFeeds);
   const foldersRef = useRef(initialFolders);
   const entriesScrollRef = useRef<HTMLDivElement>(null);
@@ -434,6 +441,10 @@ export default function FeedWorkspace({
   const feedIdsKey = feeds.map((feed) => feed.id).join('\u0000');
   const folderIdsKey = folders.map((folder) => folder.id).join('\u0000');
   const activeTagIdsKey = activeTagIds.join('\u0000');
+  const replaceEntries = useCallback((nextEntries: ReadingEntry[]): void => {
+    entryListOwnershipVersionRef.current += 1;
+    setEntries(nextEntries);
+  }, []);
 
   const refreshFeedUnreadCounts = async (targetFeeds: Feed[]): Promise<boolean> => {
     const requestVersion = ++feedUnreadCountsRequestVersion.current;
@@ -588,7 +599,7 @@ export default function FeedWorkspace({
         ...(activeTagIds.length === 0 ? {} : { tagIds: activeTagIds }),
       });
       if (cancelled || readingListVersion.current !== listVersion) return;
-      setEntries(page.entries);
+      replaceEntries(page.entries);
       setNextCursor(page.nextCursor);
       setTimelineHasNewerEntries(false);
       setPendingTimelineAnchor(null);
@@ -612,7 +623,7 @@ export default function FeedWorkspace({
               });
               if (cancelled || readingListVersion.current !== listVersion) return;
               if (window.status === 'available') {
-                setEntries(window.entries);
+                replaceEntries(window.entries);
                 setNextCursor(window.nextCursor);
                 setTimelineHasNewerEntries(window.hasNewerEntries);
                 setPendingTimelineAnchor(window.anchorEntryId);
@@ -665,6 +676,7 @@ export default function FeedWorkspace({
     selection.kind === 'folder' ? selection.folderId : null,
     serviceStatus.status,
     activeTagIdsKey,
+    replaceEntries,
   ]);
 
   useEffect(() => {
@@ -704,12 +716,12 @@ export default function FeedWorkspace({
           setEntriesVersion((current) => current + 1);
           return;
         }
-        setEntries(queryResult.value.hits.map((hit) => hit.entry));
+        replaceEntries(queryResult.value.hits.map((hit) => hit.entry));
         setSearchHits(new Map(queryResult.value.hits.map((hit) => [hit.entry.entry.id, hit])));
         setNextCursor(queryResult.value.nextCursor);
         setEntriesError(null);
       } else {
-        setEntries([]);
+        replaceEntries([]);
         setSearchHits(new Map());
         setNextCursor(null);
         const capability = comparableStatus?.[selection.retrieval] ?? null;
@@ -733,6 +745,7 @@ export default function FeedWorkspace({
     selection.kind === 'search' ? selection.retrieval : null,
     serviceStatus.status,
     activeTagIdsKey,
+    replaceEntries,
   ]);
 
   useEffect(() => {
@@ -769,7 +782,7 @@ export default function FeedWorkspace({
 
       if (queryResult.status === 'fulfilled') {
         if (queryResult.value.savedSearchVersion !== savedSearch.version) {
-          setEntries([]);
+          replaceEntries([]);
           setSearchHits(new Map());
           setNextCursor(null);
           setEntriesError({
@@ -784,13 +797,13 @@ export default function FeedWorkspace({
           setEntriesVersion((current) => current + 1);
           return;
         } else {
-          setEntries(queryResult.value.hits.map((hit) => hit.entry));
+          replaceEntries(queryResult.value.hits.map((hit) => hit.entry));
           setSearchHits(new Map(queryResult.value.hits.map((hit) => [hit.entry.entry.id, hit])));
           setNextCursor(queryResult.value.nextCursor);
           setEntriesError(null);
         }
       } else {
-        setEntries([]);
+        replaceEntries([]);
         setSearchHits(new Map());
         setNextCursor(null);
         const retrieval = savedSearch.query.text?.retrieval ?? null;
@@ -877,6 +890,7 @@ export default function FeedWorkspace({
     selection.kind === 'saved-search' ? selection.savedSearch.version : null,
     serviceStatus.status,
     activeTagIdsKey,
+    replaceEntries,
   ]);
 
   useEffect(() => {
@@ -1170,7 +1184,7 @@ export default function FeedWorkspace({
     setSelectedEntryIds(new Set());
     setIsLoadingMore(false);
     if (isEntryListSelection(nextSelection) || nextSelection.kind === 'duplicates') {
-      setEntries([]);
+      replaceEntries([]);
       setSearchHits(new Map());
       setNextCursor(null);
       setEntriesError(null);
@@ -1320,6 +1334,14 @@ export default function FeedWorkspace({
         });
       }
       setEntries((current) => {
+        const openedEntryListMembership = openedEntryListMembershipRef.current;
+        const targetIsOwnedByCurrentList =
+          current.some((item) => item.entry.id === target.entry.id) ||
+          (openedEntryListMembership?.entryId === target.entry.id &&
+            openedEntryListMembership.contextVersion === contextVersion &&
+            openedEntryListMembership.listVersion === entryListOwnershipVersionRef.current) ||
+          selection.kind === 'duplicates';
+        if (!targetIsOwnedByCurrentList) return current;
         if (!remainsInCurrentScope) {
           return current.filter((item) => item.entry.id !== target.entry.id);
         }
@@ -1341,17 +1363,20 @@ export default function FeedWorkspace({
   };
 
   const handleOpenEntry = (target: ReadingEntry): void => {
+    openedEntryListMembershipRef.current = entries.some((item) => item.entry.id === target.entry.id)
+      ? {
+          contextVersion: readingContextVersion.current,
+          entryId: target.entry.id,
+          listVersion: entryListOwnershipVersionRef.current,
+        }
+      : null;
     setBackgroundPositionFailure(null);
     setOpenedEntry(target);
     setReadingCommandFailure(null);
     void runReadingCommand(target, 'mark-read');
   };
 
-  const handleSelectGlobalSearchResult = ({ hit, query }: EntrySearchSelection): void => {
-    setActiveTagIds([]);
-    selectWorkspace({ kind: 'search', query, retrieval: 'hybrid' });
-    setEntries([hit.entry]);
-    setSearchHits(new Map([[hit.entry.entry.id, hit]]));
+  const handleSelectGlobalSearchResult = ({ hit }: EntrySearchSelection): void => {
     handleOpenEntry(hit.entry);
   };
 

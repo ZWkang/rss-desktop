@@ -610,17 +610,6 @@ async function openEntrySearchCommand(user: ReturnType<typeof userEvent.setup>):
   return screen.findByRole('combobox', { name: '搜索全部文章' });
 }
 
-async function selectGlobalSearchResult(
-  user: ReturnType<typeof userEvent.setup>,
-  query: string,
-  title = ENTRY.title,
-): Promise<void> {
-  const input = await openEntrySearchCommand(user);
-  await user.clear(input);
-  await user.type(input, query);
-  await user.click(await screen.findByRole('option', { name: new RegExp(title) }));
-}
-
 beforeEach(() => {
   vi.clearAllMocks();
   readingActions.commandReadingEntry.mockReset();
@@ -833,45 +822,140 @@ describe('FeedWorkspace', () => {
     expect(shellActions.openExternalLink).toHaveBeenCalledWith(DUPLICATE_ENTRY.url);
   });
 
-  test('selects a global article result, opens it in the existing search workspace, and keeps input state decoupled', async () => {
+  test.each([
+    { context: 'Inbox', heading: '收件箱', interaction: 'click' as const },
+    { context: 'Feed', heading: FEED.title, interaction: 'enter' as const },
+    { context: 'Folder', heading: ROOT_FOLDER.name, interaction: 'click' as const },
+  ])(
+    'opens a global result directly from $context without replacing the current middle pane',
+    async ({ context, heading, interaction }) => {
+      const user = userEvent.setup();
+      const currentEntry =
+        context === 'Folder' ? readingEntry({ ...ENTRY, feedId: TECH_FEED.id }) : readingEntry(ENTRY);
+      readingActions.getReadingCounts.mockResolvedValue(readingCounts({ inbox: 1, unread: 1 }));
+      readingActions.getReadingScopeUnreadCount.mockResolvedValue(1);
+      readingActions.listReadingEntries.mockImplementation(async ({ scope }: { scope: ReadingScope }) => ({
+        entries:
+          (context === 'Inbox' && scope.kind === 'inbox') ||
+          (context === 'Feed' && scope.kind === 'feed' && scope.feedId === FEED.id) ||
+          (context === 'Folder' && scope.kind === 'folder' && scope.folderId === ROOT_FOLDER.id)
+            ? [currentEntry]
+            : [],
+        nextCursor: null,
+      }));
+      readingActions.queryEntries.mockResolvedValue(advancedSearchPage([readingEntry(SECOND_ENTRY)]));
+
+      render(
+        <FeedWorkspace
+          initialFeeds={context === 'Folder' ? [TECH_FEED, FEED] : [FEED]}
+          initialFolders={context === 'Folder' ? [ROOT_FOLDER] : []}
+          initialStatus={{ status: 'ready' }}
+          metadata={metadata}
+        />,
+      );
+
+      let activeNavigation: HTMLElement;
+      if (context === 'Feed') {
+        activeNavigation = screen.getByRole('button', { name: `阅读来源 ${FEED.title}` });
+        await user.click(activeNavigation);
+      } else if (context === 'Folder') {
+        activeNavigation = await screen.findByRole('button', { name: /^阅读文件夹 Tech 1$/ });
+        await user.click(activeNavigation);
+      } else {
+        activeNavigation = await screen.findByRole('button', { name: /^收件箱 1$/ });
+      }
+
+      const entriesPane = screen.getByTestId('entries-pane');
+      expect(await within(entriesPane).findByRole('heading', { name: heading })).toBeInTheDocument();
+      expect(
+        await within(entriesPane).findByRole('button', { name: `阅读条目 ${currentEntry.entry.title}` }),
+      ).toBeInTheDocument();
+      expect(activeNavigation).toHaveAttribute('aria-current');
+      const middleScroller = entriesPane.querySelector<HTMLElement>('[data-radix-scroll-area-viewport]');
+      if (middleScroller === null) throw new Error('Expected the current middle pane scroll viewport');
+      middleScroller.scrollTop = 137;
+      await user.click(within(entriesPane).getByRole('button', { name: '选择' }));
+      const currentSelection = within(entriesPane).getByRole('checkbox', {
+        name: `选择 ${currentEntry.entry.title}`,
+      });
+      await user.click(currentSelection);
+      expect(currentSelection).toBeChecked();
+
+      const searchbox = await openEntrySearchCommand(user);
+      await user.type(searchbox, SECOND_ENTRY.title);
+      const commandResult = await screen.findByRole('option', { name: new RegExp(SECOND_ENTRY.title) });
+      if (interaction === 'enter') {
+        await user.keyboard('{Enter}');
+      } else {
+        await user.click(commandResult);
+      }
+
+      expect(screen.queryByRole('dialog', { name: '搜索全部文章' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: '搜索全部文章' })).not.toBeInTheDocument();
+      await waitFor(() => expect(screen.getByRole('button', { name: '搜索全部文章' })).toHaveFocus());
+      expect(within(entriesPane).getByRole('heading', { name: heading })).toBeInTheDocument();
+      expect(
+        within(entriesPane).getByRole('button', { name: `阅读条目 ${currentEntry.entry.title}` }),
+      ).toBeInTheDocument();
+      expect(
+        within(entriesPane).queryByRole('button', { name: `阅读条目 ${SECOND_ENTRY.title}` }),
+      ).not.toBeInTheDocument();
+      expect(within(entriesPane).getByRole('checkbox', { name: `选择 ${currentEntry.entry.title}` })).toBeChecked();
+      expect(activeNavigation).toHaveAttribute('aria-current');
+      expect(middleScroller.scrollTop).toBe(137);
+      expect(screen.queryByRole('heading', { name: /^搜索：/ })).not.toBeInTheDocument();
+      expect(screen.queryByLabelText(/搜索解释 排名/)).not.toBeInTheDocument();
+      const articlePane = await screen.findByTestId('article-pane');
+      expect(within(articlePane).getByRole('heading', { level: 1, name: SECOND_ENTRY.title })).toBeInTheDocument();
+      expect(articlePane).toHaveTextContent('Article body with an external link.');
+      expect(readingActions.commandReadingEntry).toHaveBeenCalledWith(SECOND_ENTRY.id, { command: 'mark-read' });
+    },
+  );
+
+  test('does not let a delayed global result mutation leak into a newly selected workspace', async () => {
     const user = userEvent.setup();
-    const archived = readingEntry(ENTRY, true, 1);
-    archived.state.isArchived = true;
-    archived.state.archivedAtMs = 2;
-    readingActions.queryEntries.mockResolvedValue(advancedSearchPage([archived]));
+    const globalMarkRead = deferred<{ state: ReadingEntry['state']; counts: ReadingCounts }>();
+    readingActions.getReadingCounts.mockResolvedValue(readingCounts({ inbox: 1, unread: 1 }));
+    readingActions.getReadingScopeUnreadCount.mockResolvedValue(1);
+    readingActions.listReadingEntries.mockImplementation(async ({ scope }: { scope: ReadingScope }) => ({
+      entries:
+        scope.kind === 'inbox' || (scope.kind === 'feed' && scope.feedId === FEED.id) ? [readingEntry(ENTRY)] : [],
+      nextCursor: null,
+    }));
+    readingActions.queryEntries.mockResolvedValue(advancedSearchPage([readingEntry(SECOND_ENTRY)]));
+    readingActions.commandReadingEntry.mockReturnValue(globalMarkRead.promise);
     render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
 
+    expect(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` })).toBeInTheDocument();
     const searchbox = await openEntrySearchCommand(user);
-    expect(searchbox).toBeEnabled();
-    await user.type(searchbox, '   ');
-    expect(screen.queryByRole('group', { name: '搜索结果' })).not.toBeInTheDocument();
-    expect(readingActions.queryEntries).not.toHaveBeenCalled();
-    await user.clear(searchbox);
-    await user.type(searchbox, 'Article');
-    await user.click(await screen.findByRole('option', { name: new RegExp(ENTRY.title) }));
+    await user.type(searchbox, SECOND_ENTRY.title);
+    await user.click(await screen.findByRole('option', { name: new RegExp(SECOND_ENTRY.title) }));
+    expect(within(screen.getByTestId('article-pane')).getByRole('heading', { name: SECOND_ENTRY.title })).toBeVisible();
 
-    expect(screen.queryByRole('dialog', { name: '搜索全部文章' })).not.toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole('button', { name: '搜索全部文章' })).toHaveFocus());
-    expect(await screen.findByRole('heading', { name: '搜索：Article' })).toBeInTheDocument();
-    expect(readingActions.queryEntries).toHaveBeenCalledWith({
-      queryVersion: 1,
-      text: { value: 'Article', retrieval: 'hybrid' },
-      filter: null,
-      sort: { kind: 'relevance' },
-      limit: 50,
+    await user.click(screen.getByRole('button', { name: `阅读来源 ${FEED.title}` }));
+    const entriesPane = screen.getByTestId('entries-pane');
+    expect(await within(entriesPane).findByRole('heading', { name: FEED.title })).toBeInTheDocument();
+    expect(await within(entriesPane).findByRole('button', { name: `阅读条目 ${ENTRY.title}` })).toBeInTheDocument();
+    expect(
+      within(entriesPane).queryByRole('button', { name: `阅读条目 ${SECOND_ENTRY.title}` }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId('article-pane')).toHaveTextContent('选择一篇文章开始阅读');
+
+    await act(async () => {
+      globalMarkRead.resolve({
+        state: readingState(SECOND_ENTRY.id, { isRead: true, readAtMs: 20 }),
+        counts: readingCounts({ inbox: 1, unread: 0 }),
+      });
+      await globalMarkRead.promise;
     });
-    expect(readingActions.searchEntries).not.toHaveBeenCalled();
-    expect(screen.getByLabelText('搜索解释 排名 1')).toHaveTextContent('词法 标题、正文 · #1');
-    expect(screen.getByLabelText('搜索解释 排名 1')).toHaveTextContent('语义 82% · #1');
-    expect(await screen.findByRole('heading', { level: 1, name: ENTRY.title })).toBeInTheDocument();
-    expect(screen.getByTestId('article-pane')).toHaveTextContent('Article body with an external link.');
-    expect(readingActions.commandReadingEntry).toHaveBeenCalledWith(ENTRY.id, { command: 'mark-read' });
 
-    const activeSearchbox = await openEntrySearchCommand(user);
-    expect(activeSearchbox).toHaveValue('');
-    await user.keyboard('{Escape}');
-    expect(screen.getByRole('heading', { name: '搜索：Article' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 1, name: ENTRY.title })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        within(entriesPane).queryByRole('button', { name: `阅读条目 ${SECOND_ENTRY.title}` }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(within(entriesPane).getByRole('button', { name: `阅读条目 ${ENTRY.title}` })).toBeInTheDocument();
+    expect(screen.getByTestId('article-pane')).toHaveTextContent('选择一篇文章开始阅读');
   });
 
   test('keeps Saved Search, tags, rules, and retrieval modes out of the global article command', async () => {
@@ -992,66 +1076,6 @@ describe('FeedWorkspace', () => {
     expect(screen.getByRole('heading', { name: '收件箱' })).toBeInTheDocument();
   });
 
-  test('keeps an archived search result after a confirmed unarchive command without using position APIs', async () => {
-    const user = userEvent.setup();
-    const archived = readingEntry(ENTRY, true, 1);
-    const unarchiveCommand = deferred<{ state: ReadingEntry['state']; counts: ReadingCounts }>();
-    archived.state.isArchived = true;
-    archived.state.archivedAtMs = 2;
-    readingActions.queryEntries.mockResolvedValue(advancedSearchPage([archived]));
-    readingActions.commandReadingEntry
-      .mockResolvedValueOnce({
-        state: readingState(ENTRY.id, { isRead: true, readAtMs: 1 }),
-        counts: readingCounts({ inbox: 1 }),
-      })
-      .mockReturnValueOnce(unarchiveCommand.promise);
-    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
-
-    await selectGlobalSearchResult(user, 'article');
-    await waitFor(() => expect(readingActions.getReadingScopePosition).toHaveBeenCalledWith({ kind: 'inbox' }));
-    readingActions.getReadingScopePosition.mockClear();
-    readingActions.getReadingAnchorWindow.mockClear();
-    readingActions.saveReadingScopePosition.mockClear();
-    const result = await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` });
-    await user.click(screen.getByRole('button', { name: `条目 ${ENTRY.title} 操作` }));
-    expect(screen.queryByRole('menuitem', { name: '标记未读' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('menuitem', { name: '稍后读' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('menuitem', { name: '取消归档' }));
-    expect(readingActions.commandReadingEntry).toHaveBeenCalledWith(ENTRY.id, { command: 'unarchive' });
-    await act(async () => {
-      unarchiveCommand.resolve({
-        state: readingState(ENTRY.id, { isRead: true, readAtMs: 1 }),
-        counts: readingCounts({ inbox: 1 }),
-      });
-      await unarchiveCommand.promise;
-    });
-
-    expect(result).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: `条目 ${ENTRY.title} 操作` }));
-    expect(await screen.findByRole('menuitem', { name: '归档' })).toBeInTheDocument();
-    expect(readingActions.getReadingScopePosition).not.toHaveBeenCalled();
-    expect(readingActions.getReadingAnchorWindow).not.toHaveBeenCalled();
-    expect(readingActions.saveReadingScopePosition).not.toHaveBeenCalled();
-  });
-
-  test('keeps search results visible when loading another page fails', async () => {
-    const user = userEvent.setup();
-    readingActions.queryEntries
-      .mockResolvedValueOnce(advancedSearchPage([readingEntry(ENTRY)], 'search-next'))
-      .mockResolvedValueOnce(advancedSearchPage([readingEntry(ENTRY)], 'search-next'))
-      .mockRejectedValueOnce(new ReadingActionError('INVALID_REQUEST', 'Bad cursor', 'search-more'));
-    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
-
-    await selectGlobalSearchResult(user, 'article');
-    expect(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: '加载更多' }));
-
-    expect(await screen.findByText('读取更多条目失败')).toBeInTheDocument();
-    expect(screen.getByText('Bad cursor')).toBeInTheDocument();
-    expect(screen.getByText('request search-more')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: `阅读条目 ${ENTRY.title}` })).toBeInTheDocument();
-  });
-
   test('keeps an initial global search failure visible with a real retry', async () => {
     const user = userEvent.setup();
     readingActions.queryEntries
@@ -1127,66 +1151,6 @@ describe('FeedWorkspace', () => {
     expect(await screen.findByText('混合搜索不可用')).toBeInTheDocument();
     expect(screen.getByText('Search unavailable。重试')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '重建搜索索引' })).not.toBeInTheDocument();
-  });
-
-  test('discards a query page when status reports a newer index generation', async () => {
-    const user = userEvent.setup();
-    const newerStatus: AdvancedSearchStatus = {
-      indexGeneration: 'generation-2',
-      dirtyEntryCount: 0,
-      lexical: { status: 'ready', generation: 'generation-2', error: null },
-      semantic: { status: 'ready', generation: 'generation-2', error: null },
-      hybrid: { status: 'ready', generation: 'generation-2', error: null },
-    };
-    readingActions.getSearchStatus.mockResolvedValue(newerStatus);
-    readingActions.queryEntries
-      .mockResolvedValueOnce(advancedSearchPage([readingEntry(ENTRY)]))
-      .mockResolvedValueOnce(advancedSearchPage([readingEntry(ENTRY)]))
-      .mockResolvedValueOnce(advancedSearchPage([readingEntry(SECOND_ENTRY)], null, 'hybrid', 'generation-2'));
-    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
-
-    await selectGlobalSearchResult(user, 'article');
-
-    expect(await screen.findByRole('button', { name: `阅读条目 ${SECOND_ENTRY.title}` })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: `阅读条目 ${ENTRY.title}` })).not.toBeInTheDocument();
-    expect(readingActions.queryEntries).toHaveBeenCalledTimes(3);
-  });
-
-  test('does not let an older status response replace the active query status', async () => {
-    const user = userEvent.setup();
-    const firstQuery = deferred<AdvancedSearchResponse['data']>();
-    const firstStatus = deferred<AdvancedSearchStatus>();
-    const staleUnavailable: AdvancedSearchStatus = {
-      ...READY_SEARCH_STATUS,
-      hybrid: {
-        status: 'unavailable',
-        generation: null,
-        error: {
-          code: 'SEARCH_HYBRID_UNAVAILABLE',
-          message: 'Stale missing resource status',
-          requestId: 'stale-status',
-        },
-      },
-    };
-    readingActions.queryEntries
-      .mockResolvedValueOnce(advancedSearchPage([readingEntry(ENTRY)]))
-      .mockReturnValueOnce(firstQuery.promise)
-      .mockResolvedValueOnce(advancedSearchPage([readingEntry(SECOND_ENTRY)]))
-      .mockResolvedValueOnce(advancedSearchPage([readingEntry(SECOND_ENTRY)]));
-    readingActions.getSearchStatus.mockReturnValueOnce(firstStatus.promise).mockResolvedValueOnce(READY_SEARCH_STATUS);
-    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
-
-    await selectGlobalSearchResult(user, 'first');
-    await selectGlobalSearchResult(user, 'second', SECOND_ENTRY.title);
-    expect(await screen.findByRole('button', { name: `阅读条目 ${SECOND_ENTRY.title}` })).toBeInTheDocument();
-
-    await act(async () => {
-      firstQuery.resolve(advancedSearchPage([readingEntry(ENTRY)]));
-      firstStatus.resolve(staleUnavailable);
-    });
-
-    expect(screen.getByRole('button', { name: `阅读条目 ${SECOND_ENTRY.title}` })).toBeInTheDocument();
-    expect(screen.queryByText('Stale missing resource status')).not.toBeInTheDocument();
   });
 
   test('loads the inbox without auto-selecting and opens an entry only after an explicit click', async () => {
@@ -2237,6 +2201,91 @@ describe('FeedWorkspace', () => {
     expect(screen.queryByText('完成检查但没有新条目')).not.toBeInTheDocument();
     expect(readingActions.listReadingEntries).toHaveBeenCalledTimes(3);
     expect(screen.getByRole('heading', { level: 1, name: ENTRY.title })).toBeInTheDocument();
+  });
+
+  test('does not restore a list-owned row removed by a same-workspace reload before mark-read resolves', async () => {
+    const user = userEvent.setup();
+    const markRead = deferred<{ state: ReadingEntry['state']; counts: ReadingCounts }>();
+    let feedLoadCount = 0;
+    readingActions.listReadingEntries.mockImplementation(async ({ scope }: { scope: ReadingScope }) => {
+      if (scope.kind !== 'feed') return { entries: [], nextCursor: null };
+      feedLoadCount += 1;
+      return { entries: feedLoadCount === 1 ? [readingEntry(ENTRY)] : [], nextCursor: null };
+    });
+    readingActions.commandReadingEntry.mockReturnValue(markRead.promise);
+    feedActions.refreshFeed.mockResolvedValue({
+      feed: FEED,
+      status: 'unchanged',
+      checkedAtMs: FEED.lastCheckedAtMs,
+      insertedEntryCount: 0,
+      revisedEntryCount: 0,
+      unchangedEntryCount: 0,
+    });
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(screen.getByRole('button', { name: `阅读来源 ${FEED.title}` }));
+    await user.click(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` }));
+    await user.click(screen.getByRole('button', { name: '刷新来源' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: `阅读条目 ${ENTRY.title}` })).not.toBeInTheDocument(),
+    );
+
+    await act(async () => {
+      markRead.resolve({
+        state: readingState(ENTRY.id, { isRead: true, readAtMs: 20 }),
+        counts: readingCounts({ inbox: 1, unread: 0 }),
+      });
+      await markRead.promise;
+    });
+
+    expect(screen.queryByRole('button', { name: `阅读条目 ${ENTRY.title}` })).not.toBeInTheDocument();
+    expect(within(screen.getByTestId('article-pane')).getByRole('heading', { name: ENTRY.title })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '标记未读' })).toBeEnabled();
+  });
+
+  test('retains confirmed list ownership when a same-workspace reload fails', async () => {
+    const user = userEvent.setup();
+    readingActions.listReadingEntries
+      .mockResolvedValueOnce({ entries: [], nextCursor: null })
+      .mockResolvedValueOnce({ entries: [readingEntry(ENTRY)], nextCursor: null })
+      .mockRejectedValueOnce(new ReadingActionError('ENTRIES_RELOAD_FAILED', 'database busy', 'request-reload'));
+    readingActions.commandReadingEntry.mockImplementation(
+      async (_entryId: string, request: { command: ReadingEntryCommand['command'] }) => {
+        if (request.command === 'archive') {
+          return {
+            state: readingState(ENTRY.id, { isRead: true, readAtMs: 20, isArchived: true, archivedAtMs: 20 }),
+            counts: readingCounts({ archive: 1 }),
+          };
+        }
+        return {
+          state: readingState(ENTRY.id, { isRead: true, readAtMs: 20 }),
+          counts: readingCounts({ inbox: 1 }),
+        };
+      },
+    );
+    feedActions.refreshFeed.mockResolvedValue({
+      feed: FEED,
+      status: 'unchanged',
+      checkedAtMs: FEED.lastCheckedAtMs,
+      insertedEntryCount: 0,
+      revisedEntryCount: 0,
+      unchangedEntryCount: 1,
+    });
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(screen.getByRole('button', { name: `阅读来源 ${FEED.title}` }));
+    await user.click(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` }));
+    await user.click(screen.getByRole('button', { name: '刷新来源' }));
+    expect(await screen.findByText('ENTRIES_RELOAD_FAILED')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '归档' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: `阅读条目 ${ENTRY.title}` })).not.toBeInTheDocument(),
+    );
+    await user.click(screen.getByRole('button', { name: '取消归档' }));
+
+    expect(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` })).toBeInTheDocument();
+    expect(within(screen.getByTestId('article-pane')).getByRole('heading', { name: ENTRY.title })).toBeInTheDocument();
   });
 
   test('reports Feed success with a visible partial-success error when Rule evaluation cannot be enqueued', async () => {

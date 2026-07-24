@@ -121,6 +121,10 @@ test.describe.serial('packaged local application', () => {
     const firstEntry = page.getByRole('button', { name: /^阅读条目 / }).first();
     await expect(firstEntry).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole('heading', { name: '选择一篇文章开始阅读' })).toBeVisible();
+    const subscriptionToast = page.locator('[data-sonner-toast]', { hasText: LIVE_FEED_TITLE });
+    await expect(subscriptionToast.getByText(/新增 \d+ 篇条目/)).toBeVisible();
+    await subscriptionToast.getByRole('button', { name: '关闭提醒' }).click();
+    await expect(subscriptionToast).not.toBeVisible();
     await firstEntry.click();
     await expect(page.getByTestId('article-pane').getByRole('heading', { level: 1 })).toBeVisible();
     await expect(
@@ -129,10 +133,6 @@ test.describe.serial('packaged local application', () => {
         .getByText(/Feed HTML|Feed 文本|Feed 摘要|无正文/)
         .first(),
     ).toBeVisible({ timeout: 30_000 });
-    const subscriptionToast = page.locator('[data-sonner-toast]', { hasText: LIVE_FEED_TITLE });
-    await expect(subscriptionToast.getByText(/新增 \d+ 篇条目/)).toBeVisible();
-    await subscriptionToast.getByRole('button', { name: '关闭提醒' }).click();
-    await expect(subscriptionToast).not.toBeVisible();
     await expect(page.getByTestId('article-pane').getByRole('button', { name: '管理文章标签' })).toBeVisible();
 
     await page.getByTestId('sidebar-add-feed').click();
@@ -158,29 +158,44 @@ test.describe.serial('packaged local application', () => {
     page.on('pageerror', (error) => pageErrors.push(error.message));
 
     await expect(page.getByRole('button', { name: `阅读来源 ${LIVE_FEED_TITLE}` })).toBeVisible({ timeout: 15_000 });
-    const restoredFirstEntry = page.getByRole('button', { name: /^阅读条目 / }).first();
-    await expect(restoredFirstEntry).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByRole('heading', { name: '选择一篇文章开始阅读' })).toBeVisible();
-    const restoredEntryLabel = await restoredFirstEntry.getAttribute('aria-label');
-    if (restoredEntryLabel === null || !restoredEntryLabel.startsWith('阅读条目 ')) {
-      throw new Error('Restored entry did not expose its searchable title');
+    const entriesPane = page.getByTestId('entries-pane');
+    const inboxNavigation = page.getByRole('button', { name: /^收件箱 \d+$/ });
+    const restoredEntries = entriesPane.getByRole('button', { name: /^阅读条目 / });
+    await expect(restoredEntries.first()).toBeVisible({ timeout: 15_000 });
+    const restoredEntryLabels = await restoredEntries.evaluateAll((entries) =>
+      entries.map((entry) => entry.getAttribute('aria-label')),
+    );
+    expect(restoredEntryLabels.length).toBeGreaterThan(1);
+    const targetEntryLabel = restoredEntryLabels[1];
+    if (targetEntryLabel === null || !targetEntryLabel.startsWith('阅读条目 ')) {
+      throw new Error('Restored target entry did not expose its searchable title');
     }
-    const restoredEntryTitle = restoredEntryLabel.slice('阅读条目 '.length);
+    const targetEntryTitle = targetEntryLabel.slice('阅读条目 '.length);
+    await expect(entriesPane.getByRole('heading', { level: 1, name: '收件箱' })).toBeVisible();
+    await expect(inboxNavigation).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('heading', { name: '选择一篇文章开始阅读' })).toBeVisible();
     await page.getByRole('button', { name: '搜索全部文章' }).click();
     const searchbox = page.getByRole('combobox', { name: '搜索全部文章' });
-    await searchbox.fill(restoredEntryTitle);
-    const commandResult = page.getByRole('option', { name: new RegExp(restoredEntryTitle) });
+    await searchbox.fill(targetEntryTitle);
+    const commandResult = page.getByRole('option', { name: targetEntryTitle });
     await expect(commandResult).toBeVisible({ timeout: 60_000 });
     await page.screenshot({ path: testInfo.outputPath('p3-search-command.png'), fullPage: true });
     await searchbox.press('Enter');
     await expect(page.getByRole('dialog', { name: '搜索全部文章' })).toHaveCount(0);
     await expect(page.getByRole('heading', { name: '搜索全部文章' })).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: `搜索：${restoredEntryTitle}` })).toBeVisible();
-    const searchResult = page.getByRole('button', { name: restoredEntryLabel });
-    await expect(searchResult).toBeVisible({ timeout: 60_000 });
-    await expect(page.getByLabel(/搜索解释 排名 \d+/).first()).toContainText(/词法|语义/);
-    await expect(page.getByTestId('article-pane').getByRole('heading', { level: 1 })).toHaveText(restoredEntryTitle);
-    await page.screenshot({ path: testInfo.outputPath('p3-advanced-search.png'), fullPage: true });
+    await expect(page.getByRole('button', { name: '搜索全部文章' })).toBeFocused();
+    await expect(entriesPane.getByRole('heading', { level: 1, name: '收件箱' })).toBeVisible();
+    await expect(inboxNavigation).toHaveAttribute('aria-current', 'page');
+    expect(
+      await entriesPane
+        .getByRole('button', { name: /^阅读条目 / })
+        .evaluateAll((entries) => entries.map((entry) => entry.getAttribute('aria-label'))),
+    ).toEqual(restoredEntryLabels);
+    await expect(page.getByRole('heading', { name: /^搜索：/ })).toHaveCount(0);
+    await expect(page.getByLabel(/搜索解释 排名 \d+/)).toHaveCount(0);
+    await expect(page.getByTestId('article-pane').getByRole('heading', { level: 1 })).toHaveText(targetEntryTitle);
+    await expect(entriesPane.getByRole('button', { name: targetEntryLabel })).toContainText('已读');
+    await page.screenshot({ path: testInfo.outputPath('p3-global-search-direct-open.png'), fullPage: true });
 
     await page.getByRole('button', { name: '设置' }).click();
     await page.getByRole('button', { name: '阅读' }).click();
