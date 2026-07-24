@@ -42,12 +42,14 @@ import {
   SearchIcon,
   ServerIcon,
   StarIcon,
+  SettingsIcon,
   TriangleAlertIcon,
   Trash2Icon,
   UploadIcon,
   XIcon,
   type LucideIcon,
 } from 'lucide-react';
+import { Link } from '@tanstack/react-router';
 import {
   useEffect,
   useMemo,
@@ -2125,6 +2127,14 @@ function FeedSidebar(props: FeedSidebarProps): ReactElement {
             </div>
           </div>
           <ServiceStatusBadge status={props.serviceStatus} />
+          <Link
+            aria-label="打开设置"
+            data-testid="sidebar-open-settings"
+            className="inline-flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+            to="/settings"
+          >
+            <SettingsIcon aria-hidden="true" className="size-3.5" />
+          </Link>
         </div>
       </div>
     </aside>
