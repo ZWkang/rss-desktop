@@ -11,13 +11,6 @@ import packageJson from '../../../package.json';
 
 const LIVE_FEED_URL = 'https://www.ruanyifeng.com/blog/atom.xml';
 const LIVE_FEED_TITLE = '阮一峰的网络日志';
-const SAVED_SEARCH_NAME = '阮一峰文章';
-const SAVED_SEARCH_RENAMED_NAME = '阮一峰精选文章';
-const TAG_NAME = '产品研究';
-const TAG_RENAMED_NAME = '产品观察';
-const RULE_NAME = '保留收件箱文章';
-const SECOND_RULE_NAME = '备用收件箱规则';
-const SECOND_RULE_RENAMED_NAME = '备用收件箱精选规则';
 const CONTROLLED_REVISION_FEED_TITLE = '受控修订 Feed';
 const CONTROLLED_REVISION_ENTRY_TITLE = '受控修订文章';
 const CONTROLLED_DUPLICATE_FEED_TITLE = '受控重复 Feed';
@@ -114,8 +107,14 @@ test.describe.serial('packaged local application', () => {
       'sans-serif',
     ]);
     await page.getByRole('button', { name: '阅读' }).click();
-    await expect(page.getByRole('heading', { name: '信息管理' })).toBeVisible();
-    await expect(page.getByText('暂无标签。创建第一个标签后即可整理文章。')).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: '阅读' })).toBeVisible();
+    const readingCard = page.getByRole('article').filter({
+      has: page.getByRole('heading', { level: 3, name: '阅读' }),
+    });
+    await expect(readingCard).toBeVisible();
+    await expect(readingCard.getByText('正在设计中')).toBeVisible();
+    await expect(page.getByRole('heading', { includeHidden: true, name: '信息管理' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { includeHidden: true, name: '标签管理' })).toHaveCount(0);
     await page.getByRole('link', { name: '返回主页' }).click();
     await expect(page.getByRole('heading', { level: 2, name: '还没有可阅读的条目' })).toBeVisible();
     await expect(page.getByRole('textbox', { name: '网站或 Feed URL' })).toHaveCount(0);
@@ -234,83 +233,21 @@ test.describe.serial('packaged local application', () => {
 
     await page.getByRole('button', { name: '设置' }).click();
     await page.getByRole('button', { name: '阅读' }).click();
-    const savedSearchManager = page.getByRole('region', { name: '保存搜索' });
-    await expect(savedSearchManager).toBeVisible();
-    await savedSearchManager.getByRole('button', { name: '新建', exact: true }).click();
-    const savedSearchEditor = page.getByRole('dialog', { name: '新建保存搜索' });
-    await savedSearchEditor.getByRole('textbox', { name: '名称' }).fill(SAVED_SEARCH_NAME);
-    await savedSearchEditor.getByRole('button', { name: '保存', exact: true }).click();
-    await expect(savedSearchManager.getByText(SAVED_SEARCH_NAME, { exact: true })).toBeVisible();
-    await expect(savedSearchManager.getByRole('button', { name: '打开结果' })).toHaveCount(0);
-    await savedSearchManager.getByRole('button', { name: `编辑 ${SAVED_SEARCH_NAME}` }).click();
-    const savedSearchUpdateEditor = page.getByRole('dialog', { name: '编辑保存搜索' });
-    await savedSearchUpdateEditor.getByRole('textbox', { name: '名称' }).fill(SAVED_SEARCH_RENAMED_NAME);
-    await savedSearchUpdateEditor.getByRole('button', { name: '保存', exact: true }).click();
-    await expect(savedSearchManager.getByText(SAVED_SEARCH_RENAMED_NAME, { exact: true })).toBeVisible();
-    await savedSearchManager.getByRole('button', { name: `删除 ${SAVED_SEARCH_RENAMED_NAME}` }).click();
-    await page
-      .getByRole('dialog', { name: `删除保存搜索“${SAVED_SEARCH_RENAMED_NAME}”` })
-      .getByRole('button', { name: '确认删除' })
-      .click();
-    await expect(savedSearchManager.getByText(SAVED_SEARCH_RENAMED_NAME, { exact: true })).toHaveCount(0);
-    await page.screenshot({ path: testInfo.outputPath('p3-saved-search-management.png'), fullPage: true });
-
-    const tagManager = page.getByRole('region', { name: '标签管理' });
-    await expect(tagManager).toBeVisible();
-    await tagManager.getByRole('textbox', { name: '新标签名称' }).fill(TAG_NAME);
-    await tagManager.getByRole('button', { name: '创建', exact: true }).click();
-    await expect(tagManager.getByText(TAG_NAME, { exact: true })).toBeVisible();
-    await tagManager.getByRole('button', { name: `重命名 ${TAG_NAME}` }).click();
-    await tagManager.getByRole('textbox', { name: `重命名 ${TAG_NAME}` }).fill(TAG_RENAMED_NAME);
-    await tagManager.getByRole('button', { name: `保存 ${TAG_NAME}` }).click();
-    await expect(tagManager.getByText(TAG_RENAMED_NAME, { exact: true })).toBeVisible();
-    await tagManager.getByRole('button', { name: `删除 ${TAG_RENAMED_NAME}` }).click();
-    await page
-      .getByRole('dialog', { name: `删除标签“${TAG_RENAMED_NAME}”` })
-      .getByRole('button', { name: '确认删除' })
-      .click();
-    await expect(tagManager.getByText(TAG_RENAMED_NAME, { exact: true })).toHaveCount(0);
-    await page.screenshot({ path: testInfo.outputPath('p3-tag-management.png'), fullPage: true });
-
-    const ruleManager = page.getByRole('region', { name: '规则', exact: true });
-    await expect(ruleManager).toBeVisible();
-    await ruleManager.getByRole('button', { name: '创建第一条规则' }).click();
-    const ruleEditor = page.getByRole('dialog', { name: '新建规则' });
-    await ruleEditor.getByRole('textbox', { name: '名称' }).fill(RULE_NAME);
-    await ruleEditor.getByRole('button', { name: '保存', exact: true }).press('Enter');
-    await expect(ruleManager.getByText(new RegExp(`1\\. ${RULE_NAME}`))).toBeVisible();
-    await ruleManager.getByRole('button', { name: '新建', exact: true }).click();
-    const secondRuleEditor = page.getByRole('dialog', { name: '新建规则' });
-    await secondRuleEditor.getByRole('textbox', { name: '名称' }).fill(SECOND_RULE_NAME);
-    await secondRuleEditor.getByRole('button', { name: '保存', exact: true }).click();
-    await expect(ruleManager.getByText(new RegExp(`2\\. ${SECOND_RULE_NAME}`))).toBeVisible();
-    await ruleManager.getByRole('button', { name: `上移 ${SECOND_RULE_NAME}` }).click();
-    await expect(ruleManager.getByText(new RegExp(`1\\. ${SECOND_RULE_NAME}`))).toBeVisible();
-    await ruleManager.getByRole('checkbox', { name: `停用 ${SECOND_RULE_NAME}` }).click();
-    await expect(ruleManager.getByRole('checkbox', { name: `启用 ${SECOND_RULE_NAME}` })).toBeVisible();
-    await ruleManager.getByRole('button', { name: `编辑 ${SECOND_RULE_NAME}` }).click();
-    const secondRuleUpdateEditor = page.getByRole('dialog', { name: '编辑规则' });
-    await secondRuleUpdateEditor.getByRole('textbox', { name: '名称' }).fill(SECOND_RULE_RENAMED_NAME);
-    await secondRuleUpdateEditor.getByRole('button', { name: '保存', exact: true }).click();
-    await expect(ruleManager.getByText(new RegExp(`1\\. ${SECOND_RULE_RENAMED_NAME}`))).toBeVisible();
-    await ruleManager.getByRole('button', { name: `删除 ${SECOND_RULE_RENAMED_NAME}` }).click();
-    await page
-      .getByRole('dialog', { name: `删除规则“${SECOND_RULE_RENAMED_NAME}”` })
-      .getByRole('button', { name: '确认删除' })
-      .click();
-    await expect(ruleManager.getByText(SECOND_RULE_RENAMED_NAME, { exact: false })).toHaveCount(0);
-    await page.screenshot({ path: testInfo.outputPath('p3-rule-management.png'), fullPage: true });
-    const contentRules = page.getByRole('region', { name: '内容规则' });
-    await contentRules.getByRole('button', { name: '预览全部历史规则' }).click();
-    const rulePreview = page.getByRole('dialog', { name: '规则评估预览' });
-    await expect(rulePreview.getByText(/候选 \d+/)).toBeVisible({ timeout: 60_000 });
-    await page.screenshot({ path: testInfo.outputPath('p3-rule-preview.png'), fullPage: true });
-    await rulePreview.getByRole('button', { name: '关闭', exact: true }).first().click();
-    await contentRules.getByRole('button', { name: '评估历史' }).click();
-    const ruleHistory = page.getByRole('dialog', { name: '规则评估历史' });
-    await expect(ruleHistory.getByText('Feed 变化').first()).toBeVisible();
-    await expect(ruleHistory.getByText('成功', { exact: true }).first()).toBeVisible();
-    await page.screenshot({ path: testInfo.outputPath('p3-rule-history.png'), fullPage: true });
+    await expect(page.getByRole('heading', { level: 1, name: '阅读' })).toBeVisible();
+    const readingCard = page.getByRole('article').filter({
+      has: page.getByRole('heading', { level: 3, name: '阅读' }),
+    });
+    await expect(readingCard).toBeVisible();
+    await expect(readingCard.getByText('正在设计中')).toBeVisible();
+    await expect(readingCard.getByText('即将上线')).toBeVisible();
+    await expect(page.getByRole('heading', { includeHidden: true, name: '信息管理' })).toHaveCount(0);
+    await expect(page.getByRole('region', { includeHidden: true, name: '保存搜索' })).toHaveCount(0);
+    await expect(page.getByRole('region', { includeHidden: true, name: '标签管理' })).toHaveCount(0);
+    await expect(page.getByRole('region', { includeHidden: true, name: '内容规则' })).toHaveCount(0);
+    await expect(page.getByRole('region', { exact: true, includeHidden: true, name: '规则' })).toHaveCount(0);
+    await expect(page.getByRole('button', { includeHidden: true, name: '预览全部历史规则' })).toHaveCount(0);
+    await expect(page.getByRole('button', { includeHidden: true, name: '评估历史' })).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath('p3-reading-settings-coming-soon.png'), fullPage: true });
     expect(pageErrors).toEqual([]);
   });
 

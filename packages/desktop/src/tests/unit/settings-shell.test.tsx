@@ -39,24 +39,39 @@ beforeEach(() => {
   });
 });
 
-test('uses the existing Reading navigation for continuous Saved Search, Tag, and Rule management', async () => {
+test('keeps Reading navigation visible without mounting information management', async () => {
   const user = userEvent.setup();
   render(<SettingsShell />);
 
   const settingsNavigation = screen.getByRole('navigation');
+  const appearanceButton = within(settingsNavigation).getByRole('button', { name: '外观' });
   const readingButton = within(settingsNavigation).getByRole('button', { name: '阅读' });
   expect(within(settingsNavigation).getAllByRole('button')).toHaveLength(9);
+  expect(screen.queryByRole('heading', { level: 3, name: '阅读' })).not.toBeInTheDocument();
+  expect(savedSearchActions.listSavedSearches).not.toHaveBeenCalled();
+  expect(tagActions.listTags).not.toHaveBeenCalled();
+  expect(ruleActions.listRules).not.toHaveBeenCalled();
 
   await user.click(readingButton);
 
   expect(readingButton).toHaveAttribute('aria-current', 'page');
-  expect(screen.getByRole('heading', { name: '信息管理' })).toBeInTheDocument();
-  expect(screen.getByRole('heading', { name: '保存搜索' })).toBeInTheDocument();
-  expect(screen.getByRole('heading', { name: '标签管理' })).toBeInTheDocument();
-  expect(screen.getByRole('heading', { name: '内容规则' })).toBeInTheDocument();
-  expect(screen.getByRole('heading', { name: '规则' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: '预览全部历史规则' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: '评估历史' })).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: '打开结果' })).not.toBeInTheDocument();
-  expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+  const readingCard = screen.getByRole('heading', { level: 3, name: '阅读' }).closest('article');
+  expect(readingCard).not.toBeNull();
+  expect(within(readingCard as HTMLElement).getByText('正在设计中')).toBeInTheDocument();
+  expect(within(readingCard as HTMLElement).getByText('即将上线')).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { hidden: true, name: '信息管理' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('heading', { hidden: true, name: '保存搜索' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('heading', { hidden: true, name: '标签管理' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('heading', { hidden: true, name: '内容规则' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('heading', { hidden: true, name: '规则' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { hidden: true, name: '预览全部历史规则' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { hidden: true, name: '评估历史' })).not.toBeInTheDocument();
+
+  await user.click(appearanceButton);
+  expect(screen.queryByRole('heading', { level: 3, name: '阅读' })).not.toBeInTheDocument();
+  await user.click(readingButton);
+  expect(screen.getByRole('heading', { level: 3, name: '阅读' })).toBeInTheDocument();
+  expect(savedSearchActions.listSavedSearches).not.toHaveBeenCalled();
+  expect(tagActions.listTags).not.toHaveBeenCalled();
+  expect(ruleActions.listRules).not.toHaveBeenCalled();
 });
