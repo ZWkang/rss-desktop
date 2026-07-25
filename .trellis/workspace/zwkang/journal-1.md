@@ -1054,3 +1054,45 @@
 ### Next Steps
 
 - None - task complete
+
+
+## Session 29: 暂时隐藏设置页信息管理
+
+**Date**: 2026-07-25
+**Task**: 暂时隐藏设置页信息管理
+**Package**: desktop
+**Branch**: `main`
+
+### Summary
+
+保留首页全局搜索，停止在设置阅读页挂载保存搜索、标签与内容规则，底层能力和数据保持不变。
+
+### Main Changes
+
+- 保留首页全局搜索入口、快捷键、Command 查询与结果直开链路。
+- SettingsShell 不再挂载 ReadingSettingsSection，阅读分区复用既有 ComingSoonSection。
+- 保存搜索、标签和规则管理 action 在设置初始、进入及重复进入阅读分区时均不调用。
+- 底层 managers、actions、contracts、server 与数据库能力保持不变。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `8b5f0a4` | (see git log) |
+
+### Testing
+
+- [OK] Focused 6/6
+- [OK] Desktop full 36 files / 253 tests
+- [OK] 全仓测试：Server 370、Contracts 98、CLI 5、Root 27
+- [OK] Lint、TypeCheck、Package
+- [OK] 真实 app.asar E2E 3/3 与视觉截图复核
+- [OK] Residue、git diff check、改动文件 Prettier
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
