@@ -1,0 +1,28 @@
+{
+  "id": "p4-ai-reading-assistant-planning",
+  "name": "p4-ai-reading-assistant-planning",
+  "title": "校准蓝图并规划 P4 AI 阅读辅助",
+  "description": "",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": "desktop",
+  "priority": "P2",
+  "creator": "zwkang",
+  "assignee": "zwkang",
+  "createdAt": "2026-07-26",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "07-27-p3-closeout-blueprint-calibration"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

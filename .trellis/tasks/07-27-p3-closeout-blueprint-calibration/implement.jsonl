@@ -1,0 +1,3 @@
+{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"检查公网发布、提交身份、本机路径与 Git 历史卫生。"}
+{"file":".trellis/spec/shared/index.md","reason":"遵守当前能力与路线图事实、文档命名、质量门和设计源只读边界。"}
+{"file":".trellis/tasks/07-27-p3-closeout-blueprint-calibration/research/p3-closeout-evidence.md","reason":"按 main 历史、代码测试所有者和文档漂移证据执行 P3 收尾。"}
