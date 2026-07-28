@@ -39,14 +39,14 @@
 
 ## Acceptance Criteria
 
-- [ ] P3 六项能力各自拥有代码、测试和提交证据清单。
-- [ ] P3 父任务和六个子任务完成真实状态收口并归档。
-- [ ] `BLUEPRINT.md` 不再包含 P3 尚未启动、尚未实现或后续状态。
-- [ ] `BLUEPRINT.md` 明确 P4 是下一阶段但尚未实现，并移除主题或标签建议。
-- [ ] `ARCHITECTURE.md` 不再把已经落地的 P2/P3 能力描述成未来职责。
-- [ ] 设置管理入口暂不展示的产品状态被准确记录，不影响 P3 完成结论。
-- [ ] 没有业务源码或 UI 行为变化。
-- [ ] Markdown 格式、任务状态校验、`bun run check:residue` 和 `git diff --check` 通过。
+- [x] P3 六项能力各自拥有代码、测试和提交证据清单。
+- [x] P3 父任务和六个子任务完成真实状态收口并归档。
+- [x] `BLUEPRINT.md` 不再包含 P3 尚未启动、尚未实现或后续状态。
+- [x] `BLUEPRINT.md` 明确 P4 是下一阶段但尚未实现，并移除主题或标签建议。
+- [x] `ARCHITECTURE.md` 不再把已经落地的 P2/P3 能力描述成未来职责。
+- [x] 设置管理入口暂不展示的产品状态被准确记录，不影响 P3 完成结论。
+- [x] 没有业务源码或 UI 行为变化。
+- [x] Markdown 格式、任务状态校验、`bun run check:residue` 和 `git diff --check` 通过。
 
 ## Out of Scope
 

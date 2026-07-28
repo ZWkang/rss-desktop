@@ -19,7 +19,7 @@
 - [x] Contracts：content、advanced search、tag、saved-search/rule、revision、duplicate-group 契约测试。
 - [x] Server：六项能力的 repository/service/route/integration 测试与 typecheck。
 - [x] Desktop：六项 actions/IPC/components/FeedWorkspace 集成测试与 typecheck。
-- [ ] 若任一失败，停止文档和 task 归档，暴露失败并返回对应实现任务。
+- 若任一失败，停止文档和 task 归档，暴露失败并返回对应实现任务。
 
 ## 4. Blueprint and architecture calibration
 
@@ -31,9 +31,9 @@
 ## 5. Trellis closeout
 
 - [x] 将每个 P3 子任务的已验证验收条目与实施条目标记完成，保留任何无法证明的条目并停止归档。
-- [ ] 使用 design 中的独立 completion commit 更新六个子任务元数据。
-- [ ] 按“六个子任务 → P3 父任务”顺序运行官方 Trellis 归档命令。
-- [ ] 确认 active task 列表中不再存在 P3 父任务或六个子任务。
+- [x] 使用 design 中的独立 completion commit 更新六个子任务元数据。
+- [x] 按“六个子任务 → P3 父任务”顺序运行官方 Trellis 归档命令。
+- [x] 确认 active task 列表中不再存在 P3 父任务或六个子任务。
 - [x] 不处理 `07-24-settings-page-skeleton` 或其他非 P3 active task。
 
 ## 6. Full quality gate
@@ -54,6 +54,7 @@
 
 ## 7. Commit and handoff
 
-- [ ] 以中文简洁提交 P3 正式收尾与蓝图校准。
-- [ ] 记录开发日志，包含能力证据、验证结果、隐藏入口边界和 P4 下一阶段状态。
-- [ ] 归档当前收尾子任务并回到 P4 父规划任务。
+- [x] 以中文简洁提交 P3 正式收尾与蓝图校准。
+- [x] 归档当前收尾子任务并回到 P4 父规划任务。
+
+归档后由 `finish-work` 记录开发日志，内容包括能力证据、验证结果、隐藏入口边界和 P4 下一阶段状态；日志不作为归档前门禁。
