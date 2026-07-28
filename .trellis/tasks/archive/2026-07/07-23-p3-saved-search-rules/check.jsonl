@@ -9,4 +9,4 @@
 {"file":".trellis/spec/shared/local-search.md","reason":"检查查询纯读取、稳定分页、无网络和旧响应失效。"}
 {"file":".trellis/spec/shared/reading-state.md","reason":"证明 RuleDecision 不改 reading facts、默认范围或命令语义。"}
 {"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"审查 schema、producer、consumer 与真实边界端到端一致。"}
-{"file":".trellis/tasks/07-23-p3-saved-search-rules/research/repository-evidence.md","reason":"按冻结决策和依赖门审查实现，无临时 AST、迁移或 fallback。"}
+{"file":".trellis/tasks/archive/2026-07/07-23-p3-saved-search-rules/research/repository-evidence.md","reason":"按冻结决策和依赖门审查实现，无临时 AST、迁移或 fallback。"}

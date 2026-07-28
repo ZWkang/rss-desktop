@@ -8,4 +8,4 @@
 {"file":".trellis/spec/desktop/frontend/skill-routing.md","reason":"核对实现阶段实际匹配的前端 Skill 与不适用项。"}
 {"file":".trellis/spec/shared/reading-state.md","reason":"检查 Tag 未污染 ReadingScope/Command，批量保持原子和真实影响数。"}
 {"file":".trellis/spec/shared/reading-data-portability.md","reason":"检查 reading-data v2 handoff 不泄漏本地 UUID且不分叉 version 1。"}
-{"file":".trellis/tasks/07-23-p3-tags-organization/research/repository-evidence.md","reason":"对照仓库事实、父任务共享热区和依赖门检查实现漂移。"}
+{"file":".trellis/tasks/archive/2026-07/07-23-p3-tags-organization/research/repository-evidence.md","reason":"对照仓库事实、父任务共享热区和依赖门检查实现漂移。"}

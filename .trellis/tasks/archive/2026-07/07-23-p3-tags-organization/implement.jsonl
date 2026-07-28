@@ -9,4 +9,4 @@
 {"file":".trellis/spec/desktop/frontend/skill-routing.md","reason":"按条件加载 shadcn 与 React Skill，不引入不适用的视觉重塑。"}
 {"file":".trellis/spec/shared/reading-state.md","reason":"复用 P2 scope、批量原子性与用户事实不被刷新覆盖的语义。"}
 {"file":".trellis/spec/shared/reading-data-portability.md","reason":"向父任务交付 reading-data v2 的便携身份并保持 preview/transaction 边界。"}
-{"file":".trellis/tasks/07-23-p3-tags-organization/research/repository-evidence.md","reason":"加载现有 Feed transaction、Reading query、Desktop 热区与父任务所有权证据。"}
+{"file":".trellis/tasks/archive/2026-07/07-23-p3-tags-organization/research/repository-evidence.md","reason":"加载现有 Feed transaction、Reading query、Desktop 热区与父任务所有权证据。"}

@@ -7,4 +7,4 @@
 {"file":".trellis/spec/desktop/frontend/index.md","reason":"在唯一 Search selection 中接入状态与解释，不破坏现有阅读行为。"}
 {"file":".trellis/spec/guides/code-reuse-thinking-guide.md","reason":"复用现有 ReadingScope、Tag predicate、HTTP error 与 IPC/action 模式。"}
 {"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"按 Contracts 到 Server、IPC、Desktop 的完整数据流实施与验收。"}
-{"file":".trellis/tasks/07-23-p3-advanced-search/research/search-runtime-selection.md","reason":"加载 FTS5/Jieba/BGE/Transformers.js/sqlite-vec/RRF 选型证据与打包依赖门。"}
+{"file":".trellis/tasks/archive/2026-07/07-23-p3-advanced-search/research/search-runtime-selection.md","reason":"加载 FTS5/Jieba/BGE/Transformers.js/sqlite-vec/RRF 选型证据与打包依赖门。"}

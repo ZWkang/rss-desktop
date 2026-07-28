@@ -8,4 +8,4 @@
 {"file":".trellis/spec/desktop/frontend/index.md","reason":"遵守类型化 IPC/action、共享 UI 热区和真实桌面验证边界。"}
 {"file":".trellis/spec/guides/code-reuse-thinking-guide.md","reason":"在新增契约、错误、IPC 和文本处理前复用既有唯一拥有者。"}
 {"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"按 Contracts 到 Server、IPC、Desktop 的真实数据流实现和验收。"}
-{"file":".trellis/tasks/07-23-p3-near-duplicate-clustering/research/repository-and-algorithm-evidence.md","reason":"提供 revision-bound 正文选择、确定性算法、阈值、重建和手动纠正边界。"}
+{"file":".trellis/tasks/archive/2026-07/07-23-p3-near-duplicate-clustering/research/repository-and-algorithm-evidence.md","reason":"提供 revision-bound 正文选择、确定性算法、阈值、重建和手动纠正边界。"}

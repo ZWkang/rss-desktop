@@ -6,4 +6,4 @@
 {"file":".trellis/spec/server/backend/index.md","reason":"复核真实 migration、FTS5、generation、事务、路由和零网络。"}
 {"file":".trellis/spec/desktop/frontend/index.md","reason":"复核唯一搜索入口、并发状态、错误展示与 packaged Electron。"}
 {"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"复核 source facts 到索引、HTTP、IPC、UI 的完整链路。"}
-{"file":".trellis/tasks/07-23-p3-advanced-search/research/search-runtime-selection.md","reason":"复核依赖版本、模型 hash、维度、分块、存储、RRF 与 unavailable 门。"}
+{"file":".trellis/tasks/archive/2026-07/07-23-p3-advanced-search/research/search-runtime-selection.md","reason":"复核依赖版本、模型 hash、维度、分块、存储、RRF 与 unavailable 门。"}

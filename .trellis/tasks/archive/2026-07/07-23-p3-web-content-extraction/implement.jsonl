@@ -7,4 +7,4 @@
 {"file":".trellis/spec/contracts/frontend/index.md","reason":"Desktop action 必须解析共享 schema 并核对 Entry 归属。"}
 {"file":".trellis/spec/server/backend/index.md","reason":"落实 migration 011、短事务、路由注入和真实 SQLite/HTTP 测试。"}
 {"file":".trellis/spec/desktop/frontend/index.md","reason":"独立 content IPC/action，不泄漏 sidecar 能力或创建不可用 UI。"}
-{"file":".trellis/tasks/07-23-p3-web-content-extraction/research/extractor-and-security-boundary.md","reason":"使用 Readability/jsdom/DOMPurify 时遵守零脚本、零子资源与受控 fetch 边界。"}
+{"file":".trellis/tasks/archive/2026-07/07-23-p3-web-content-extraction/research/extractor-and-security-boundary.md","reason":"使用 Readability/jsdom/DOMPurify 时遵守零脚本、零子资源与受控 fetch 边界。"}
