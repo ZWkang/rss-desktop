@@ -387,7 +387,10 @@
 
 ### Main Changes
 
-(Add details)
+- 以 `main` 可达提交、生产挂载和聚焦测试为证据，完成 P3 六项能力与父任务的验收映射。
+- 将 `BLUEPRINT.md`、`ARCHITECTURE.md` 校准为 P0-P3 已完成、P4 AI 阅读辅助为下一阶段且尚未实现。
+- 明确保存搜索、标签和规则等设置页入口暂不展示，但 contracts、HTTP、IPC、SQLite 与测试能力仍保留。
+- 使用各自真实完成提交归档六个 P3 子任务、P3 父任务和本次收尾子任务。
 
 ### Git Commits
 
@@ -399,7 +402,9 @@
 
 ### Testing
 
-- [OK] (Add test results)
+- [OK] `bun run check`：CLI 5、Contracts 98、Server 370、Desktop 253、Root 27；lint、四包 typecheck 与 Prettier 全部通过。
+- [OK] Desktop package 与真实 `app.asar` packaged E2E 3/3 通过；首次竞态超时后最窄 1/1 和完整 3/3 复跑均通过。
+- [OK] 所有归档任务的 JSON/JSONL、scoped Prettier、`bun run check:residue` 与 `git diff --check` 通过。
 
 ### Status
 
@@ -1088,6 +1093,40 @@
 - [OK] Lint、TypeCheck、Package
 - [OK] 真实 app.asar E2E 3/3 与视觉截图复核
 - [OK] Residue、git diff check、改动文件 Prettier
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
+
+
+## Session 30: P3 正式收尾与蓝图校准
+
+**Date**: 2026-07-28
+**Task**: P3 正式收尾与蓝图校准
+**Package**: desktop
+**Branch**: `feat/p3-closeout-blueprint-calibration`
+
+### Summary
+
+核对并归档 P3 六项能力与父任务，校准蓝图和架构为 P3 已完成、P4 下一阶段；全仓检查、桌面打包、packaged E2E、residue 与 diff 均通过，设置页隐藏入口不影响底层能力。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `ee39f6c` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
 
 ### Status
 
