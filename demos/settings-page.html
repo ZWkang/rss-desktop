@@ -433,7 +433,9 @@
         border-radius: var(--r-pill);
         background: var(--surface-cream-strong);
         border: 1px solid var(--hairline);
-        transition: background 140ms, border-color 140ms;
+        transition:
+          background 140ms,
+          border-color 140ms;
       }
       .sw::after {
         content: '';
@@ -506,7 +508,10 @@
       }
 
       @media (prefers-reduced-motion: reduce) {
-        .sw, .sw::after { transition: none; }
+        .sw,
+        .sw::after {
+          transition: none;
+        }
       }
     </style>
   </head>
@@ -620,9 +625,7 @@
                 </div>
                 <div class="ctrl">
                   <div class="sw on" role="switch" aria-checked="true"></div>
-                  <span class="row-status">
-                    <i class="ph ph-check"></i>已保存 12:04
-                  </span>
+                  <span class="row-status"> <i class="ph ph-check"></i>已保存 12:04 </span>
                 </div>
               </div>
             </article>
