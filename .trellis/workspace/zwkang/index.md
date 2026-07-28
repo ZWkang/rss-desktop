@@ -29,7 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
-| 30 | 2026-07-28 | P3 正式收尾与蓝图校准 | `ee39f6c` | `feat/p3-closeout-blueprint-calibration` |
+| 30 | 2026-07-28 | P3 正式收尾与蓝图校准 | `9a109e9` | `feat/p3-closeout-blueprint-calibration` |
 | 29 | 2026-07-25 | 暂时隐藏设置页信息管理 | `8b5f0a4` | `main` |
 | 28 | 2026-07-24 | 校准搜索入口与中文字体 | `023c859` | `main` |
 | 27 | 2026-07-24 | 搜索结果直接打开文章 | `65fc930` | `main` |
