@@ -26,11 +26,11 @@
 
 ## Acceptance Criteria
 
-- [ ] 六个子任务均拥有独立 PRD、design、implement、worktree、分支和可观察验收。
-- [ ] 每个子任务先加载 `trellis-start`，完成规划门后独立 `task.py start`，不共享未提交实现。
-- [ ] 依赖顺序、SQLite migration、contracts、route/IPC 聚合和 Desktop 热区所有权有明确集成检查点。
-- [ ] P3 完成后，历史正文能稳定找回，标签/保存搜索/规则可解释，修订与聚合可回到全部原始来源。
-- [ ] P1/P2 回归、全仓质量门、desktop package 与 packaged Electron E2E 通过。
+- [x] 六个子任务均拥有独立 PRD、design、implement、worktree、分支和可观察验收。
+- [x] 每个子任务先加载 `trellis-start`，完成规划门后独立 `task.py start`，不共享未提交实现。
+- [x] 依赖顺序、SQLite migration、contracts、route/IPC 聚合和 Desktop 热区所有权有明确集成检查点。
+- [x] P3 完成后，历史正文能稳定找回，标签/保存搜索/规则可解释，修订与聚合可回到全部原始来源。
+- [x] P1/P2 回归、全仓质量门、desktop package 与 packaged Electron E2E 通过。
 
 ## Out of Scope
 

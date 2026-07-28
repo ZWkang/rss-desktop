@@ -75,14 +75,14 @@
 
 ## Acceptance Criteria
 
-- [ ] AC1（R1-R3，B1-B3）：精确重复、近重复、非重复、中文/英文、兼容字符、标点/空白、短文本和同标题不同正文 fixture 的结果在重复运行、重启和不同插入顺序下完全一致。
-- [ ] AC2（R1-R4，B4-B5）：migration `015` 从真实 `014` 文件库升级、重复 initialize 和关闭重开均幂等；Entry、revision、正文、搜索投影、阅读状态、标签和位置逐项保持。
-- [ ] AC3（R3，B2-B3）：候选漏召回与误召回由 fixture 固定；完整评分再次拒绝只因 MinHash/向量接近而不满足阈值的候选，complete-link 不产生链式误合并。
-- [ ] AC4（R5-R6，B4/B7）：Contracts、HTTP、IPC 和 action 严格返回 members/score/reasons/全部来源；代表项选择和 group cursor 稳定，旧世代 cursor 明确冲突。
-- [ ] AC5（R4-R5，B4/B7）：Desktop 能展开任一成员并回到原 Entry/原文；单篇状态命令只更新目标 Entry，其他成员及其阅读状态不变。
-- [ ] AC6（R7，B5-B6）：重建只在完整校验后切换 active generation；失败时上一成功世代、失败诊断和 stale 状态同时可观察，从未成功时显式 unavailable。
-- [ ] AC7（R3/R7）：没有向量模型或 SQLite 向量扩展时确定性主链完整通过；显式启用且运行失败的向量召回不会被静默跳过。
-- [ ] AC8：Contracts、Server、Desktop 包级测试，真实 SQLite 集成，`bun run check`、`bun run check:residue`、`git diff --check`、desktop package 与真实 `app.asar` E2E 全部通过。
+- [x] AC1（R1-R3，B1-B3）：精确重复、近重复、非重复、中文/英文、兼容字符、标点/空白、短文本和同标题不同正文 fixture 的结果在重复运行、重启和不同插入顺序下完全一致。
+- [x] AC2（R1-R4，B4-B5）：migration `015` 从真实 `014` 文件库升级、重复 initialize 和关闭重开均幂等；Entry、revision、正文、搜索投影、阅读状态、标签和位置逐项保持。
+- [x] AC3（R3，B2-B3）：候选漏召回与误召回由 fixture 固定；完整评分再次拒绝只因 MinHash/向量接近而不满足阈值的候选，complete-link 不产生链式误合并。
+- [x] AC4（R5-R6，B4/B7）：Contracts、HTTP、IPC 和 action 严格返回 members/score/reasons/全部来源；代表项选择和 group cursor 稳定，旧世代 cursor 明确冲突。
+- [x] AC5（R4-R5，B4/B7）：Desktop 能展开任一成员并回到原 Entry/原文；单篇状态命令只更新目标 Entry，其他成员及其阅读状态不变。
+- [x] AC6（R7，B5-B6）：重建只在完整校验后切换 active generation；失败时上一成功世代、失败诊断和 stale 状态同时可观察，从未成功时显式 unavailable。
+- [x] AC7（R3/R7）：没有向量模型或 SQLite 向量扩展时确定性主链完整通过；显式启用且运行失败的向量召回不会被静默跳过。
+- [x] AC8：Contracts、Server、Desktop 包级测试，真实 SQLite 集成，`bun run check`、`bun run check:residue`、`git diff --check`、desktop package 与真实 `app.asar` E2E 全部通过。
 
 ## Dependency Gate
 

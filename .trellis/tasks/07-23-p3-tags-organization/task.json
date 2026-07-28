@@ -15,7 +15,7 @@
   "branch": "feat/p3-tags-organization",
   "base_branch": "feat/p3-information-management",
   "worktree_path": null,
-  "commit": null,
+  "commit": "d0409c6",
   "pr_url": null,
   "subtasks": [],
   "children": [],

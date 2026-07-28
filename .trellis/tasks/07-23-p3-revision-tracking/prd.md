@@ -39,13 +39,13 @@
 
 ## Acceptance Criteria
 
-- [ ] AC1（R1-R4）：创建与刷新对每个输入 Entry 产生唯一分类；连续相同、仅来源时间变化和仅 HTML 表现变化不新增版本，实质变化与内容回退产生连续、稳定 revision。
-- [ ] AC2（R2、R5-R7）：真实 `009 → 010` 文件升级、重复 initialize、关闭重开、缺失/损坏/孤儿/多 current revision 和写入失败均有 SQLite 证据；最近成功版本与全部 P2 用户事实不受损。
-- [ ] AC3（R4-R6）：revised Entry、当前 revision 和六字段搜索投影严格一致；刷新前后的已读、收藏、稍后读、归档、正文位置和时间线位置逐项相等。
-- [ ] AC4（R8-R9）：contracts、repository/service 和 HTTP route 覆盖列表、分页、首版、后续差异、中文、空字段、坏 cursor、错配 Entry/Revision 与稳定 404/500；差异不执行或加载 HTML。
-- [ ] AC5（R10-R11）：Desktop action/IPC 拒绝畸形或错配 success；Dialog 覆盖 loading/empty/error/retry/快速切换/当前版本/来源时间/差异/原文；刷新反馈正确区分新增、修订和无变化。
-- [ ] AC6：最窄 contracts/server/desktop 测试、全仓 `bun run check`、`bun run check:residue`、desktop package、真实 packaged Electron E2E 与 `git diff --check` 全部通过。
-- [ ] AC7：向父任务交付冻结的 migration `010`、revision identity、hash projection、current selection、`EntryChangeSet` 与 UI mount contract；其他 P3 子任务没有新增平行 revision schema 或 Feed 写事务 side effect。
+- [x] AC1（R1-R4）：创建与刷新对每个输入 Entry 产生唯一分类；连续相同、仅来源时间变化和仅 HTML 表现变化不新增版本，实质变化与内容回退产生连续、稳定 revision。
+- [x] AC2（R2、R5-R7）：真实 `009 → 010` 文件升级、重复 initialize、关闭重开、缺失/损坏/孤儿/多 current revision 和写入失败均有 SQLite 证据；最近成功版本与全部 P2 用户事实不受损。
+- [x] AC3（R4-R6）：revised Entry、当前 revision 和六字段搜索投影严格一致；刷新前后的已读、收藏、稍后读、归档、正文位置和时间线位置逐项相等。
+- [x] AC4（R8-R9）：contracts、repository/service 和 HTTP route 覆盖列表、分页、首版、后续差异、中文、空字段、坏 cursor、错配 Entry/Revision 与稳定 404/500；差异不执行或加载 HTML。
+- [x] AC5（R10-R11）：Desktop action/IPC 拒绝畸形或错配 success；Dialog 覆盖 loading/empty/error/retry/快速切换/当前版本/来源时间/差异/原文；刷新反馈正确区分新增、修订和无变化。
+- [x] AC6：最窄 contracts/server/desktop 测试、全仓 `bun run check`、`bun run check:residue`、desktop package、真实 packaged Electron E2E 与 `git diff --check` 全部通过。
+- [x] AC7：向父任务交付冻结的 migration `010`、revision identity、hash projection、current selection、`EntryChangeSet` 与 UI mount contract；其他 P3 子任务没有新增平行 revision schema 或 Feed 写事务 side effect。
 
 ## Out of Scope
 

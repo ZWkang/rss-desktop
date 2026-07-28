@@ -15,7 +15,7 @@
   "branch": "feat/p3-web-content-extraction",
   "base_branch": "feat/p3-information-management",
   "worktree_path": null,
-  "commit": null,
+  "commit": "ccdfb70",
   "pr_url": null,
   "subtasks": [],
   "children": [],

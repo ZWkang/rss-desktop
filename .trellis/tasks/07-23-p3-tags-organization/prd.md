@@ -40,17 +40,17 @@
 
 ## Acceptance Criteria
 
-- [ ] AC1：真实只应用到 migration `011` 的文件数据库升级到 `012` 后，三类表、约束、索引与迁移记录正确；重复 initialize 幂等，旧 Entry/P2 状态/位置/正文事实保持不变。
-- [ ] AC2：NFKC、空白折叠、大小写重名、同名重命名、过期 version 和被引用删除均有 contracts/repository/route 测试；冲突不会改写既有 Tag 或关系。
-- [ ] AC3：单篇和显式批量 add/remove 在真实 SQLite 中覆盖幂等、多个 Tag、部分缺失 Entry/Tag、外键和整批回滚；响应 ID 集合与请求精确绑定，`affectedCount` 是 assignment 实际变化数。
-- [ ] AC4：Feed 默认标签 add/remove 跨关闭重开保持；新增默认不回填旧 Entry，移除默认不清理旧 assignment。
-- [ ] AC5：同一 Feed 写事务中，只有 `insertedEntryIds` 获得当前默认标签；revised/unchanged 不变，默认标签 materialize 失败会连同 Entry/revision 写入一起失败。
-- [ ] AC6：历史回填 preview 零写入；confirm 只接受当前默认标签并原子回填，覆盖 0 候选、幂等确认、预览后并发变化和真实影响数。
-- [ ] AC7：inbox/unread/feed/folder/favorite/later/archive 与 tagIds AND 组合遵守既有 archived/filter/sort 语义；缺失 Tag、坏游标和跨 tag filter 游标显式失败，稳定翻页无重复或遗漏。
-- [ ] AC8：Tag 不进入 ReadingScope、ReadingEntryCommand、scope position 或 scope command contracts；不带 tagIds 的 P2 contracts 与行为回归通过。
-- [ ] AC9：Desktop action 二次解析响应并校验请求身份；组件覆盖键盘 Escape、明确选择、确认回填、失败保留状态和过期响应失效。父任务集成时只挂载这些独立组件，不复制协议或状态机。
-- [ ] AC10：父任务收到 reading-data version 2 的标签/默认标签身份与事实清单；本分支不修改 version 1 schema、不导出本地 UUID。
-- [ ] AC11：contracts/server/desktop 最窄测试、`bun run check`、`bun run check:residue`、`git diff --check` 通过；涉及真实挂载后的最终父任务还需 desktop package 与 packaged Electron E2E。
+- [x] AC1：真实只应用到 migration `011` 的文件数据库升级到 `012` 后，三类表、约束、索引与迁移记录正确；重复 initialize 幂等，旧 Entry/P2 状态/位置/正文事实保持不变。
+- [x] AC2：NFKC、空白折叠、大小写重名、同名重命名、过期 version 和被引用删除均有 contracts/repository/route 测试；冲突不会改写既有 Tag 或关系。
+- [x] AC3：单篇和显式批量 add/remove 在真实 SQLite 中覆盖幂等、多个 Tag、部分缺失 Entry/Tag、外键和整批回滚；响应 ID 集合与请求精确绑定，`affectedCount` 是 assignment 实际变化数。
+- [x] AC4：Feed 默认标签 add/remove 跨关闭重开保持；新增默认不回填旧 Entry，移除默认不清理旧 assignment。
+- [x] AC5：同一 Feed 写事务中，只有 `insertedEntryIds` 获得当前默认标签；revised/unchanged 不变，默认标签 materialize 失败会连同 Entry/revision 写入一起失败。
+- [x] AC6：历史回填 preview 零写入；confirm 只接受当前默认标签并原子回填，覆盖 0 候选、幂等确认、预览后并发变化和真实影响数。
+- [x] AC7：inbox/unread/feed/folder/favorite/later/archive 与 tagIds AND 组合遵守既有 archived/filter/sort 语义；缺失 Tag、坏游标和跨 tag filter 游标显式失败，稳定翻页无重复或遗漏。
+- [x] AC8：Tag 不进入 ReadingScope、ReadingEntryCommand、scope position 或 scope command contracts；不带 tagIds 的 P2 contracts 与行为回归通过。
+- [x] AC9：Desktop action 二次解析响应并校验请求身份；组件覆盖键盘 Escape、明确选择、确认回填、失败保留状态和过期响应失效。父任务集成时只挂载这些独立组件，不复制协议或状态机。
+- [x] AC10：父任务收到 reading-data version 2 的标签/默认标签身份与事实清单；本分支不修改 version 1 schema、不导出本地 UUID。
+- [x] AC11：contracts/server/desktop 最窄测试、`bun run check`、`bun run check:residue`、`git diff --check` 通过；涉及真实挂载后的最终父任务还需 desktop package 与 packaged Electron E2E。
 
 ## Dependency Gates
 

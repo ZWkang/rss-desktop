@@ -198,3 +198,15 @@ Rollback points:
 - [x] implement.jsonl/check.jsonl 只有真实 spec/research 条目且无 seed row。
 - [x] `task.py validate`、scoped Prettier、JSONL parse、residue 与 diff checks 通过。
 - [x] Task 已 `in_progress`；Section 0 dependency gates 未满足前不写产品代码。
+
+## 13. 归档验收映射（2026-07-27）
+
+| 验收面 | 当前证据 |
+| --- | --- |
+| 契约与定义 | `saved-search-rule-contracts.test.ts` 覆盖保存搜索、规则、版本、优先级、preview/run/decision 与审计身份 |
+| 迁移、持久化与执行 | `saved-search-rule-migration.test.ts`、repository、`rule-evaluation-repository.test.ts` 与 `evaluation-service.test.ts` 覆盖 `013→014`、CRUD、first-match、preview/apply、失败与重放 |
+| HTTP/Desktop | `routes/saved-search-rules.test.ts`、saved-search/rule action/IPC/component 和 `FeedWorkspace` 规则历史/决策测试通过 |
+| 实现提交 | `3a14edd` 可从当前基线到达 |
+
+- [x] PRD 当前行为验收由生产代码和聚焦测试覆盖。
+- [x] 全仓、package 与 packaged E2E 门通过后归档。

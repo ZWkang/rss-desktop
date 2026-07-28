@@ -140,3 +140,15 @@ Rollback points:
 - [x] implement.jsonl/check.jsonl contain only real spec/research entries and no seed row.
 - [x] `task.py validate`, formatter, JSONL parsing, residue and diff checks pass.
 - [x] Task is `in_progress`, but product implementation remains blocked until Section 0 dependency gates pass.
+
+## 11. 归档验收映射（2026-07-27）
+
+| 验收面 | 当前证据 |
+| --- | --- |
+| 契约与查询语义 | `tag-contracts.test.ts`、`tag-reading-repository.test.ts` 覆盖严格 Tag identity、AND 过滤与七类阅读范围 |
+| 迁移与持久化 | `tag-migration.test.ts`、`tag-repository.test.ts`、`tag-feed-consumer.test.ts` 覆盖 `011→012`、重开、CRUD、批量 assignment 与 Feed 默认标签 |
+| HTTP/Desktop | `routes/tags.test.ts`、tag action/IPC/component 与 `FeedWorkspace` 生产挂载测试通过 |
+| 实现提交 | `d0409c6` 可从当前基线到达 |
+
+- [x] PRD 当前行为验收由生产代码和聚焦测试覆盖。
+- [x] 全仓、package 与 packaged E2E 门通过后归档。

@@ -97,17 +97,17 @@
 
 ## Acceptance Criteria
 
-- [ ] AC1（R1）：现有 GET、IPC/action、migration 009 和 P2 contracts 回归通过；POST 任一失败均未调用 contains repository。
-- [ ] AC2（R2/R8）：version 1 AST 的合法/非法、canonicalization、scope/Tag 组合、query/filter/sort/generation 游标绑定和跨游标拒绝均有 contracts 与真实 route 测试。
-- [ ] AC3（R3）：中文短词、长词、混合中英文、大小写、兼容字符、标点、字段隔离、Tag 和 BM25 权重均有真实 FTS5/Jieba fixture；默认 unicode61 不是生产分词路径。
-- [ ] AC4（R4）：固定模型 revision/hash、512 维、CLS pooling、L2 normalization、384-token body window/64-token overlap、query instruction 和 exact cosine 都由 golden fixture 锁定；模型推理与查询网络计数为 0。
-- [ ] AC5（R5/R6）：真实 `012 → 013`、幂等 initialize、关闭重开、增量 dirty、发布竞态、完整重建、Entry 删除及 revision/content/tag/state 变化均保持索引与当前事实一致；009 和全部用户事实不变。
-- [ ] AC6（R7）：lexical/semantic/hybrid 的完整候选、等权 RRF、同分、中文解释、最佳 chunk 与纯文本 filter trace 字节稳定；SearchHit 不含 raw HTML/embedding。
-- [ ] AC7（R6/R10）：building/failed/unavailable/corrupt/dimension mismatch/hash mismatch/资源缺失分别产生稳定 status/error；不存在 semantic → lexical、lexical → contains 或 stale generation fallback。
-- [ ] AC8（R9）：Desktop 覆盖唯一搜索入口、mode、loading/empty/building/failed/unavailable/rebuild、initial/load-more error、快速查询、generation 失效、归档状态命令和无 position/scope command。
-- [ ] AC9（R11）：依赖 POC 在开发 sidecar、bundle、macOS packaged Electron 和禁网条件通过，并验证平台资源没有从用户 PATH、cache 或 CDN 读取。
-- [ ] AC10：contracts/server/desktop 最窄测试、真实 SQLite、sidecar build、`bun run check`、`bun run check:residue`、desktop package、真实 packaged Electron E2E 与 `git diff --check` 全部通过。
-- [ ] AC11：向 saved-search/rules 子任务交付冻结的 queryVersion/AST、revision/content/tag 绑定、SearchHit explanation、sort/cursor/index generation 和 migration 013 输出；下游没有建立第二套 query 语法。
+- [x] AC1（R1）：现有 GET、IPC/action、migration 009 和 P2 contracts 回归通过；POST 任一失败均未调用 contains repository。
+- [x] AC2（R2/R8）：version 1 AST 的合法/非法、canonicalization、scope/Tag 组合、query/filter/sort/generation 游标绑定和跨游标拒绝均有 contracts 与真实 route 测试。
+- [x] AC3（R3）：中文短词、长词、混合中英文、大小写、兼容字符、标点、字段隔离、Tag 和 BM25 权重均有真实 FTS5/Jieba fixture；默认 unicode61 不是生产分词路径。
+- [x] AC4（R4）：固定模型 revision/hash、512 维、CLS pooling、L2 normalization、384-token body window/64-token overlap、query instruction 和 exact cosine 都由 golden fixture 锁定；模型推理与查询网络计数为 0。
+- [x] AC5（R5/R6）：真实 `012 → 013`、幂等 initialize、关闭重开、增量 dirty、发布竞态、完整重建、Entry 删除及 revision/content/tag/state 变化均保持索引与当前事实一致；009 和全部用户事实不变。
+- [x] AC6（R7）：lexical/semantic/hybrid 的完整候选、等权 RRF、同分、中文解释、最佳 chunk 与纯文本 filter trace 字节稳定；SearchHit 不含 raw HTML/embedding。
+- [x] AC7（R6/R10）：building/failed/unavailable/corrupt/dimension mismatch/hash mismatch/资源缺失分别产生稳定 status/error；不存在 semantic → lexical、lexical → contains 或 stale generation fallback。
+- [x] AC8（R9）：Desktop 覆盖唯一搜索入口、mode、loading/empty/building/failed/unavailable/rebuild、initial/load-more error、快速查询、generation 失效、归档状态命令和无 position/scope command。
+- [x] AC9（R11）：依赖 POC 在开发 sidecar、bundle、macOS packaged Electron 和禁网条件通过，并验证平台资源没有从用户 PATH、cache 或 CDN 读取。
+- [x] AC10：contracts/server/desktop 最窄测试、真实 SQLite、sidecar build、`bun run check`、`bun run check:residue`、desktop package、真实 packaged Electron E2E 与 `git diff --check` 全部通过。
+- [x] AC11：向 saved-search/rules 子任务交付冻结的 queryVersion/AST、revision/content/tag 绑定、SearchHit explanation、sort/cursor/index generation 和 migration 013 输出；下游没有建立第二套 query 语法。
 
 ## Out of Scope
 

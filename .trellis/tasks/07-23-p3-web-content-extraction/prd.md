@@ -103,14 +103,14 @@
 
 ## Acceptance Criteria
 
-- [ ] AC1（R1/R5）：真实只到 migration `010` 的文件数据库升级到 `011` 后可幂等重开；Entry、revision、阅读状态/集合/位置和基础搜索 projection 保持不变。
-- [ ] AC2（R2/R5）：GET 零网络零写入；显式 POST 才抓取；同 key 并发 single-flight；相同正文重试返回 `unchanged` 且不新增快照。
-- [ ] AC3（R3/R7）：受控 HTTP 覆盖成功、初始/重定向安全拒绝、DNS/超时、非成功 HTTP、错误类型、声明/流式超限和重定向上限，并验证没有 Cookie/Referer/Authorization。
-- [ ] AC4（R4）：真实 Readability/jsdom/sanitizer fixture 覆盖恶意 HTML、相对链接、导航噪声和无正文；测试证明不执行脚本、不加载任何子资源。
-- [ ] AC5（R5）：成功只用短事务提交；失败保留最近成功快照；current revision 在网络期间变化时返回 409 且零误绑定。
-- [ ] AC6（R6/R7）：Contracts、HTTP、独立 content IPC/action 对合法与关键非法数据均严格解析；GET 返回服务端统一的有效正文来源和提取状态。
-- [ ] AC7（R1/R6）：本任务不修改共享 ArticlePane/Sidebar/EntryList，不创建未挂载 UI 或不可用按钮；父任务可只通过公开 content action 完成最终 UI 集成。
-- [ ] AC8：server/contracts/desktop 最窄测试与 typecheck、sidecar build、desktop package 与 packaged E2E、`bun run check`、`bun run check:residue`、`git diff --check` 全部通过。
+- [x] AC1（R1/R5）：真实只到 migration `010` 的文件数据库升级到 `011` 后可幂等重开；Entry、revision、阅读状态/集合/位置和基础搜索 projection 保持不变。
+- [x] AC2（R2/R5）：GET 零网络零写入；显式 POST 才抓取；同 key 并发 single-flight；相同正文重试返回 `unchanged` 且不新增快照。
+- [x] AC3（R3/R7）：受控 HTTP 覆盖成功、初始/重定向安全拒绝、DNS/超时、非成功 HTTP、错误类型、声明/流式超限和重定向上限，并验证没有 Cookie/Referer/Authorization。
+- [x] AC4（R4）：真实 Readability/jsdom/sanitizer fixture 覆盖恶意 HTML、相对链接、导航噪声和无正文；测试证明不执行脚本、不加载任何子资源。
+- [x] AC5（R5）：成功只用短事务提交；失败保留最近成功快照；current revision 在网络期间变化时返回 409 且零误绑定。
+- [x] AC6（R6/R7）：Contracts、HTTP、独立 content IPC/action 对合法与关键非法数据均严格解析；GET 返回服务端统一的有效正文来源和提取状态。
+- [x] AC7（R1/R6）：本任务不修改共享 ArticlePane/Sidebar/EntryList，不创建未挂载 UI 或不可用按钮；父任务可只通过公开 content action 完成最终 UI 集成。
+- [x] AC8：server/contracts/desktop 最窄测试与 typecheck、sidecar build、desktop package 与 packaged E2E、`bun run check`、`bun run check:residue`、`git diff --check` 全部通过。
 
 ## Out of Scope
 

@@ -93,27 +93,27 @@
 
 ## Acceptance Criteria
 
-- [ ] AC1（R1-R2）：真实 `013 → 014` 升级与关闭重开后，Saved Search 保留 byte-stable canonical
+- [x] AC1（R1-R2）：真实 `013 → 014` 升级与关闭重开后，Saved Search 保留 byte-stable canonical
   EntryQuery/queryVersion；执行与直接查询同结果/解释/分页，且运行前后除读取外无数据库变化。
-- [ ] AC2（R2-R4）：Saved Search 与 Rule 名称/expectedVersion/priority 冲突均有 contracts/repository/route
+- [x] AC2（R2-R4）：Saved Search 与 Rule 名称/expectedVersion/priority 冲突均有 contracts/repository/route
   证据；重复 priority、非完整 reorder、过期版本和同 idempotency key 异输入均为零写入稳定错误。
-- [ ] AC3（R3-R5）：多个重叠 Rule 严格按唯一 priority first-match；disabled 跳过、较低规则不执行；
+- [x] AC3（R3-R5）：多个重叠 Rule 严格按唯一 priority first-match；disabled 跳过、较低规则不执行；
   semantic/hybrid 在保存 Rule 时拒绝，完整 lexical/semantic/hybrid `EntryQueryV1` 仍可作为 Saved Search。
-- [ ] AC4（R6）：preview 对明确 IDs 与全部历史目标都绑定 current revision/rule-set/query version，返回逐
+- [x] AC4（R6）：preview 对明确 IDs 与全部历史目标都绑定 current revision/rule-set/query version，返回逐
   Rule/逐 clause 原因；逐表快照证明 Saved Search、Rule、run、item、decision 和 reading facts 均零写入。
-- [ ] AC5（R7-R10）：显式 apply/history replay 覆盖 preview 后 Rule/revision/generation/state/tag 变化、成功、
+- [x] AC5（R7-R10）：显式 apply/history replay 覆盖 preview 后 Rule/revision/generation/state/tag 变化、成功、
   未命中、重复 key、异输入冲突、linked retry 和 SQL 失败；current decision、append-only audit、stale 语义
   和整批原子性有真实 SQLite 证据。
-- [ ] AC6（R9-R11）：新 Entry 与 revised Entry 在 Feed commit 后入队，并只在覆盖 current revision 的
+- [x] AC6（R9-R11）：新 Entry 与 revised Entry 在 Feed commit 后入队，并只在覆盖 current revision 的
   indexGeneration 发布后评估；unchanged 不重复；Tag 默认项可见；入队/索引/规则失败不回滚 Feed，但状态、
   运行历史和重放入口都明确显示 pending/failed。
-- [ ] AC7（R12）：RuleDecision 只含 keep/exclude，默认 ReadingScope、搜索、Saved Search、read/star/later/
+- [x] AC7（R12）：RuleDecision 只含 keep/exclude，默认 ReadingScope、搜索、Saved Search、read/star/later/
   archive、Tag 和订阅事实逐项不变；stale/failed/unmatched 不伪装为有效 exclude。
-- [ ] AC8（R13-R14）：Tag 重命名保持本地 query 引用有效；仍被 Saved Search/Rule 引用的 Tag 删除被阻断并
+- [x] AC8（R13-R14）：Tag 重命名保持本地 query 引用有效；仍被 Saved Search/Rule 引用的 Tag 删除被阻断并
   返回两类新增引用计数；父任务收到 version 2 portable identity 与“definition in / audit out”清单。
-- [ ] AC9（R15）：Desktop action/IPC 拒绝畸形或错配 success；独立组件覆盖 loading/empty/error/retry、
+- [x] AC9（R15）：Desktop action/IPC 拒绝畸形或错配 success；独立组件覆盖 loading/empty/error/retry、
   expectedVersion 冲突、priority 冲突、preview zero-write 提示、apply 锁定、历史分页、stale 和快速切换。
-- [ ] AC10：contracts/server/desktop 最窄测试、真实 SQLite migration/evaluation、`bun run check`、
+- [x] AC10：contracts/server/desktop 最窄测试、真实 SQLite migration/evaluation、`bun run check`、
   `bun run check:residue`、`git diff --check` 通过；父任务完成真实挂载后再运行 desktop package 与 packaged
   Electron E2E。
 

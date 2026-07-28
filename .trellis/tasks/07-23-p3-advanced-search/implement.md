@@ -153,3 +153,16 @@ Rollback points:
 - [x] research 记录当前运行时证据、官方来源、dependency/package gate 和 sqlite-vec 排除理由。
 - [x] implement/check manifests 只包含真实 spec/research 项，无 seed row 或代码路径。
 - [x] 开始业务实现仍受 Section 0/1 的真实依赖门约束。
+
+## 13. 归档验收映射（2026-07-27）
+
+| PRD 验收 | 当前证据 |
+| --- | --- |
+| AC1-AC3、AC6-AC8 | advanced-search contracts、`query-repository.test.ts`、`routes/search.test.ts` 与 Desktop 全局检索/`FeedWorkspace` 测试覆盖 AST、中文词法、融合、解释、游标、状态和唯一入口 |
+| AC4、AC9 | `advanced-search-runtime-poc.ts` 在源码与受限 `PATH` 的随包 Bun/bundle 上真实运行，锁定 FTS5、Jieba、512 维本地模型、零网络和字节稳定结果；真实 `app.asar` E2E 校验随包模型/WASM 并完成全局混合检索 |
+| AC5、AC7 | `index-builder.test.ts`、`mutation-integration.test.ts`、`advanced-search-migration.test.ts` 覆盖 generation、真实 `012→013`、dirty/publish、资源损坏与 unavailable/failed |
+| AC11 | saved-search/rule contracts、repository、routes 与 evaluation 测试复用同一 `EntryQueryV1` |
+| 实现提交 | `eb9a068` 可从当前基线到达 |
+
+- [x] AC1-AC9、AC11 由当前生产代码和聚焦测试覆盖。
+- [x] AC10 的全仓、package 与 packaged E2E 门通过后归档。

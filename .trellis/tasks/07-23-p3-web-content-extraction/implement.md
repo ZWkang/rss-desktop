@@ -146,3 +146,15 @@ git diff --check
 - revision race：返回 409 并让用户显式重试，不自动绑定到新 revision。
 - migration `011` 已应用后回滚应用代码：保留新表，旧应用忽略；不执行逆向删除。
 - 父任务 UI 集成冲突：本任务只交付 content IPC/action，由父任务修改共享阅读工作台热区。
+
+## 11. 归档验收映射（2026-07-27）
+
+| PRD 验收 | 当前证据 |
+| --- | --- |
+| AC1-AC2、AC5 | `content-repository.test.ts`、`content/service.test.ts`、`content/integration.test.ts` 覆盖 `010→011`、重开、显式 POST、single-flight、失败保留和 revision race |
+| AC3-AC4 | `content/fetcher.test.ts`、`content/extractor.test.ts` 覆盖安全获取、限制、Readability/jsdom/sanitizer 与无正文 |
+| AC6-AC7 | content contracts/routes、Desktop action/IPC 与 `FeedWorkspace` 正文来源测试覆盖公开边界和父任务生产挂载 |
+| 实现提交 | `ccdfb70` 可从当前基线到达 |
+
+- [x] AC1-AC7 由当前生产代码和聚焦测试覆盖。
+- [x] AC8 的全仓、package 与 packaged E2E 门通过后归档。

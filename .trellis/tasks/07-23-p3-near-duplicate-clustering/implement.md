@@ -74,10 +74,10 @@ git diff --check
 
 最后确认：
 
-- [ ] package E2E 从真实 `app.asar` 启动，无 Electron/sidecar 残留。
-- [ ] 可选 vector 未配置和显式配置失败是两个独立 fixture；后者不会报告构建成功。
-- [ ] PRD AC1-AC8 均有测试或父任务集成验收映射。
-- [ ] 修改范围仅含本任务与其明确拥有的实现；提交不包含其他 worktree/任务状态。
+- [x] package E2E 从真实 `app.asar` 启动，无 Electron/sidecar 残留。
+- [x] 可选 vector 未配置和显式配置失败是两个独立 fixture；后者不会报告构建成功。
+- [x] PRD AC1-AC8 均有测试或父任务集成验收映射。
+- [x] 修改范围仅含本任务与其明确拥有的实现；提交不包含其他 worktree/任务状态。
 
 ## Risk and Rollback Points
 
@@ -89,3 +89,15 @@ git diff --check
 | 可选向量 silently unavailable | enabled adapter error test | generation failure，不切 active |
 | Desktop 混合旧/新世代 | generation-bound cursor/action identity | 清空旧页并显式重读 |
 | 共享 UI 热区冲突 | 父任务统一集成 | 本任务只交付独立 component/action |
+
+## 9. 归档验收映射（2026-07-27）
+
+| PRD 验收 | 当前证据 |
+| --- | --- |
+| AC1、AC3、AC7 | `duplicate/feature.test.ts` 覆盖确定性特征、精确/近重复、complete-link、短文本和可选 vector 失败边界 |
+| AC2、AC6 | `duplicate-group-migration.test.ts`、`duplicate/service.test.ts` 覆盖 `014→015`、重开、generation 原子切换、stale/failed/unavailable 与完整性损坏 |
+| AC4-AC5 | duplicate contracts/routes、Desktop action/IPC/view 与 `FeedWorkspace` 生产挂载测试覆盖全部来源、独立状态和 generation cursor |
+| 实现提交 | `524eefe` 可从当前基线到达 |
+
+- [x] AC1-AC7 由当前生产代码和聚焦测试覆盖。
+- [x] AC8 的全仓、package 与 packaged E2E 门通过后归档。

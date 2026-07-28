@@ -86,3 +86,15 @@ packaged E2E 前先 package，并从真实 `app.asar` 启动；受控 Feed 用�
 | 父任务共享 UI 冲突 | Checkpoint A mount contract | 子任务不编辑共享热区，由父任务单点集成 |
 
 禁止用删除 revision、放宽完整性、默认空 diff、partial success 或回退旧 contains/旧 Entry 来让测试通过。
+
+## 9. 归档验收映射（2026-07-27）
+
+| PRD 验收 | 当前证据 |
+| --- | --- |
+| AC1-AC3 | `revision/semantic.test.ts`、`revision-migration.test.ts`、`feed-revision-repository.test.ts` 覆盖分类、`009→010`、重开、事务一致性和 P2 facts 保持 |
+| AC4-AC5 | revision contracts/routes/diff、Desktop action/IPC/Dialog、ArticleTopbar 与 `FeedWorkspace` 生产挂载测试通过 |
+| AC7 | content/tag/advanced-search/duplicate 聚焦测试共同消费稳定 revision identity 与 `EntryChangeSet` |
+| 实现提交 | `fcbd34b` 可从当前基线到达 |
+
+- [x] AC1-AC5、AC7 由当前生产代码和聚焦测试覆盖。
+- [x] AC6 的全仓、package 与 packaged E2E 门通过后归档。

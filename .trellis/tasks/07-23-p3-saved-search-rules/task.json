@@ -15,7 +15,7 @@
   "branch": "feat/p3-saved-search-rules",
   "base_branch": "feat/p3-information-management",
   "worktree_path": null,
-  "commit": null,
+  "commit": "3a14edd",
   "pr_url": null,
   "subtasks": [],
   "children": [],
