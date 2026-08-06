@@ -11,7 +11,7 @@ export default function ComingSoonSection({ label }: { label: string }): ReactEl
       <Empty className="mt-2 border">
         <EmptyHeader>
           <EmptyMedia variant="icon">
-            <ClockIcon aria-hidden="true" />
+            <ClockIcon />
           </EmptyMedia>
           <EmptyTitle>正在设计中</EmptyTitle>
           <EmptyDescription>此分区的具体控件与文案还在打磨；骨架已落地，字段将随后续任务陆续填入。</EmptyDescription>

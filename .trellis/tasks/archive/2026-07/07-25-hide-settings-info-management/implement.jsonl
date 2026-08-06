@@ -1,4 +1,3 @@
-{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `python3 .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
 {"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"检查公网发布、提交身份、本机路径与 Git 历史卫生。"}
 {"file": ".trellis/spec/desktop/frontend/index.md", "reason": "隐藏设置挂载时遵守 Desktop 组件边界、可访问性和真实 app.asar 验证规范。"}
 {"file": ".trellis/spec/guides/code-reuse-thinking-guide.md", "reason": "复用既有 ComingSoonSection，不创建新的空状态或删除底层能力。"}

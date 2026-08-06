@@ -141,15 +141,15 @@ test.describe.serial('packaged local application', () => {
     const input = dialog.getByRole('textbox', { name: '网站或 Feed URL' });
     await input.fill(LIVE_FEED_URL);
     await expect(input).toHaveValue(LIVE_FEED_URL);
+    const subscriptionToast = page.locator('[data-sonner-toast]', { hasText: LIVE_FEED_TITLE });
     await dialog.getByRole('button', { name: '查找订阅' }).click();
+    await expect(subscriptionToast.getByText(/新增 \d+ 篇条目/)).toBeVisible({ timeout: 30_000 });
+    await subscriptionToast.getByRole('button', { name: '关闭提醒' }).click();
+    await expect(subscriptionToast).not.toBeVisible();
     await expect(page.getByRole('button', { name: `阅读来源 ${LIVE_FEED_TITLE}` })).toBeVisible({ timeout: 30_000 });
     const firstEntry = page.getByRole('button', { name: /^阅读条目 / }).first();
     await expect(firstEntry).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole('heading', { name: '选择一篇文章开始阅读' })).toBeVisible();
-    const subscriptionToast = page.locator('[data-sonner-toast]', { hasText: LIVE_FEED_TITLE });
-    await expect(subscriptionToast.getByText(/新增 \d+ 篇条目/)).toBeVisible();
-    await subscriptionToast.getByRole('button', { name: '关闭提醒' }).click();
-    await expect(subscriptionToast).not.toBeVisible();
     await firstEntry.click();
     await expect(page.getByTestId('article-pane').getByRole('heading', { level: 1 })).toBeVisible();
     await expect(
