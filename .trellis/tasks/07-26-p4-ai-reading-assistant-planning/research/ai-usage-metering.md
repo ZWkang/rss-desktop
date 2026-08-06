@@ -39,4 +39,3 @@
 5. 以上都不可用时记录 `unknown`，禁止按字符数伪造 token。
 
 每条用量事件需要同时记录 `measurementSource`、供应商/模型标识和原始字段的严格脱敏规范，Dashboard 必须区分 `reported`、`estimated` 与 `unknown`。
-

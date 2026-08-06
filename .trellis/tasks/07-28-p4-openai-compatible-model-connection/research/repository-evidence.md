@@ -77,4 +77,3 @@
 - 仓库已有 tag 删除的同型实践：数据库 `ON DELETE RESTRICT`，repository transaction 先统计引用，route 返回 typed 409。
 - 这证明 P4 不应静默级联；但连接被助手引用时究竟允许禁用、物理删除还是软删除仍是产品决策。
 - 推荐候选语义：禁用保留引用但阻止后续调用；被引用的连接拒绝物理删除并返回 `MODEL_CONNECTION_IN_USE` 与 `assistantReferenceCount`。
-

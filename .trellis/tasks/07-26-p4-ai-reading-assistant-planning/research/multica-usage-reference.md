@@ -118,4 +118,3 @@ Multica 的 custom pricing 使用前端持久化 store。P4 的价格定义会�
 | task status | execution status |
 
 文章 ID 和正文版本是 P4 额外需要的审计维度，但 Dashboard 默认不必展示文章级明细。
-
