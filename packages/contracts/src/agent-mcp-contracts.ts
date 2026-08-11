@@ -1,0 +1,301 @@
+import { z } from 'zod';
+
+export const MCP_DEFAULT_PORT = 49_051;
+export const MCP_LOOPBACK_HOST = '127.0.0.1' as const;
+export const MCP_ENDPOINT_PATH = '/mcp' as const;
+export const AGENT_COLLAB_CLI_CLIENT_NAME = '@agent-collab/cli' as const;
+
+const mcpPortSchema = z.number().int().min(1_024).max(65_535);
+
+export const mcpServiceConfigV1Schema = z
+  .object({
+    version: z.literal(1),
+    enabled: z.boolean(),
+    port: mcpPortSchema,
+  })
+  .strict();
+
+export const mcpServiceErrorCodeSchema = z.enum([
+  'MCP_INVALID_CONFIG',
+  'MCP_PORT_IN_USE',
+  'MCP_SIDECAR_MISSING',
+  'MCP_DEPENDENCY_UNAVAILABLE',
+  'MCP_STARTUP_TIMEOUT',
+  'MCP_STARTUP_FAILED',
+  'MCP_RUNTIME_INTERRUPTED',
+  'MCP_STOP_TIMEOUT',
+  'MCP_CONFIG_READ_FAILED',
+  'MCP_CONFIG_WRITE_FAILED',
+]);
+
+export const mcpServiceErrorStageSchema = z.enum([
+  'configuration',
+  'resolve-executable',
+  'spawn',
+  'dependency',
+  'listen',
+  'startup',
+  'runtime',
+  'shutdown',
+  'persist',
+]);
+
+export const mcpServiceErrorSchema = z
+  .object({
+    code: mcpServiceErrorCodeSchema,
+    stage: mcpServiceErrorStageSchema,
+    message: z.string().trim().min(1),
+    exitCode: z.number().int().nullable(),
+  })
+  .strict()
+  .superRefine((error, context) => {
+    if (error.code === 'MCP_PORT_IN_USE' && error.stage !== 'listen') {
+      context.addIssue({
+        code: 'custom',
+        message: 'MCP_PORT_IN_USE must identify the listen stage',
+        path: ['stage'],
+      });
+    }
+    if (error.code === 'MCP_INVALID_CONFIG' && error.stage !== 'configuration') {
+      context.addIssue({
+        code: 'custom',
+        message: 'MCP_INVALID_CONFIG must identify the configuration stage',
+        path: ['stage'],
+      });
+    }
+  });
+
+const mcpEndpointSchema = z.url().superRefine((value, context) => {
+  const url = new URL(value);
+  const port = Number(url.port);
+  if (
+    url.protocol !== 'http:' ||
+    url.hostname !== MCP_LOOPBACK_HOST ||
+    url.pathname !== MCP_ENDPOINT_PATH ||
+    url.username.length > 0 ||
+    url.password.length > 0 ||
+    url.search.length > 0 ||
+    url.hash.length > 0 ||
+    !Number.isInteger(port) ||
+    port < 1_024 ||
+    port > 65_535
+  ) {
+    context.addIssue({
+      code: 'custom',
+      message: 'MCP endpoint must be an explicit loopback HTTP /mcp URL on a non-privileged port',
+    });
+  }
+});
+
+export const mcpServiceStatusSchema = z
+  .discriminatedUnion('status', [
+    z.object({ status: z.literal('disabled') }).strict(),
+    z.object({ status: z.literal('starting') }).strict(),
+    z.object({ status: z.literal('restarting') }).strict(),
+    z.object({ status: z.literal('ready'), endpoint: mcpEndpointSchema }).strict(),
+    z.object({ status: z.literal('failed'), error: mcpServiceErrorSchema }).strict(),
+    z.object({ status: z.literal('interrupted'), error: mcpServiceErrorSchema }).strict(),
+  ])
+  .superRefine((state, context) => {
+    if (
+      state.status === 'interrupted' &&
+      (state.error.code !== 'MCP_RUNTIME_INTERRUPTED' || state.error.stage !== 'runtime')
+    ) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Interrupted MCP state must describe a runtime interruption',
+        path: ['error'],
+      });
+    }
+    if (state.status === 'failed' && state.error.code === 'MCP_RUNTIME_INTERRUPTED') {
+      context.addIssue({
+        code: 'custom',
+        message: 'Runtime interruptions must use the interrupted MCP state',
+        path: ['status'],
+      });
+    }
+  });
+
+export const mcpSidecarReadyEventSchema = z
+  .object({
+    type: z.literal('mcp-sidecar-ready'),
+    protocolVersion: z.literal(1),
+    host: z.literal(MCP_LOOPBACK_HOST),
+    port: mcpPortSchema,
+    pid: z.number().int().positive(),
+    serviceName: z.literal('@agent-collab/mcp'),
+    serviceVersion: z.string().trim().min(1),
+  })
+  .strict();
+
+export const mcpSidecarStartupStageSchema = z.enum(['configuration', 'dependency', 'listen', 'startup']);
+
+export const mcpSidecarFailureEventSchema = z
+  .object({
+    type: z.literal('mcp-sidecar-failure'),
+    protocolVersion: z.literal(1),
+    stage: mcpSidecarStartupStageSchema,
+    error: z
+      .object({
+        code: mcpServiceErrorCodeSchema,
+        message: z.string().trim().min(1),
+      })
+      .strict(),
+  })
+  .strict()
+  .superRefine((event, context) => {
+    const validCodeForStage =
+      (event.stage === 'configuration' && event.error.code === 'MCP_INVALID_CONFIG') ||
+      (event.stage === 'dependency' && event.error.code === 'MCP_DEPENDENCY_UNAVAILABLE') ||
+      (event.stage === 'listen' && ['MCP_PORT_IN_USE', 'MCP_STARTUP_FAILED'].includes(event.error.code)) ||
+      (event.stage === 'startup' && event.error.code === 'MCP_STARTUP_FAILED');
+    if (!validCodeForStage) {
+      context.addIssue({
+        code: 'custom',
+        message: 'MCP sidecar failure code must match its startup stage',
+        path: ['error', 'code'],
+      });
+    }
+  });
+
+export const mcpSidecarEventSchema = z.union([mcpSidecarReadyEventSchema, mcpSidecarFailureEventSchema]);
+
+export const agentCapabilityRiskSchema = z.enum(['read', 'reversible-write']);
+
+const listUnreadDescriptorSchema = z
+  .object({
+    version: z.literal(1),
+    id: z.literal('reading.list_unread_entries'),
+    toolName: z.literal('reading_list_unread_entries'),
+    title: z.string().trim().min(1),
+    description: z.string().trim().min(1),
+    risk: z.literal('read'),
+    inputSchema: z.literal('agentListUnreadEntriesInputV1'),
+    outputSchema: z.literal('agentListUnreadEntriesResultV1'),
+  })
+  .strict();
+
+const markReadDescriptorSchema = z
+  .object({
+    version: z.literal(1),
+    id: z.literal('reading.mark_entry_read'),
+    toolName: z.literal('reading_mark_entry_read'),
+    title: z.string().trim().min(1),
+    description: z.string().trim().min(1),
+    risk: z.literal('reversible-write'),
+    inputSchema: z.literal('agentMarkEntryReadInputV1'),
+    outputSchema: z.literal('agentMarkEntryReadResultV1'),
+  })
+  .strict();
+
+const markUnreadDescriptorSchema = z
+  .object({
+    version: z.literal(1),
+    id: z.literal('reading.mark_entry_unread'),
+    toolName: z.literal('reading_mark_entry_unread'),
+    title: z.string().trim().min(1),
+    description: z.string().trim().min(1),
+    risk: z.literal('reversible-write'),
+    inputSchema: z.literal('agentMarkEntryUnreadInputV1'),
+    outputSchema: z.literal('agentMarkEntryUnreadResultV1'),
+  })
+  .strict();
+
+export const agentCapabilityDescriptorSchema = z.discriminatedUnion('id', [
+  listUnreadDescriptorSchema,
+  markReadDescriptorSchema,
+  markUnreadDescriptorSchema,
+]);
+
+export const agentCapabilityRegistrySchema = z.tuple([
+  listUnreadDescriptorSchema,
+  markReadDescriptorSchema,
+  markUnreadDescriptorSchema,
+]);
+
+export const AGENT_CAPABILITY_REGISTRY = Object.freeze(
+  agentCapabilityRegistrySchema.parse([
+    {
+      version: 1,
+      id: 'reading.list_unread_entries',
+      toolName: 'reading_list_unread_entries',
+      title: '列出未读条目',
+      description: '按稳定游标列出未读 Entry，可选择读取已经持久化的当前正文。',
+      risk: 'read',
+      inputSchema: 'agentListUnreadEntriesInputV1',
+      outputSchema: 'agentListUnreadEntriesResultV1',
+    },
+    {
+      version: 1,
+      id: 'reading.mark_entry_read',
+      toolName: 'reading_mark_entry_read',
+      title: '标记为已读',
+      description: '把一个 Entry 标记为已读；重复调用保持幂等，可用未读操作撤销。',
+      risk: 'reversible-write',
+      inputSchema: 'agentMarkEntryReadInputV1',
+      outputSchema: 'agentMarkEntryReadResultV1',
+    },
+    {
+      version: 1,
+      id: 'reading.mark_entry_unread',
+      toolName: 'reading_mark_entry_unread',
+      title: '标记为未读',
+      description: '把一个 Entry 标记为未读；重复调用保持幂等，可用已读操作撤销。',
+      risk: 'reversible-write',
+      inputSchema: 'agentMarkEntryUnreadInputV1',
+      outputSchema: 'agentMarkEntryUnreadResultV1',
+    },
+  ]),
+);
+
+export const agentListUnreadEntriesInputSchema = z
+  .object({
+    limit: z.number().int().min(1).max(100).default(50),
+    cursor: z.string().trim().min(1).optional(),
+    includeContent: z.boolean().default(false),
+  })
+  .strict();
+
+const agentEntryIdSchema = z.string().trim().min(1);
+
+export const agentMarkEntryReadInputSchema = z.object({ entryId: agentEntryIdSchema }).strict();
+export const agentMarkEntryUnreadInputSchema = agentMarkEntryReadInputSchema;
+
+export const agentToolErrorCodeSchema = z.enum([
+  'INVALID_REQUEST',
+  'ENTRY_NOT_FOUND',
+  'BUSINESS_API_UNAVAILABLE',
+  'BUSINESS_API_ERROR',
+  'BUSINESS_API_INVALID_RESPONSE',
+  'INTERNAL_ERROR',
+]);
+
+export const agentToolErrorEnvelopeSchema = z
+  .object({
+    success: z.literal(false),
+    error: z
+      .object({
+        version: z.literal(1),
+        code: agentToolErrorCodeSchema,
+        message: z.string().trim().min(1),
+        requestId: z.string().trim().min(1),
+      })
+      .strict(),
+  })
+  .strict();
+
+export type McpServiceConfigV1 = z.infer<typeof mcpServiceConfigV1Schema>;
+export type McpServiceErrorCode = z.infer<typeof mcpServiceErrorCodeSchema>;
+export type McpServiceErrorStage = z.infer<typeof mcpServiceErrorStageSchema>;
+export type McpServiceError = z.infer<typeof mcpServiceErrorSchema>;
+export type McpServiceStatus = z.infer<typeof mcpServiceStatusSchema>;
+export type McpSidecarReadyEvent = z.infer<typeof mcpSidecarReadyEventSchema>;
+export type McpSidecarFailureEvent = z.infer<typeof mcpSidecarFailureEventSchema>;
+export type McpSidecarEvent = z.infer<typeof mcpSidecarEventSchema>;
+export type AgentCapabilityRisk = z.infer<typeof agentCapabilityRiskSchema>;
+export type AgentCapabilityDescriptor = z.infer<typeof agentCapabilityDescriptorSchema>;
+export type AgentListUnreadEntriesInput = z.infer<typeof agentListUnreadEntriesInputSchema>;
+export type AgentMarkEntryReadInput = z.infer<typeof agentMarkEntryReadInputSchema>;
+export type AgentMarkEntryUnreadInput = z.infer<typeof agentMarkEntryUnreadInputSchema>;
+export type AgentToolErrorCode = z.infer<typeof agentToolErrorCodeSchema>;
+export type AgentToolErrorEnvelope = z.infer<typeof agentToolErrorEnvelopeSchema>;

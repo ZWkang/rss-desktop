@@ -1,5 +1,8 @@
 import { z } from 'zod';
 
+import { agentToolErrorEnvelopeSchema } from './agent-mcp-contracts';
+
+export * from './agent-mcp-contracts';
 export * from './reading-data-contracts';
 
 export const DEFAULT_FEED_REFRESH_INTERVAL_MS = 30 * 60 * 1_000;
@@ -2914,6 +2917,151 @@ export const readingScopeCommandActionResultSchema = z.union([
   apiErrorResponseSchema,
 ]);
 
+const agentUnreadEntryBaseSchema = z
+  .object({
+    entryId: z.string().min(1),
+    feedId: z.string().min(1),
+    sourceKey: z.string().min(1),
+    title: z.string().min(1),
+    author: z.string().min(1).nullable(),
+    publishedAtMs: unixTimestampMsSchema.nullable(),
+    state: entryReadingStateSchema,
+  })
+  .strict()
+  .superRefine((entry, context) => {
+    if (entry.entryId !== entry.state.entryId) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Agent Entry state must belong to the projected Entry',
+        path: ['state', 'entryId'],
+      });
+    }
+    if (entry.state.isRead) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Unread list results cannot contain a read Entry',
+        path: ['state', 'isRead'],
+      });
+    }
+  });
+
+export const agentEffectiveContentSchema = z.discriminatedUnion('source', [
+  z
+    .object({
+      contentAvailable: z.literal(true),
+      source: z.literal('web-snapshot'),
+      contentHtml: z.string().min(1),
+      contentText: z.string().min(1),
+    })
+    .strict(),
+  z
+    .object({
+      contentAvailable: z.literal(true),
+      source: z.literal('feed-html'),
+      contentHtml: z.string().min(1),
+      contentText: z.string().min(1).nullable(),
+    })
+    .strict(),
+  z
+    .object({
+      contentAvailable: z.literal(true),
+      source: z.enum(['feed-text', 'feed-summary']),
+      contentHtml: z.null(),
+      contentText: z.string().min(1),
+    })
+    .strict(),
+  z
+    .object({
+      contentAvailable: z.literal(false),
+      source: z.literal('none'),
+      contentHtml: z.null(),
+      contentText: z.null(),
+    })
+    .strict(),
+]);
+
+const agentUnreadEntryWithContentSchema = z
+  .object({
+    ...agentUnreadEntryBaseSchema.shape,
+    content: agentEffectiveContentSchema,
+  })
+  .strict()
+  .superRefine((entry, context) => {
+    const { content: _content, ...baseEntry } = entry;
+    const parsed = agentUnreadEntryBaseSchema.safeParse(baseEntry);
+    if (!parsed.success) {
+      for (const issue of parsed.error.issues) {
+        context.addIssue({ code: 'custom', message: issue.message, path: issue.path });
+      }
+    }
+  });
+
+const agentListUnreadEntriesWithoutContentResultSchema = z
+  .object({
+    success: z.literal(true),
+    data: z
+      .object({
+        includeContent: z.literal(false),
+        entries: z.array(agentUnreadEntryBaseSchema),
+        nextCursor: z.string().min(1).nullable(),
+        counts: readingCountsSchema,
+      })
+      .strict(),
+  })
+  .strict();
+
+const agentListUnreadEntriesWithContentResultSchema = z
+  .object({
+    success: z.literal(true),
+    data: z
+      .object({
+        includeContent: z.literal(true),
+        entries: z.array(agentUnreadEntryWithContentSchema),
+        nextCursor: z.string().min(1).nullable(),
+        counts: readingCountsSchema,
+      })
+      .strict(),
+  })
+  .strict();
+
+export const agentListUnreadEntriesSuccessSchema = z.union([
+  agentListUnreadEntriesWithoutContentResultSchema,
+  agentListUnreadEntriesWithContentResultSchema,
+]);
+
+export const agentListUnreadEntriesResultSchema = z.union([
+  agentListUnreadEntriesSuccessSchema,
+  agentToolErrorEnvelopeSchema,
+]);
+
+const agentMarkEntryReadSuccessSchema = z
+  .object({
+    success: z.literal(true),
+    data: z.object({ state: entryReadingStateSchema, counts: readingCountsSchema }).strict(),
+  })
+  .strict()
+  .refine((result) => result.data.state.isRead, {
+    message: 'Mark-read success must confirm a read Entry state',
+    path: ['data', 'state', 'isRead'],
+  });
+
+const agentMarkEntryUnreadSuccessSchema = z
+  .object({
+    success: z.literal(true),
+    data: z.object({ state: entryReadingStateSchema, counts: readingCountsSchema }).strict(),
+  })
+  .strict()
+  .refine((result) => !result.data.state.isRead, {
+    message: 'Mark-unread success must confirm an unread Entry state',
+    path: ['data', 'state', 'isRead'],
+  });
+
+export const agentMarkEntryReadResultSchema = z.union([agentMarkEntryReadSuccessSchema, agentToolErrorEnvelopeSchema]);
+export const agentMarkEntryUnreadResultSchema = z.union([
+  agentMarkEntryUnreadSuccessSchema,
+  agentToolErrorEnvelopeSchema,
+]);
+
 const folderNameSchema = z
   .string()
   .min(1)
@@ -3548,3 +3696,8 @@ export type ReadingScopeCommandPreviewResponse = z.infer<typeof readingScopeComm
 export type ReadingScopeCommandPreviewActionResult = z.infer<typeof readingScopeCommandPreviewActionResultSchema>;
 export type ReadingScopeCommandResponse = z.infer<typeof readingScopeCommandResponseSchema>;
 export type ReadingScopeCommandActionResult = z.infer<typeof readingScopeCommandActionResultSchema>;
+export type AgentEffectiveContent = z.infer<typeof agentEffectiveContentSchema>;
+export type AgentListUnreadEntriesSuccess = z.infer<typeof agentListUnreadEntriesSuccessSchema>;
+export type AgentListUnreadEntriesResult = z.infer<typeof agentListUnreadEntriesResultSchema>;
+export type AgentMarkEntryReadResult = z.infer<typeof agentMarkEntryReadResultSchema>;
+export type AgentMarkEntryUnreadResult = z.infer<typeof agentMarkEntryUnreadResultSchema>;

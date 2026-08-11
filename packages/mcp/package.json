@@ -1,0 +1,31 @@
+{
+  "name": "@agent-collab/mcp",
+  "version": "0.1.0",
+  "description": "Agent Collab 的本机 Streamable HTTP MCP sidecar。",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "sideEffects": true,
+  "scripts": {
+    "build": "bun scripts/build.ts",
+    "test": "bun test",
+    "test:run": "bun test",
+    "typecheck": "tsgo --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@agent-collab/contracts": "workspace:*",
+    "@modelcontextprotocol/hono": "2.0.0",
+    "@modelcontextprotocol/server": "2.0.0",
+    "hono": "^4.12.29",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@agent-collab/server": "workspace:*",
+    "@modelcontextprotocol/client": "2.0.0",
+    "@types/bun": "^1.2.19"
+  },
+  "license": "GPL-3.0-or-later"
+}
