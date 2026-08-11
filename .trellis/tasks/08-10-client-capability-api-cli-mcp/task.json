@@ -1,0 +1,28 @@
+{
+  "id": "client-capability-api-cli-mcp",
+  "name": "client-capability-api-cli-mcp",
+  "title": "客户端能力 API、CLI 与 MCP 接入",
+  "description": "",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": "desktop",
+  "priority": "P2",
+  "creator": "zwkang",
+  "assignee": "zwkang",
+  "createdAt": "2026-08-10",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "08-10-public-agent-contracts-mcp-core"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

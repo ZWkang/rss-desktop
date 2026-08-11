@@ -1,0 +1,13 @@
+{"file":".trellis/spec/shared/index.md","reason":"遵循项目共享开发规范与通用质量边界。"}
+{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"遵循公网发布、提交身份、本机路径与 Git 历史卫生约束。"}
+{"file":".trellis/spec/contracts/index.md","reason":"公共能力、MCP 配置、状态、事件与错误由 contracts 统一定义。"}
+{"file":".trellis/spec/server/index.md","reason":"复用真实 Reading 业务 API、事务、计数与正文事实边界。"}
+{"file":".trellis/spec/desktop/index.md","reason":"实现 Electron sidecar 生命周期、配置持久化、IPC 与打包边界。"}
+{"file":".trellis/spec/cli/index.md","reason":"实现稳定命令、机器输出、错误与退出码。"}
+{"file":".trellis/spec/mcp/index.md","reason":"遵循已接通 MCP tools、协议、业务适配、日志与 sidecar code-spec。"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"约束 contracts、server、MCP、Electron、Renderer 与 CLI 的跨层数据流。"}
+{"file":".trellis/spec/guides/code-reuse-thinking-guide.md","reason":"复用现有业务能力与日志链路，避免重复业务实现。"}
+{"file":".trellis/tasks/08-10-client-capability-api-cli-mcp/research/repository-evidence.md","reason":"以当前仓库实现证据约束能力范围、进程边界与真实验证路径。"}
+{"file":".trellis/tasks/08-10-client-capability-api-cli-mcp/research/mcp-transport-options.md","reason":"落实 Streamable HTTP transport 与 localhost 安全边界决策。"}
+{"file":".trellis/tasks/08-10-client-capability-api-cli-mcp/research/mcp-port-selection.md","reason":"落实固定默认端口与冲突显式失败决策。"}
+{"file":".trellis/tasks/08-10-client-capability-api-cli-mcp/research/mcp-sdk-current.md","reason":"落实当前与 legacy MCP 协议兼容及官方 SDK v2 选择。"}

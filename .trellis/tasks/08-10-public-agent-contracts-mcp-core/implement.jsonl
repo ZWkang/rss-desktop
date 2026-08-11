@@ -1,0 +1,11 @@
+{"file":".trellis/spec/shared/index.md","reason":"遵循共享编码、测试与失败显式暴露规则。"}
+{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"遵循公网发布、提交身份、本机路径与 Git 历史卫生约束。"}
+{"file":".trellis/spec/contracts/index.md","reason":"公共 MCP 与 Agent schema 必须由 contracts 严格拥有。"}
+{"file":".trellis/spec/server/index.md","reason":"通过现有认证 Reading/Content API 复用真实业务边界。"}
+{"file":".trellis/spec/mcp/index.md","reason":"遵循已接通 MCP tools、协议、业务适配、日志与 sidecar code-spec。"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"约束 contracts、MCP adapter 与业务 API 的完整数据流和错误流。"}
+{"file":".trellis/spec/guides/code-reuse-thinking-guide.md","reason":"复用现有业务契约、日志与请求语义，避免复制 repository。"}
+{"file":".trellis/tasks/08-10-client-capability-api-cli-mcp/research/repository-evidence.md","reason":"使用父任务的仓库证据确定真实 API、幂等性、正文与进程边界。"}
+{"file":".trellis/tasks/08-10-client-capability-api-cli-mcp/research/mcp-transport-options.md","reason":"落实 Streamable HTTP、localhost 与无外部认证决策。"}
+{"file":".trellis/tasks/08-10-client-capability-api-cli-mcp/research/mcp-port-selection.md","reason":"落实固定端口输入与占用显式失败。"}
+{"file":".trellis/tasks/08-10-client-capability-api-cli-mcp/research/mcp-sdk-current.md","reason":"落实官方 SDK v2、现代协议与 stateless legacy 兼容。"}

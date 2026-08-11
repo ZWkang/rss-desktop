@@ -1,0 +1,13 @@
+{"file":".trellis/spec/shared/index.md","reason":"检查共享质量门禁与失败显式暴露要求。"}
+{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"检查公网发布、提交身份、本机路径与 Git 历史卫生。"}
+{"file":".trellis/spec/contracts/index.md","reason":"检查公共 schema 所有权、严格解析与跨进程一致性。"}
+{"file":".trellis/spec/server/index.md","reason":"检查 Reading 状态、计数、正文读取与副作用边界。"}
+{"file":".trellis/spec/desktop/index.md","reason":"检查真实 sidecar 生命周期、IPC、持久化、打包与 E2E。"}
+{"file":".trellis/spec/cli/index.md","reason":"检查命令解析、JSON 输出、错误、退出码与构建产物。"}
+{"file":".trellis/spec/mcp/index.md","reason":"检查 MCP tools、协议、业务适配、日志与 sidecar 是否符合已接通 code-spec。"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"检查完整数据流、失败路径与跨层契约一致性。"}
+{"file":".trellis/spec/guides/code-reuse-thinking-guide.md","reason":"检查是否复用单一能力 registry、业务 API 与日志实现。"}
+{"file":".trellis/tasks/08-10-client-capability-api-cli-mcp/research/repository-evidence.md","reason":"对照仓库证据检查实现没有绕过真实边界。"}
+{"file":".trellis/tasks/08-10-client-capability-api-cli-mcp/research/mcp-transport-options.md","reason":"检查 transport、Host 与 Origin 行为符合冻结决策。"}
+{"file":".trellis/tasks/08-10-client-capability-api-cli-mcp/research/mcp-port-selection.md","reason":"检查固定默认端口、用户配置与冲突错误。"}
+{"file":".trellis/tasks/08-10-client-capability-api-cli-mcp/research/mcp-sdk-current.md","reason":"检查现代与 legacy MCP 协议均走真实兼容路径。"}
