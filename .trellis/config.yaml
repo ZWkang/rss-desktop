@@ -117,6 +117,8 @@ packages:
     path: packages/contracts
   desktop:
     path: packages/desktop
+  mcp:
+    path: packages/mcp
   server:
     path: packages/server
 default_package: desktop

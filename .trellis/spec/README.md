@@ -7,6 +7,7 @@
 - [共享工作区规范](./shared/index.md)
 - [共享契约规范](./contracts/index.md)
 - [服务端规范](./server/index.md)
+- [MCP 服务规范](./mcp/index.md)
 - [命令行规范](./cli/index.md)
 - [桌面端规范](./desktop/index.md)
 - [通用思考指南](./guides/index.md)

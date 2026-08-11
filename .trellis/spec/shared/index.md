@@ -7,11 +7,11 @@
 ## 包边界与依赖方向
 
 - `packages/contracts` 只拥有跨进程、跨包的 Zod 契约和推导类型，不依赖其他工作区包。
-- `packages/server` 和 `packages/desktop` 可以依赖 `@agent-collab/contracts`，但不能互相导入实现。
+- `packages/server`、`packages/mcp` 和 `packages/desktop` 可以依赖 `@agent-collab/contracts`，但不能互相导入私有实现。`packages/mcp` 只能通过经过认证的 loopback HTTP 调用业务 sidecar，不得导入 server repository 或直接访问 SQLite。
 - `packages/cli` 是独立命令入口；尚未接入的能力不能通过占位命令、固定成功输出或模拟结果伪装成已实现。
 - 工作区内部依赖统一使用 `workspace:*`。根 `package.json` 只负责工作区编排、质量门和发布工具。
 
-当前证据：根 `package.json`、四个包的 `package.json`、`tests/repository.test.ts`。
+当前证据：根 `package.json`、各 workspace 包的 `package.json`、`tests/repository.test.ts`。
 
 ## 边界验证与类型
 
