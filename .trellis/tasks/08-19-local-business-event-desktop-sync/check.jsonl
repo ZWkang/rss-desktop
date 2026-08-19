@@ -8,3 +8,4 @@
 {"file": ".trellis/spec/guides/code-reuse-thinking-guide.md", "reason": "复用现有 contracts、request id、IPC channel 和 Reading 协调逻辑。"}
 {"file": ".trellis/tasks/08-19-local-business-event-desktop-sync/research/multica-realtime-reference.md", "reason": "对照 Multica 真实 mutation/event/cache 链并记录本项目 SSE 取舍。"}
 {"file": ".trellis/tasks/08-10-client-capability-api-cli-mcp/research/repository-evidence.md", "reason": "确认 MCP 通过认证业务 API 写入且 Renderer 不持有内部连接。"}
+{"file": ".trellis/spec/shared/business-event-sync.md", "reason": "落实事务后业务事件、认证 SSE、Electron 私有连接与 Renderer generation 的完整闭环。"}
