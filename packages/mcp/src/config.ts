@@ -1,4 +1,5 @@
 import { MCP_LOOPBACK_HOST, type McpServiceErrorCode } from '@agent-collab/contracts';
+import { parseBusinessApiBaseUrl as parseCliBusinessApiBaseUrl } from '@agent-collab/cli/command-core';
 import { z } from 'zod';
 
 const nonEmptySecretSchema = z
@@ -10,27 +11,15 @@ const businessApiBaseUrlSchema = z
   .string()
   .url()
   .transform((value, context) => {
-    const url = new URL(value);
-    const port = Number(url.port);
-    if (
-      url.protocol !== 'http:' ||
-      url.hostname !== MCP_LOOPBACK_HOST ||
-      url.username.length > 0 ||
-      url.password.length > 0 ||
-      url.pathname !== '/' ||
-      url.search.length > 0 ||
-      url.hash.length > 0 ||
-      !Number.isInteger(port) ||
-      port < 1 ||
-      port > 65_535
-    ) {
+    try {
+      return parseCliBusinessApiBaseUrl(new URL(value));
+    } catch {
       context.addIssue({
         code: 'custom',
         message: 'Expected an explicit loopback HTTP service origin',
       });
       return z.NEVER;
     }
-    return url;
   });
 
 const runtimeEnvironmentSchema = z
@@ -84,10 +73,4 @@ export function loadMcpConfig(environment: Record<string, string | undefined> = 
     serviceName: '@agent-collab/mcp',
     serviceVersion: parsed.data.MCP_SERVICE_VERSION,
   };
-}
-
-export function parseBusinessApiBaseUrl(value: URL): URL {
-  const parsed = businessApiBaseUrlSchema.safeParse(value.toString());
-  if (!parsed.success) throw new McpConfigurationError();
-  return parsed.data;
 }

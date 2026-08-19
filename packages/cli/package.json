@@ -2,7 +2,7 @@
   "name": "@agent-collab/cli",
   "type": "module",
   "version": "0.1.0",
-  "description": "RSS 阅读器工程的命令行入口，当前只提供帮助、版本和错误出口。",
+  "description": "Agent Collab 的 Reading 命令核心与 MCP client 命令行入口。",
   "private": true,
   "sideEffects": false,
   "main": "./dist/index.js",
@@ -12,7 +12,8 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
-    }
+    },
+    "./command-core": "./src/command-core/index.ts"
   },
   "bin": {
     "agent-collab": "./bin/agent-collab.mjs"
@@ -31,6 +32,15 @@
     "test": "bun test",
     "test:run": "bun test",
     "typecheck": "tsgo --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@agent-collab/contracts": "workspace:*",
+    "@modelcontextprotocol/client": "2.0.0",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@agent-collab/server": "workspace:*",
+    "@types/bun": "^1.2.19"
   },
   "license": "GPL-3.0-or-later"
 }

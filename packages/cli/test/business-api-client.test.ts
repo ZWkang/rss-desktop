@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { healthResponseSchema, readingCountsResponseSchema } from '@agent-collab/contracts';
 
-import { BusinessApiError, createBusinessApiClient, loadMcpConfig } from './index';
+import {
+  BusinessApiError,
+  createBusinessApiClient,
+  parseBusinessApiBaseUrl,
+} from '../src/command-core/business-api-client';
 
 let fixture: Bun.Server<undefined> | undefined;
 
@@ -12,59 +16,26 @@ afterEach(async () => {
   }
 });
 
-describe('MCP runtime configuration', () => {
-  test('strictly loads a fixed loopback host, non-privileged port, business API, token, and version', () => {
-    const config = loadMcpConfig({
-      NODE_ENV: 'production',
-      MCP_HOST: '127.0.0.1',
-      MCP_PORT: '49051',
-      MCP_BUSINESS_API_BASE_URL: 'http://127.0.0.1:43123',
-      LOCAL_API_TOKEN: 'local-secret',
-      MCP_SERVICE_VERSION: '0.1.0',
-    });
+describe('business API origin', () => {
+  test('accepts only an explicit loopback HTTP origin', () => {
+    expect(parseBusinessApiBaseUrl(new URL('http://127.0.0.1:43123'))).toEqual(new URL('http://127.0.0.1:43123/'));
 
-    expect(config).toEqual({
-      environment: 'production',
-      host: '127.0.0.1',
-      port: 49_051,
-      businessApiBaseUrl: new URL('http://127.0.0.1:43123/'),
-      localApiToken: 'local-secret',
-      serviceName: '@agent-collab/mcp',
-      serviceVersion: '0.1.0',
-    });
-  });
-
-  test('rejects missing or unsafe configuration without echoing secret values', () => {
-    const base = {
-      NODE_ENV: 'test',
-      MCP_HOST: '127.0.0.1',
-      MCP_PORT: '49051',
-      MCP_BUSINESS_API_BASE_URL: 'http://127.0.0.1:43123',
-      LOCAL_API_TOKEN: 'must-not-appear',
-      MCP_SERVICE_VERSION: '0.1.0',
-    };
-
-    for (const env of [
-      { ...base, MCP_HOST: '0.0.0.0' },
-      { ...base, MCP_PORT: '0' },
-      { ...base, MCP_PORT: '65536' },
-      { ...base, MCP_BUSINESS_API_BASE_URL: 'http://192.168.1.2:43123' },
-      { ...base, MCP_BUSINESS_API_BASE_URL: 'http://127.0.0.1:43123/api?token=must-not-appear' },
-      { ...base, LOCAL_API_TOKEN: '' },
+    for (const value of [
+      'https://127.0.0.1:43123',
+      'http://localhost:43123',
+      'http://192.168.1.2:43123',
+      'http://127.0.0.1:43123/api',
+      'http://127.0.0.1:43123/?token=hidden',
+      'http://user:password@127.0.0.1:43123',
+      'http://127.0.0.1',
     ]) {
-      expect(() => loadMcpConfig(env)).toThrow();
-      try {
-        loadMcpConfig(env);
-      } catch (error) {
-        expect(error).toMatchObject({ code: 'MCP_INVALID_CONFIG', stage: 'configuration' });
-        expect(String(error)).not.toContain('must-not-appear');
-      }
+      expect(() => parseBusinessApiBaseUrl(new URL(value))).toThrow('Business API base URL is invalid');
     }
   });
 });
 
 describe('authenticated business API client', () => {
-  test('injects the existing bearer token, propagates request id, and parses a strict success contract', async () => {
+  test('injects the bearer token, propagates request id, and accepts JSON MIME contracts', async () => {
     const observed: Array<{ authorization: string | null; requestId: string | null }> = [];
     fixture = Bun.serve({
       hostname: '127.0.0.1',
@@ -74,12 +45,17 @@ describe('authenticated business API client', () => {
           authorization: request.headers.get('authorization'),
           requestId: request.headers.get('x-request-id'),
         });
-        return Response.json(
-          {
+        return new Response(
+          JSON.stringify({
             success: true,
             data: { inbox: 1, unread: 1, favorite: 0, later: 0, archive: 0 },
+          }),
+          {
+            headers: {
+              'content-type': 'application/vnd.agent-collab+json; charset=utf-8',
+              'x-request-id': request.headers.get('x-request-id') ?? '',
+            },
           },
-          { headers: { 'x-request-id': request.headers.get('x-request-id') ?? '' } },
         );
       },
     });
@@ -91,12 +67,20 @@ describe('authenticated business API client', () => {
     const result = await client.request({
       method: 'GET',
       path: '/api/reading/counts',
-      requestId: 'mcp-request-1',
+      requestId: 'cli-request-1',
       successSchema: readingCountsResponseSchema,
     });
 
     expect(result.data.unread).toBe(1);
-    expect(observed).toEqual([{ authorization: 'Bearer business-token', requestId: 'mcp-request-1' }]);
+    expect(observed).toEqual([{ authorization: 'Bearer business-token', requestId: 'cli-request-1' }]);
+  });
+
+  test('rejects an empty token without exposing its value', () => {
+    for (const localApiToken of ['', '   ']) {
+      expect(() => createBusinessApiClient({ baseUrl: new URL('http://127.0.0.1:43123'), localApiToken })).toThrow(
+        'Business API client requires a local API token',
+      );
+    }
   });
 
   test('maps business errors without exposing target ids or the internal response body', async () => {
@@ -163,7 +147,7 @@ describe('authenticated business API client', () => {
               requestId: 'different-request',
             },
           },
-          { headers: { 'x-request-id': 'request-identity' } },
+          { headers: { 'x-request-id': request.headers.get('x-request-id') ?? '' } },
         );
       },
     });
@@ -184,13 +168,13 @@ describe('authenticated business API client', () => {
     }
   });
 
-  test('rejects non-JSON, malformed success, and a closed business service explicitly', async () => {
+  test('rejects JSONP, malformed success, invalid requests, and a closed service explicitly', async () => {
     fixture = Bun.serve({
       hostname: '127.0.0.1',
       port: 0,
       fetch: (request) => {
-        if (new URL(request.url).pathname === '/api/non-json') {
-          return new Response('{"success":true}', {
+        if (new URL(request.url).pathname === '/api/jsonp') {
+          return new Response('callback({"success":true})', {
             headers: { 'content-type': 'application/jsonp', 'x-request-id': request.headers.get('x-request-id') ?? '' },
           });
         }
@@ -206,12 +190,22 @@ describe('authenticated business API client', () => {
       localApiToken: 'business-token',
     });
 
-    for (const path of ['/api/non-json', '/api/malformed']) {
+    for (const path of ['/api/jsonp', '/api/malformed']) {
       const error = await client
         .request({ method: 'GET', path, requestId: 'request-3', successSchema: readingCountsResponseSchema })
         .catch((reason: unknown) => reason);
       expect(error).toMatchObject({ code: 'BUSINESS_API_INVALID_RESPONSE', requestId: 'request-3' });
-      expect(String(error)).not.toContain('{"success":true}');
+      expect(String(error)).not.toContain('callback');
+    }
+
+    for (const request of [
+      { method: 'GET' as const, path: '/health', requestId: 'request-5' },
+      { method: 'GET' as const, path: '/api/health', requestId: '   ' },
+    ]) {
+      const error = await client
+        .request({ ...request, successSchema: healthResponseSchema })
+        .catch((reason: unknown) => reason);
+      expect(error).toMatchObject({ code: 'INTERNAL_ERROR', requestId: 'internal-request' });
     }
 
     await fixture.stop(true);

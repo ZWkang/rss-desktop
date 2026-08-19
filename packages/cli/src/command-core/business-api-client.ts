@@ -1,8 +1,6 @@
 import { agentRequestIdSchema, apiErrorResponseSchema, type AgentToolErrorCode } from '@agent-collab/contracts';
 import { z } from 'zod';
 
-import { parseBusinessApiBaseUrl } from './config';
-
 export class BusinessApiError extends Error {
   constructor(
     readonly code: AgentToolErrorCode,
@@ -30,6 +28,25 @@ export type BusinessApiRequest<TSchema extends z.ZodType> = {
 export type BusinessApiClient = {
   request: <TSchema extends z.ZodType>(request: BusinessApiRequest<TSchema>) => Promise<z.output<TSchema>>;
 };
+
+export function parseBusinessApiBaseUrl(value: URL): URL {
+  const port = Number(value.port);
+  if (
+    value.protocol !== 'http:' ||
+    value.hostname !== '127.0.0.1' ||
+    value.username.length > 0 ||
+    value.password.length > 0 ||
+    value.pathname !== '/' ||
+    value.search.length > 0 ||
+    value.hash.length > 0 ||
+    !Number.isInteger(port) ||
+    port < 1 ||
+    port > 65_535
+  ) {
+    throw new Error('Business API base URL is invalid');
+  }
+  return new URL(value.href);
+}
 
 export function createBusinessApiClient(options: BusinessApiClientOptions): BusinessApiClient {
   const baseUrl = parseBusinessApiBaseUrl(options.baseUrl);

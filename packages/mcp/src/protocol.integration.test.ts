@@ -1,14 +1,9 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { AGENT_CAPABILITY_REGISTRY, agentToolErrorEnvelopeSchema } from '@agent-collab/contracts';
+import { createBusinessCommandExecutor } from '@agent-collab/cli/command-core';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 
-import {
-  createBusinessApiClient,
-  createMcpHttpApp,
-  createMcpLogger,
-  createReadingToolExecutor,
-  mcpLogRecordSchema,
-} from './index';
+import { createMcpHttpApp, createMcpLogger, mcpLogRecordSchema } from './index';
 
 let server: Bun.Server<undefined> | undefined;
 let closeHandler: (() => Promise<void>) | undefined;
@@ -140,13 +135,7 @@ describe('official MCP v2 Streamable HTTP protocol', () => {
     });
     const mcp = createMcpHttpApp({
       executor: {
-        listUnread: async () => {
-          throw new Error('executor failed');
-        },
-        markRead: async () => {
-          throw new Error('executor failed');
-        },
-        markUnread: async () => {
+        execute: async () => {
           throw new Error('executor failed');
         },
       },
@@ -193,13 +182,7 @@ describe('official MCP v2 Streamable HTTP protocol', () => {
     });
     const mcp = createMcpHttpApp({
       executor: {
-        listUnread: async () => {
-          throw new Error('executor must not run');
-        },
-        markRead: async () => {
-          throw new Error('executor must not run');
-        },
-        markUnread: async () => {
+        execute: async () => {
           throw new Error('executor must not run');
         },
       },
@@ -251,11 +234,9 @@ describe('official MCP v2 Streamable HTTP protocol', () => {
 });
 
 async function startFixture(): Promise<URL> {
-  const executor = createReadingToolExecutor({
-    client: createBusinessApiClient({
-      baseUrl: new URL('http://127.0.0.1:65535'),
-      localApiToken: 'protocol-fixture-token',
-    }),
+  const executor = createBusinessCommandExecutor({
+    businessApiBaseUrl: new URL('http://127.0.0.1:65535'),
+    localApiToken: 'protocol-fixture-token',
   });
   const mcp = createMcpHttpApp({ executor, serviceVersion: '0.1.0' });
   closeHandler = mcp.close;

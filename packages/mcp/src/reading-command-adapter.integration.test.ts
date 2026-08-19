@@ -14,8 +14,9 @@ import {
 } from '@agent-collab/contracts';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { startServer } from '@agent-collab/server/server';
+import { createBusinessCommandExecutor } from '@agent-collab/cli/command-core';
 
-import { createBusinessApiClient, createMcpHttpApp, createReadingToolExecutor } from './index';
+import { createMcpHttpApp } from './index';
 
 const noop = (): void => {};
 const logger = { debug: noop, info: noop, warn: noop, error: noop, child: () => logger };
@@ -60,7 +61,7 @@ afterEach(async () => {
   }
 });
 
-describe('Reading tool executor over the real business API', () => {
+describe('MCP Reading command adapter over the real business API', () => {
   test('completes unread → read twice → reread → unread twice → reread against temporary SQLite', async () => {
     let feedRequestCount = 0;
     feedFixture = Bun.serve({
@@ -114,8 +115,9 @@ describe('Reading tool executor over the real business API', () => {
     createFeedResponseSchema.parse(await createResponse.json());
     const feedRequestsAfterSetup = feedRequestCount;
 
-    const executor = createReadingToolExecutor({
-      client: createBusinessApiClient({ baseUrl: new URL(businessOrigin), localApiToken: token }),
+    const executor = createBusinessCommandExecutor({
+      businessApiBaseUrl: new URL(businessOrigin),
+      localApiToken: token,
     });
     const mcp = createMcpHttpApp({ executor, serviceVersion: '0.1.0' });
     closeMcpHandler = mcp.close;

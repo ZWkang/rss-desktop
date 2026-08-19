@@ -7,12 +7,15 @@ import {
   type McpServiceErrorCode,
   type McpSidecarReadyEvent,
 } from '@agent-collab/contracts';
+import {
+  BusinessApiError,
+  createBusinessApiClient,
+  createBusinessCommandExecutor,
+} from '@agent-collab/cli/command-core';
 
-import { BusinessApiError, createBusinessApiClient } from './business-api-client';
 import type { McpRuntimeConfig } from './config';
 import type { McpLogger } from './logger';
 import { createMcpHttpApp } from './protocol';
-import { createReadingToolExecutor } from './reading-executor';
 
 export class McpStartupError extends Error {
   constructor(
@@ -64,7 +67,10 @@ export async function startMcpServer(config: McpRuntimeConfig, logger: McpLogger
   logger.emit({ level: 'info', event: 'dependency_ready', outcome: 'success' });
 
   const mcp = createMcpHttpApp({
-    executor: createReadingToolExecutor({ client }),
+    executor: createBusinessCommandExecutor({
+      businessApiBaseUrl: config.businessApiBaseUrl,
+      localApiToken: config.localApiToken,
+    }),
     logger,
     serviceVersion: config.serviceVersion,
   });

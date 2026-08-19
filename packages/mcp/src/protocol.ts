@@ -7,15 +7,13 @@ import {
   MCP_ENDPOINT_PATH,
   MCP_LOOPBACK_HOST,
   agentRequestIdSchema,
-  agentListUnreadEntriesInputSchema,
-  agentListUnreadEntriesResultSchema,
-  agentMarkEntryReadInputSchema,
-  agentMarkEntryReadResultSchema,
-  agentMarkEntryUnreadInputSchema,
-  agentMarkEntryUnreadResultSchema,
-  agentToolErrorEnvelopeSchema,
   type AgentCapabilityDescriptor,
 } from '@agent-collab/contracts';
+import {
+  CLI_COMMAND_REGISTRY,
+  hasConsistentCommandRequestId,
+  type CommandExecutor,
+} from '@agent-collab/cli/command-core';
 import { createMcpHonoApp } from '@modelcontextprotocol/hono';
 import {
   CLIENT_INFO_META_KEY,
@@ -34,10 +32,9 @@ import { z } from 'zod';
 
 import { observeEventStream } from './event-stream-observer';
 import { createNoopMcpLogger, type McpLogger } from './logger';
-import type { ReadingToolExecutor } from './reading-executor';
 
 export type McpHttpAppOptions = {
-  executor: ReadingToolExecutor;
+  executor: CommandExecutor;
   logger?: McpLogger;
   serviceVersion: string;
 };
@@ -131,99 +128,56 @@ function createProtocolServer(options: McpHttpAppOptions, requestContext: McpReq
 function registerCapability(
   server: McpServer,
   descriptor: AgentCapabilityDescriptor,
-  executor: ReadingToolExecutor,
+  executor: CommandExecutor,
   requestContext: McpRequestContext,
   logger: McpLogger,
 ): void {
+  const definition = CLI_COMMAND_REGISTRY.find((candidate) => candidate.id === descriptor.id);
+  if (definition === undefined) throw new Error(`Missing CLI command binding for ${descriptor.id}`);
   const annotations = {
     readOnlyHint: descriptor.risk === 'read',
     destructiveHint: false,
     idempotentHint: true,
     openWorldHint: false,
   };
-  switch (descriptor.id) {
-    case 'reading.list_unread_entries':
-      server.registerTool(
-        descriptor.toolName,
-        {
-          title: descriptor.title,
-          description: descriptor.description,
-          inputSchema: createToolInputSchema(agentListUnreadEntriesInputSchema),
-          outputSchema: agentListUnreadEntriesResultSchema,
-          annotations,
-        },
-        async (input, context) =>
-          executeTool(descriptor, requestContext, context, logger, async (currentRequestId) =>
-            input.valid ? await executor.listUnread(input.data, currentRequestId) : invalidToolInput(currentRequestId),
-          ),
-      );
-      return;
-    case 'reading.mark_entry_read':
-      server.registerTool(
-        descriptor.toolName,
-        {
-          title: descriptor.title,
-          description: descriptor.description,
-          inputSchema: createToolInputSchema(agentMarkEntryReadInputSchema),
-          outputSchema: agentMarkEntryReadResultSchema,
-          annotations,
-        },
-        async (input, context) =>
-          executeTool(descriptor, requestContext, context, logger, async (currentRequestId) =>
-            input.valid ? await executor.markRead(input.data, currentRequestId) : invalidToolInput(currentRequestId),
-          ),
-      );
-      return;
-    case 'reading.mark_entry_unread':
-      server.registerTool(
-        descriptor.toolName,
-        {
-          title: descriptor.title,
-          description: descriptor.description,
-          inputSchema: createToolInputSchema(agentMarkEntryUnreadInputSchema),
-          outputSchema: agentMarkEntryUnreadResultSchema,
-          annotations,
-        },
-        async (input, context) =>
-          executeTool(descriptor, requestContext, context, logger, async (currentRequestId) =>
-            input.valid ? await executor.markUnread(input.data, currentRequestId) : invalidToolInput(currentRequestId),
-          ),
-      );
-  }
+  server.registerTool(
+    descriptor.toolName,
+    {
+      title: descriptor.title,
+      description: descriptor.description,
+      inputSchema: createToolInputSchema(definition.inputSchema),
+      outputSchema: definition.resultSchema,
+      annotations,
+    },
+    async (input, context) =>
+      executeTool(descriptor, requestContext, context, logger, async (currentRequestId) => {
+        const result = await executor.execute(descriptor.id, input.data, { requestId: currentRequestId });
+        const parsedResult = definition.resultSchema.parse(result);
+        if (!hasConsistentCommandRequestId(parsedResult, currentRequestId)) {
+          throw new Error('Command result request id mismatch');
+        }
+        return parsedResult as ToolResultEnvelope;
+      }),
+  );
 }
 
-type ParsedToolInput<T> = { valid: true; data: T } | { valid: false };
+type ParsedToolInput = { data: unknown };
 
 function createToolInputSchema<TSchema extends z.ZodType>(
   schema: TSchema,
-): StandardSchemaWithJSON<unknown, ParsedToolInput<z.output<TSchema>>> {
+): StandardSchemaWithJSON<unknown, ParsedToolInput> {
   const jsonSchema = z.toJSONSchema(schema, { target: 'draft-2020-12', io: 'input' });
   return {
     '~standard': {
       version: 1,
       vendor: 'agent-collab',
-      validate: (value) => {
-        const parsed = schema.safeParse(value);
-        return { value: parsed.success ? { valid: true, data: parsed.data } : { valid: false } };
-      },
+      validate: (value) => ({ value: { data: value } }),
       jsonSchema: {
         input: () => jsonSchema,
         output: () => jsonSchema,
       },
     },
   };
-}
-
-function invalidToolInput(requestId: string) {
-  return agentToolErrorEnvelopeSchema.parse({
-    success: false,
-    error: {
-      version: 1,
-      code: 'INVALID_REQUEST',
-      message: 'The tool input is invalid',
-      requestId,
-    },
-  });
 }
 
 function requestId(context: ServerContext, requestContext: McpRequestContext): string {
@@ -233,7 +187,9 @@ function requestId(context: ServerContext, requestContext: McpRequestContext): s
   );
 }
 
-function renderToolResult(result: { success: boolean } & Record<string, unknown>): CallToolResult {
+type ToolResultEnvelope = { success: boolean } & Record<string, unknown>;
+
+function renderToolResult(result: ToolResultEnvelope): CallToolResult {
   return {
     content: [{ type: 'text', text: JSON.stringify(result) }],
     structuredContent: result,
@@ -246,7 +202,7 @@ async function executeTool(
   requestContext: McpRequestContext,
   context: ServerContext,
   logger: McpLogger,
-  execute: (requestId: string) => Promise<{ success: boolean } & Record<string, unknown>>,
+  execute: (requestId: string) => Promise<ToolResultEnvelope>,
 ): Promise<CallToolResult> {
   const startedAt = performance.now();
   const currentRequestId = requestId(context, requestContext);

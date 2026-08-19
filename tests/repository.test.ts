@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -16,7 +16,45 @@ type PackageManifest = {
 };
 
 const rootUrl = new URL('../', import.meta.url);
-const packageDirectories = ['contracts', 'desktop', 'server', 'cli'] as const;
+const packageDirectories = ['contracts', 'desktop', 'server', 'cli', 'mcp'] as const;
+
+function findWorkspaceDependencyCycle(manifests: readonly PackageManifest[]): string[] | undefined {
+  const packageNames = new Set(manifests.map((manifest) => manifest.name));
+  const dependencies = new Map(
+    manifests.map((manifest) => [
+      manifest.name,
+      Object.keys(manifest.dependencies ?? {}).filter((dependency) => packageNames.has(dependency)),
+    ]),
+  );
+  const completed = new Set<string>();
+  const active = new Set<string>();
+  const path: string[] = [];
+
+  const visit = (packageName: string): string[] | undefined => {
+    if (completed.has(packageName)) return undefined;
+    if (active.has(packageName)) {
+      const cycleStart = path.indexOf(packageName);
+      return [...path.slice(cycleStart), packageName];
+    }
+
+    active.add(packageName);
+    path.push(packageName);
+    for (const dependency of dependencies.get(packageName) ?? []) {
+      const cycle = visit(dependency);
+      if (cycle !== undefined) return cycle;
+    }
+    path.pop();
+    active.delete(packageName);
+    completed.add(packageName);
+    return undefined;
+  };
+
+  for (const packageName of packageNames) {
+    const cycle = visit(packageName);
+    if (cycle !== undefined) return cycle;
+  }
+  return undefined;
+}
 
 async function readManifest(relativePath: string): Promise<PackageManifest> {
   const content = await readFile(new URL(relativePath, rootUrl), 'utf8');
@@ -25,6 +63,13 @@ async function readManifest(relativePath: string): Promise<PackageManifest> {
 
 async function readText(relativePath: string): Promise<string> {
   return readFile(new URL(relativePath, rootUrl), 'utf8');
+}
+
+async function readProductionSourceTree(relativeDirectory: string): Promise<string> {
+  const directoryUrl = new URL(`${relativeDirectory}/`, rootUrl);
+  const entries = await readdir(directoryUrl, { recursive: true });
+  const sourceFiles = entries.filter((entry) => entry.endsWith('.ts') && !entry.endsWith('.test.ts'));
+  return (await Promise.all(sourceFiles.map((entry) => readFile(new URL(entry, directoryUrl), 'utf8')))).join('\n');
 }
 
 describe('repository structure', () => {
@@ -36,7 +81,13 @@ describe('repository structure', () => {
     expect(rootManifest.workspaces).toEqual(['packages/*']);
   });
 
-  test('contains exactly the four planned workspace packages', async () => {
+  test('contains exactly the five implemented workspace packages', async () => {
+    const actualDirectories = (await readdir(new URL('packages/', rootUrl), { withFileTypes: true }))
+      .filter((entry) => entry.isDirectory() && existsSync(new URL(`packages/${entry.name}/package.json`, rootUrl)))
+      .map((entry) => entry.name)
+      .toSorted();
+    expect(actualDirectories).toEqual([...packageDirectories].toSorted());
+
     const packageNames = await Promise.all(
       packageDirectories.map(async (directory) => {
         const manifest = await readManifest(`packages/${directory}/package.json`);
@@ -49,6 +100,7 @@ describe('repository structure', () => {
       '@agent-collab/desktop',
       '@agent-collab/server',
       '@agent-collab/cli',
+      '@agent-collab/mcp',
     ]);
   });
 
@@ -65,23 +117,40 @@ describe('repository structure', () => {
     });
   });
 
-  test('keeps application package dependencies acyclic', async () => {
+  test('builds the production workspace graph and keeps it acyclic', async () => {
     const manifests = await Promise.all(
       packageDirectories.map(async (directory) => readManifest(`packages/${directory}/package.json`)),
     );
     const byName = new Map(manifests.map((manifest) => [manifest.name, manifest]));
-    const applicationPackages = ['@agent-collab/desktop', '@agent-collab/server', '@agent-collab/cli'];
 
     expect(byName.get('@agent-collab/contracts')?.dependencies).toEqual({ zod: '^4.4.3' });
+    expect(byName.get('@agent-collab/mcp')?.dependencies?.['@agent-collab/cli']).toBe('workspace:*');
+    expect(byName.get('@agent-collab/cli')?.dependencies?.['@agent-collab/mcp']).toBeUndefined();
+    expect(findWorkspaceDependencyCycle(manifests)).toBeUndefined();
+  });
 
-    for (const packageName of applicationPackages) {
-      const dependencies = byName.get(packageName)?.dependencies ?? {};
-      for (const forbiddenPackage of applicationPackages) {
-        if (forbiddenPackage !== packageName) {
-          expect(dependencies[forbiddenPackage]).toBeUndefined();
-        }
-      }
-    }
+  test('keeps CLI command ownership singular and MCP as an in-process protocol adapter', async () => {
+    const cliProduction = await readProductionSourceTree('packages/cli/src');
+    const cliCommandCore = await readProductionSourceTree('packages/cli/src/command-core');
+    const mcpProduction = await readProductionSourceTree('packages/mcp/src');
+    const mcpIndex = await readText('packages/mcp/src/index.ts');
+    const cliPublicRuntime = [
+      await readText('packages/cli/src/cli.ts'),
+      await readText('packages/cli/src/mcp-command-executor.ts'),
+      await readText('packages/cli/README.md'),
+    ].join('\n');
+
+    expect(existsSync(new URL('packages/mcp/src/business-api-client.ts', rootUrl))).toBe(false);
+    expect(existsSync(new URL('packages/mcp/src/reading-executor.ts', rootUrl))).toBe(false);
+    expect(mcpIndex).not.toMatch(/business-api-client|reading-executor/u);
+    expect(mcpProduction).not.toMatch(/createReadingToolExecutor|type ReadingToolExecutor|class BusinessApiError/u);
+    expect(mcpProduction).not.toMatch(/\.(?:listUnread|markRead|markUnread)\(/u);
+    expect(mcpProduction).not.toMatch(/(?:child_process|Bun\.spawn|\bspawn\(|\bexec\()/u);
+    expect(mcpProduction).toContain("from '@agent-collab/cli/command-core'");
+
+    expect(cliProduction).not.toContain("from '@agent-collab/mcp'");
+    expect(cliCommandCore).not.toMatch(/@modelcontextprotocol|process\.(?:argv|env|exit)|stdout|stderr/u);
+    expect(cliPublicRuntime).not.toMatch(/LOCAL_API_TOKEN|MCP_BUSINESS_API_BASE_URL|--token|token-file/iu);
   });
 
   test('uses one Bun lockfile and no package-local package manager', async () => {
