@@ -9,7 +9,9 @@
 - [ ] 未知参数与运行失败都有非零退出码。
 - [ ] command core 只依赖 contracts/Zod；用户 runtime 只增加官方 MCP client，不依赖 workspace MCP package。
 - [ ] 用户 binary 与 MCP sidecar 使用不同 composition，handler 不自行选择 transport。
-- [ ] 所有 execute 成败都显式 close，close 失败返回 transport exit 3。
+- [ ] 官方 client 在 auto 协商后先 `tools/list` 确认目标 tool，再 `tools/call`。
+- [ ] 所有 execute 成败都显式 close；SDK cause 保留在脱敏 error chain。execute 与 close 同时失败时两个阶段都可诊断，close-only 返回 transport exit 3。
+- [ ] `--json` 前置/末尾兼容、错位/重复失败与 localhost 无认证 help 警告均有测试。
 
 ## 参考模式
 
@@ -26,4 +28,4 @@ bin 文件只加载构建产物、await `runCli` 并设置 `process.exitCode`，
 - [ ] `bun run --filter @agent-collab/cli test`
 - [ ] `bun run --filter @agent-collab/cli typecheck`
 - [ ] `bun run --filter @agent-collab/cli build`
-- [ ] 真实 bin 的帮助、版本、三个 Reading 命令与 `0/1/2/3/4` 均有断言。
+- [ ] 真实 bin 的 registry-derived 帮助、风险提示、版本、三个 Reading 命令、`tools_list → tools_call` 与 `0/1/2/3/4` 均有断言。
