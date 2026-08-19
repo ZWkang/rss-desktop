@@ -93,7 +93,7 @@ Command core 的硬边界：
 - 稳定业务错误与脱敏消息；
 - 未读 page + counts 并行读取；
 - `includeContent=false` 精确投影；
-- `includeContent=true` 只读 effective content、零抽取/网络/快照；
+- `includeContent=true` 只读 effective content、零抽取/网络/快照；`feed-summary` 与 `none` 都投影为不可用，不能把摘要提升成 Agent 正文；
 - mark-read/unread 的 Entry ownership 和最终状态校验。
 
 MCP package 不保留兼容别名、旧 class 或二次错误 map。否则 `instanceof`、投影和修复会再次分叉。
@@ -103,14 +103,14 @@ MCP package 不保留兼容别名、旧 class 或二次错误 map。否则 `inst
 用户 CLI 的语法固定：
 
 ```text
-agent-collab [--endpoint URL] [--json] reading list-unread [--limit N] [--cursor VALUE] [--include-content]
-agent-collab [--endpoint URL] [--json] reading mark-read <entry-id>
-agent-collab [--endpoint URL] [--json] reading mark-unread <entry-id>
+agent-collab [--endpoint URL] reading list-unread [--limit N] [--cursor VALUE] [--include-content] [--json]
+agent-collab [--endpoint URL] reading mark-read <entry-id> [--json]
+agent-collab [--endpoint URL] reading mark-unread <entry-id> [--json]
 ```
 
-全局 option 位于 resource 前；command option 位于 command 后。未知 option、重复 global option、空 Entry ID、非法 limit 或多余 positional argument 都在连接前失败。
+`--endpoint` 位于 resource 前；`--json` 精确出现一次时既接受 resource 前，也接受父任务已经公开的命令末尾。其他 command option 位于 command 后。未知、重复或错位 option、空 Entry ID、非法 limit 或多余 positional argument都在连接前失败；argv 中只要出现 `--json`，对应失败也必须输出 JSON diagnostic。Help 的命令行从 `CLI_COMMAND_REGISTRY.usage` 生成，不维护第二份硬编码清单，并持续显示 localhost 无认证风险。
 
-CLI runtime 提供 `createMcpCommandExecutor({ endpoint, clientInfo })`，内部使用官方 MCP client、`versionNegotiation:auto`、`tools/call`，并用目标 command result schema 解析 `structuredContent`。它不能复用 MCP server package，也不能接触业务 URL/token。
+CLI runtime 提供 `createMcpCommandExecutor({ endpoint, clientInfo })`，内部使用官方 MCP client 与 `versionNegotiation:auto`；连接后先调用 `tools/list` 并确认目标 registry tool 已发布，再执行 `tools/call`，最后用目标 command result schema 解析 `structuredContent`。connect/list/call/close 的公共错误文案保持脱敏，但 `CliTransportError.cause` 必须保留原 SDK error，便于内部追根。它不能复用 MCP server package，也不能接触业务 URL/token。
 
 Endpoint 优先级：
 
@@ -120,13 +120,27 @@ Endpoint 优先级：
   > http://127.0.0.1:49051/mcp
 ```
 
-不扫描端口、不读取 token、不自动启动服务。每次成功或失败都关闭 client/transport；连接、协商、tools/call 和关闭失败不得吞掉。
+不扫描端口、不读取 token、不自动启动服务。每次成功或失败都关闭 client/transport；连接、协商、tools/list、tools/call 和关闭失败不得吞掉。execute 与 close 同时失败时以 execute 的原始退出分类为准，并在脱敏 diagnostic 中同时列出 `execute`、`close`，不能用 close 覆盖前一个失败。
 
 `runCli` 改为异步，保留注入 argv/IO/env/executor factory 的可测试边界。bin 仍是薄启动器，只加载构建产物并设置 `process.exitCode`。
 
 ## 6. 输出与退出码
 
-`--json` 成功向 stdout 写一行完整 command result envelope；业务失败向 stderr 写同一严格 error envelope。人类模式从同一 result 派生紧凑文本，不另建业务结构。
+`--json` 成功向 stdout 写一行完整 command result envelope；业务失败向 stderr 写同一严格 contracts error envelope。usage/transport/internal 失败使用稳定 diagnostic envelope：
+
+```ts
+type CliDiagnosticEnvelope = {
+  success: false;
+  error: {
+    kind: 'usage' | 'transport' | 'internal';
+    message: string;
+    exitCode: 1 | 2 | 3;
+    failures?: readonly ['execute', 'close'];
+  };
+};
+```
+
+人类模式从同一已校验结果或诊断派生紧凑文本，不另建业务语义。
 
 | 退出码 | 语义 |
 | --- | --- |
@@ -168,7 +182,7 @@ CLI command-core subpath 首版直接指向 source entry，以保证 clean check
 ## 9. 测试与回滚
 
 - CLI core：registry 1:1、Business client、Reading handlers、严格非法输入/响应、真实临时 SQLite 闭环。
-- CLI runtime：parser、endpoint 优先级、help、JSON/human、退出码、transport close、真实构建 bin。
+- CLI runtime：parser、endpoint 优先级、registry-derived help、localhost 风险提示、前置/末尾 JSON、0/1/2/3/4、tools/list→tools/call、SDK cause 与 execute+close 双失败、真实构建 bin。
 - MCP adapter：spy executor 覆盖 modern/legacy 有效调用、malformed、结果/错误与 requestId；MCP 不再拥有业务 switch。
 - Full chain：官方 MCP client → MCP adapter → CLI business executor → Bearer API → SQLite → business SSE，并验证 Desktop 事件仍产生。
 - Static boundary：无 MCP 旧 client/executor、无 CLI→workspace MCP、无 spawn/stdout parse、无 token option/env/file。

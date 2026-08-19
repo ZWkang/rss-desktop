@@ -3,7 +3,7 @@
   "name": "cli-command-core-mcp-adapter",
   "title": "CLI 命令核心与 MCP 适配重构",
   "description": "",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": "packages/cli,packages/mcp,packages/contracts,package.json,bun.lock",
   "package": "cli",
