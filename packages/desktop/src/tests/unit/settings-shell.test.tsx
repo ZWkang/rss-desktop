@@ -11,6 +11,10 @@ const tagActions = vi.hoisted(() => ({
 const ruleActions = vi.hoisted(() => ({
   listRules: vi.fn(),
 }));
+const themeActions = vi.hoisted(() => ({
+  getCurrentTheme: vi.fn(),
+  setTheme: vi.fn(),
+}));
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => <a {...props}>{children}</a>,
@@ -27,6 +31,7 @@ vi.mock('@/actions/rule', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/actions/rule')>()),
   ...ruleActions,
 }));
+vi.mock('@/actions/theme', () => themeActions);
 
 import SettingsShell from '@/components/settings/settings-shell';
 
@@ -37,6 +42,15 @@ beforeEach(() => {
     rules: [],
     ruleSet: { version: 0, updatedAtMs: 0 },
   });
+  themeActions.getCurrentTheme.mockReset().mockResolvedValue({ local: 'system', system: 'system' });
+  themeActions.setTheme.mockReset().mockResolvedValue(undefined);
+});
+
+test('does not present a fixed timestamp as the settings save result', async () => {
+  render(<SettingsShell />);
+
+  expect(await screen.findByRole('button', { name: '系统' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.queryByText('12:04')).not.toBeInTheDocument();
 });
 
 test('keeps Reading navigation visible without mounting information management', async () => {

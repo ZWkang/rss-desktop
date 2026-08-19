@@ -1,0 +1,6 @@
+{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"把 residue 检查作为阻断门禁并核对任务、源码与 Git 元数据卫生。"}
+{"file":".trellis/spec/shared/index.md","reason":"检查显式失败、真实测试边界、bun run check 与 git diff --check。"}
+{"file":".trellis/spec/desktop/index.md","reason":"检查 Electron 主题 IPC、action、Renderer 边界和 Desktop 验证顺序。"}
+{"file":".trellis/spec/desktop/frontend/index.md","reason":"检查主题交互、可访问性、单测、typecheck 与打包要求。"}
+{"file":".trellis/spec/desktop/frontend/theme-preferences.md","reason":"检查 nativeTheme、localStorage、DOM、补偿失败与系统监听一致性。"}
+{"file":".trellis/spec/desktop/frontend/skill-routing.md","reason":"核对适用 Skill 已实际运行且未把不适用项误报为通过。"}

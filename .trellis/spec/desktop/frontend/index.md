@@ -16,6 +16,10 @@
 
 `packages/desktop/src/routes/index.tsx` 的 loader 获取真实元数据、本地服务状态和 Feed 列表，`FeedWorkspace` 只消费已解析数据；`src/preload.ts` 对 source、origin、channel 和端口数量逐项校验。
 
+## 主题偏好
+
+修改 Electron `nativeTheme`、Renderer 主题 action、设置页外观模式或 `.dark` token 前，读取[主题偏好一致性合同](./theme-preferences.md)。主题选择同时跨越 nativeTheme、localStorage 和根元素 DOM 状态，任一写入失败都必须显式暴露并保持三方尽可能一致。
+
 ## Dialog 生命周期与可访问性
 
 业务组件使用带有 `sr-only` 标题或说明的组合 Dialog 时，关闭后不得把这些语义节点残留在页面可访问性树中。若 primitive 的标题位于 Portal 内容之外，业务层必须只在 `open` 时挂载整个 Dialog，而不是仅传入 `open={false}`。

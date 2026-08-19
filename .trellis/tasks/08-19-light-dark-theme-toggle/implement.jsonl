@@ -1,0 +1,7 @@
+{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"遵循源码、Trellis 任务、提交身份与路径的公网仓库卫生门禁。"}
+{"file":".trellis/spec/shared/index.md","reason":"遵循显式失败、真实边界测试和全仓质量门。"}
+{"file":".trellis/spec/desktop/index.md","reason":"复用 Electron nativeTheme、IPC、action 与 Renderer 的既有进程边界。"}
+{"file":".trellis/spec/desktop/frontend/index.md","reason":"遵循 Desktop 前端组件、可访问性、测试与打包规范。"}
+{"file":".trellis/spec/desktop/frontend/theme-preferences.md","reason":"遵循 nativeTheme、localStorage、DOM 与设置控件的三态主题一致性合同。"}
+{"file":".trellis/spec/desktop/frontend/skill-routing.md","reason":"按主题状态流与实质性交互变更加载适用 React 和界面检查 Skill。"}
+{"file":".trellis/spec/guides/code-reuse-thinking-guide.md","reason":"复用现有主题 schema、action、CSS token 和 SegControl，避免平行实现。"}

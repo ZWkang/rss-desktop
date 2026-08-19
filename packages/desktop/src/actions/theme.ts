@@ -8,6 +8,8 @@ export type ThemePreferences = {
   system: ThemeMode;
 };
 
+const SYSTEM_DARK_MEDIA_QUERY = '(prefers-color-scheme: dark)';
+
 export async function getCurrentTheme(): Promise<ThemePreferences> {
   const system = themeModeSchema.parse(await ipc.client.theme.getCurrentThemeMode());
   const storedTheme = localStorage.getItem(LOCAL_STORAGE_KEYS.THEME);
@@ -19,15 +21,14 @@ export async function getCurrentTheme(): Promise<ThemePreferences> {
 }
 
 export async function setTheme(newTheme: ThemeMode): Promise<void> {
-  const isDarkMode = await ipc.client.theme.setThemeMode(newTheme);
-  localStorage.setItem(LOCAL_STORAGE_KEYS.THEME, newTheme);
-  updateDocumentTheme(isDarkMode);
+  const previousTheme = themeModeSchema.parse(await ipc.client.theme.getCurrentThemeMode());
+  await applyAndPersistTheme(newTheme, previousTheme, () => ipc.client.theme.setThemeMode(newTheme));
 }
 
 export async function toggleTheme(): Promise<void> {
+  const previousTheme = themeModeSchema.parse(await ipc.client.theme.getCurrentThemeMode());
   const isDarkMode = await ipc.client.theme.toggleThemeMode();
-  localStorage.setItem(LOCAL_STORAGE_KEYS.THEME, isDarkMode ? 'dark' : 'light');
-  updateDocumentTheme(isDarkMode);
+  await persistAppliedTheme(isDarkMode ? 'dark' : 'light', previousTheme, isDarkMode);
 }
 
 export async function syncWithLocalTheme(): Promise<void> {
@@ -35,6 +36,53 @@ export async function syncWithLocalTheme(): Promise<void> {
   await setTheme(local ?? 'system');
 }
 
+export function subscribeToSystemTheme(): () => void {
+  const mediaQuery = window.matchMedia(SYSTEM_DARK_MEDIA_QUERY);
+  const handleSystemThemeChange = (event: MediaQueryListEvent): void => {
+    const storedTheme = localStorage.getItem(LOCAL_STORAGE_KEYS.THEME);
+    if (storedTheme === null || storedTheme === 'system') updateDocumentTheme(event.matches);
+  };
+
+  mediaQuery.addEventListener('change', handleSystemThemeChange);
+  return () => {
+    mediaQuery.removeEventListener('change', handleSystemThemeChange);
+  };
+}
+
+async function applyAndPersistTheme(
+  newTheme: ThemeMode,
+  previousTheme: ThemeMode,
+  applyTheme: () => Promise<boolean>,
+): Promise<void> {
+  const isDarkMode = await applyTheme();
+  await persistAppliedTheme(newTheme, previousTheme, isDarkMode);
+}
+
+async function persistAppliedTheme(newTheme: ThemeMode, previousTheme: ThemeMode, isDarkMode: boolean): Promise<void> {
+  try {
+    localStorage.setItem(LOCAL_STORAGE_KEYS.THEME, newTheme);
+  } catch (storageError: unknown) {
+    try {
+      const restoredIsDarkMode = await ipc.client.theme.setThemeMode(previousTheme);
+      updateDocumentTheme(restoredIsDarkMode);
+    } catch (restoreError: unknown) {
+      throw new Error(
+        `保存主题偏好失败，且无法恢复原主题：${formatError(storageError)}；恢复失败：${formatError(restoreError)}`,
+        { cause: storageError },
+      );
+    }
+
+    throw new Error(`保存主题偏好失败，已恢复原主题：${formatError(storageError)}`, { cause: storageError });
+  }
+
+  updateDocumentTheme(isDarkMode);
+}
+
 function updateDocumentTheme(isDarkMode: boolean): void {
   document.documentElement.classList.toggle('dark', isDarkMode);
+  document.documentElement.style.colorScheme = isDarkMode ? 'dark' : 'light';
+}
+
+function formatError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }

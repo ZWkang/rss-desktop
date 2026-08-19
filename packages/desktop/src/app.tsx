@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { useTranslation } from 'react-i18next';
 
 import { updateAppLanguage } from './actions/language';
-import { syncWithLocalTheme } from './actions/theme';
+import { subscribeToSystemTheme, syncWithLocalTheme } from './actions/theme';
 import { Toaster } from './components/ui/sonner';
 import './localization/i18n';
 import { router } from './utils/routes';
@@ -13,6 +13,7 @@ export default function App(): ReactElement {
   const { i18n } = useTranslation();
 
   useEffect(() => {
+    const unsubscribeFromSystemTheme = subscribeToSystemTheme();
     const synchronizePreferences = async (): Promise<void> => {
       await Promise.all([syncWithLocalTheme(), updateAppLanguage(i18n)]);
     };
@@ -20,6 +21,8 @@ export default function App(): ReactElement {
     void synchronizePreferences().catch((error: unknown) => {
       console.error('同步桌面偏好失败：', error);
     });
+
+    return unsubscribeFromSystemTheme;
   }, [i18n]);
 
   return (

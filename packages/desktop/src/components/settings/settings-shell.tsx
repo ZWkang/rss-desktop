@@ -34,7 +34,7 @@ export default function SettingsShell(): ReactElement {
       />
       <div className="flex min-h-0 flex-1">
         <SettingsSidebar activeId={activeId} onSelect={setActiveId} />
-        <SettingsContent meta={meta} savedAt={activeId === 'appearance' ? '12:04' : undefined}>
+        <SettingsContent meta={meta}>
           {ALL_IDS.map((id) => (
             <div
               key={id}
