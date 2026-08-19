@@ -7,6 +7,8 @@ export const AGENT_COLLAB_CLI_CLIENT_NAME = '@agent-collab/cli' as const;
 
 const mcpPortSchema = z.number().int().min(1_024).max(65_535);
 
+export const agentRequestIdSchema = z.string().trim().min(1);
+
 export const mcpServiceConfigV1Schema = z
   .object({
     version: z.literal(1),
@@ -278,7 +280,7 @@ export const agentToolErrorEnvelopeSchema = z
         version: z.literal(1),
         code: agentToolErrorCodeSchema,
         message: z.string().trim().min(1),
-        requestId: z.string().trim().min(1),
+        requestId: agentRequestIdSchema,
       })
       .strict(),
   })

@@ -1,4 +1,4 @@
-import { mcpServiceErrorStageSchema } from '@agent-collab/contracts';
+import { agentRequestIdSchema, mcpServiceErrorStageSchema } from '@agent-collab/contracts';
 import { z } from 'zod';
 
 export const mcpLogRecordSchema = z
@@ -18,7 +18,7 @@ export const mcpLogRecordSchema = z
       'startup_failed',
       'protocol_error',
     ]),
-    requestId: z.string().min(1).optional(),
+    requestId: agentRequestIdSchema.optional(),
     callerKind: z.enum(['cli', 'mcp']).optional(),
     protocolEra: z.enum(['modern', 'legacy']).optional(),
     capability: z.string().min(1).optional(),

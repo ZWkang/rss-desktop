@@ -1,8 +1,12 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 
 import {
   AGENT_COLLAB_CLI_CLIENT_NAME,
   AGENT_CAPABILITY_REGISTRY,
+  MCP_ENDPOINT_PATH,
+  MCP_LOOPBACK_HOST,
+  agentRequestIdSchema,
   agentListUnreadEntriesInputSchema,
   agentListUnreadEntriesResultSchema,
   agentMarkEntryReadInputSchema,
@@ -17,6 +21,8 @@ import {
   CLIENT_INFO_META_KEY,
   PROTOCOL_VERSION_META_KEY,
   createMcpHandler,
+  isJSONRPCErrorResponse,
+  isJsonContentType,
   McpServer,
   type CallToolResult,
   type McpRequestContext,
@@ -26,6 +32,7 @@ import {
 import { Hono } from 'hono';
 import { z } from 'zod';
 
+import { observeEventStream } from './event-stream-observer';
 import { createNoopMcpLogger, type McpLogger } from './logger';
 import type { ReadingToolExecutor } from './reading-executor';
 
@@ -37,12 +44,29 @@ export type McpHttpAppOptions = {
 
 export function createMcpHttpApp(options: McpHttpAppOptions) {
   const logger = options.logger ?? createNoopMcpLogger();
+  const protocolErrorContext = new AsyncLocalStorage<InspectedRequest>();
   const handler = createMcpHandler((requestContext) => createProtocolServer(options, requestContext), {
     legacy: 'stateless',
-    onerror: () => logger.emit({ level: 'error', event: 'protocol_error', errorCode: 'MCP_PROTOCOL_ERROR' }),
+    onerror: () => {
+      const request = protocolErrorContext.getStore();
+      if (request !== undefined) request.sdkProtocolError = true;
+      logger.emit({
+        level: 'error',
+        event: 'protocol_error',
+        ...(request === undefined
+          ? {}
+          : {
+              requestId: request.requestId,
+              callerKind: request.callerKind,
+              ...(request.protocolEra === undefined ? {} : { protocolEra: request.protocolEra }),
+            }),
+        outcome: 'error',
+        errorCode: 'MCP_PROTOCOL_ERROR',
+      });
+    },
   });
-  const securedApp = createMcpHonoApp({ host: '127.0.0.1' });
-  securedApp.all('/mcp', (context) =>
+  const securedApp = createMcpHonoApp({ host: MCP_LOOPBACK_HOST });
+  securedApp.all(MCP_ENDPOINT_PATH, (context) =>
     handler.fetch(context.req.raw, {
       parsedBody: (context.var as { parsedBody?: unknown }).parsedBody,
     }),
@@ -53,7 +77,7 @@ export function createMcpHttpApp(options: McpHttpAppOptions) {
     const request = await inspectRequest(context.req.raw);
     let response: Response;
     try {
-      response = await securedApp.fetch(context.req.raw);
+      response = await protocolErrorContext.run(request, () => securedApp.fetch(context.req.raw));
     } catch (error) {
       logger.emit({
         level: 'error',
@@ -67,30 +91,29 @@ export function createMcpHttpApp(options: McpHttpAppOptions) {
       });
       throw error;
     }
-    const outcome = response.status >= 400 ? 'rejected' : 'success';
-    logger.emit({
-      level: response.status >= 500 ? 'error' : response.status >= 400 ? 'warn' : 'info',
-      event: 'request_completed',
-      requestId: request.requestId,
-      callerKind: request.callerKind,
-      ...(request.protocolEra === undefined ? {} : { protocolEra: request.protocolEra }),
-      outcome,
-      ...(response.status >= 400 ? { errorCode: 'MCP_PROTOCOL_ERROR' } : {}),
-      statusCode: response.status,
-      durationMs: performance.now() - startedAt,
-    });
-    if (request.method === 'tools/list') {
-      logger.emit({
-        level: response.status >= 400 ? 'warn' : 'info',
-        event: 'tools_list',
-        requestId: request.requestId,
-        callerKind: request.callerKind,
-        ...(request.protocolEra === undefined ? {} : { protocolEra: request.protocolEra }),
-        outcome,
-        ...(response.status >= 400 ? { errorCode: 'MCP_PROTOCOL_ERROR' } : {}),
-        durationMs: performance.now() - startedAt,
+    if (response.status < 400 && isEventStream(response) && response.body !== null) {
+      return observeEventStream(response, (observation) => {
+        const completion: RequestCompletion =
+          observation === 'success'
+            ? request.sdkProtocolError
+              ? { outcome: 'rejected', errorCode: 'MCP_PROTOCOL_ERROR' }
+              : { outcome: 'success' }
+            : observation === 'json-rpc-error'
+              ? { outcome: 'rejected', errorCode: 'MCP_PROTOCOL_ERROR' }
+              : observation === 'cancelled'
+                ? { outcome: 'rejected', errorCode: 'MCP_STREAM_CANCELLED' }
+                : { outcome: 'error', errorCode: 'INTERNAL_ERROR' };
+        emitRequestCompletion(logger, request, response.status, startedAt, completion);
       });
     }
+    const rejected = request.sdkProtocolError || response.status >= 400 || (await containsJsonRpcError(response));
+    emitRequestCompletion(
+      logger,
+      request,
+      response.status,
+      startedAt,
+      rejected ? { outcome: 'rejected', errorCode: 'MCP_PROTOCOL_ERROR' } : { outcome: 'success' },
+    );
     return response;
   });
 
@@ -204,10 +227,9 @@ function invalidToolInput(requestId: string) {
 }
 
 function requestId(context: ServerContext, requestContext: McpRequestContext): string {
-  return (
-    context.http?.req?.headers.get('x-request-id') ??
-    requestContext.requestInfo?.headers.get('x-request-id') ??
-    String(context.mcpReq.id)
+  return correlationRequestId(
+    context.http?.req?.headers.get('x-request-id') ?? requestContext.requestInfo?.headers.get('x-request-id'),
+    context.mcpReq.id,
   );
 }
 
@@ -273,6 +295,7 @@ type InspectedRequest = {
   method?: string;
   callerKind: 'cli' | 'mcp';
   protocolEra?: 'modern' | 'legacy';
+  sdkProtocolError: boolean;
 };
 
 async function inspectRequest(request: Request): Promise<InspectedRequest> {
@@ -294,15 +317,76 @@ async function inspectRequest(request: Request): Promise<InspectedRequest> {
     metadata?.[PROTOCOL_VERSION_META_KEY] ??
     (method === 'initialize' ? params?.protocolVersion : undefined);
   const id = object?.id;
-  const requestId =
-    request.headers.get('x-request-id') ??
-    (typeof id === 'string' || typeof id === 'number' ? String(id) : randomUUID());
+  const requestId = correlationRequestId(request.headers.get('x-request-id'), id);
   return {
     requestId,
     method,
     callerKind: callerKindFromClientInfo(clientInfo),
     protocolEra: protocolEra(method, declaredVersion),
+    sdkProtocolError: false,
   };
+}
+
+function correlationRequestId(...candidates: unknown[]): string {
+  for (const candidate of candidates) {
+    const value = typeof candidate === 'number' ? String(candidate) : candidate;
+    const parsed = agentRequestIdSchema.safeParse(value);
+    if (parsed.success) return parsed.data;
+  }
+  return randomUUID();
+}
+
+async function containsJsonRpcError(response: Response): Promise<boolean> {
+  const contentType = response.headers.get('content-type');
+  try {
+    return isJsonContentType(contentType) && isJSONRPCErrorResponse(await response.clone().json());
+  } catch {
+    return true;
+  }
+}
+
+type RequestCompletion =
+  | { outcome: 'success' }
+  | { outcome: 'rejected'; errorCode: 'MCP_PROTOCOL_ERROR' | 'MCP_STREAM_CANCELLED' }
+  | { outcome: 'error'; errorCode: 'INTERNAL_ERROR' };
+
+function emitRequestCompletion(
+  logger: McpLogger,
+  request: InspectedRequest,
+  statusCode: number,
+  startedAt: number,
+  completion: RequestCompletion,
+): void {
+  const fields = {
+    requestId: request.requestId,
+    callerKind: request.callerKind,
+    ...(request.protocolEra === undefined ? {} : { protocolEra: request.protocolEra }),
+    outcome: completion.outcome,
+    ...('errorCode' in completion ? { errorCode: completion.errorCode } : {}),
+    statusCode,
+    durationMs: performance.now() - startedAt,
+  };
+  logger.emit({
+    level:
+      completion.outcome === 'error' || statusCode >= 500
+        ? 'error'
+        : completion.outcome === 'rejected'
+          ? 'warn'
+          : 'info',
+    event: 'request_completed',
+    ...fields,
+  });
+  if (request.method === 'tools/list') {
+    logger.emit({
+      level: completion.outcome === 'error' ? 'error' : completion.outcome === 'rejected' ? 'warn' : 'info',
+      event: 'tools_list',
+      ...fields,
+    });
+  }
+}
+
+function isEventStream(response: Response): boolean {
+  return response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() === 'text/event-stream';
 }
 
 function callerKindFromContext(context: ServerContext): 'cli' | 'mcp' {

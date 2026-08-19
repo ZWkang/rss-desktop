@@ -1,4 +1,4 @@
-import { apiErrorResponseSchema, type AgentToolErrorCode } from '@agent-collab/contracts';
+import { agentRequestIdSchema, apiErrorResponseSchema, type AgentToolErrorCode } from '@agent-collab/contracts';
 import { z } from 'zod';
 
 import { parseBusinessApiBaseUrl } from './config';
@@ -31,8 +31,6 @@ export type BusinessApiClient = {
   request: <TSchema extends z.ZodType>(request: BusinessApiRequest<TSchema>) => Promise<z.output<TSchema>>;
 };
 
-const requestIdSchema = z.string().trim().min(1);
-
 export function createBusinessApiClient(options: BusinessApiClientOptions): BusinessApiClient {
   const baseUrl = parseBusinessApiBaseUrl(options.baseUrl);
   if (options.localApiToken.length === 0 || options.localApiToken.trim().length === 0) {
@@ -41,7 +39,7 @@ export function createBusinessApiClient(options: BusinessApiClientOptions): Busi
 
   return {
     request: async <TSchema extends z.ZodType>(request: BusinessApiRequest<TSchema>): Promise<z.output<TSchema>> => {
-      const requestId = requestIdSchema.safeParse(request.requestId);
+      const requestId = agentRequestIdSchema.safeParse(request.requestId);
       if (!requestId.success || !request.path.startsWith('/api/')) {
         throw new BusinessApiError('INTERNAL_ERROR', 'internal-request', 'The business API request is invalid');
       }
@@ -66,6 +64,11 @@ export function createBusinessApiClient(options: BusinessApiClientOptions): Busi
         );
       }
 
+      const responseRequestId = agentRequestIdSchema.safeParse(response.headers.get('x-request-id'));
+      if (!responseRequestId.success || responseRequestId.data !== requestId.data) {
+        throw invalidResponse(requestId.data);
+      }
+
       const payload = await readJsonPayload(response, requestId.data);
       if (!response.ok) {
         const errorResponse = apiErrorResponseSchema.safeParse(payload);
@@ -77,9 +80,17 @@ export function createBusinessApiClient(options: BusinessApiClientOptions): Busi
 
       const parsed = request.successSchema.safeParse(payload);
       if (!parsed.success) throw invalidResponse(requestId.data);
+      if (!hasConsistentPayloadRequestId(parsed.data, requestId.data)) throw invalidResponse(requestId.data);
       return parsed.data;
     },
   };
+}
+
+function hasConsistentPayloadRequestId(payload: unknown, requestId: string): boolean {
+  if (typeof payload !== 'object' || payload === null || !('data' in payload)) return true;
+  const data = payload.data;
+  if (typeof data !== 'object' || data === null || !('requestId' in data)) return true;
+  return data.requestId === requestId;
 }
 
 async function readJsonPayload(response: Response, requestId: string): Promise<unknown> {

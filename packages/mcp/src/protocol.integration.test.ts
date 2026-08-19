@@ -2,7 +2,13 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { AGENT_CAPABILITY_REGISTRY, agentToolErrorEnvelopeSchema } from '@agent-collab/contracts';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 
-import { createBusinessApiClient, createMcpHttpApp, createReadingToolExecutor } from './index';
+import {
+  createBusinessApiClient,
+  createMcpHttpApp,
+  createMcpLogger,
+  createReadingToolExecutor,
+  mcpLogRecordSchema,
+} from './index';
 
 let server: Bun.Server<undefined> | undefined;
 let closeHandler: (() => Promise<void>) | undefined;
@@ -123,6 +129,124 @@ describe('official MCP v2 Streamable HTTP protocol', () => {
     expect(unsafeHost.status).toBe(403);
     const malformedHost = await fetch(endpoint, { method: 'GET', headers: { host: 'not a valid host' } });
     expect(malformedHost.status).toBe(403);
+  });
+
+  test('logs in-band JSON-RPC failures as correlated rejected requests', async () => {
+    const stdoutLines: string[] = [];
+    const stderrLines: string[] = [];
+    const logger = createMcpLogger({
+      writeStdout: (line) => stdoutLines.push(line),
+      writeStderr: (line) => stderrLines.push(line),
+    });
+    const mcp = createMcpHttpApp({
+      executor: {
+        listUnread: async () => {
+          throw new Error('executor failed');
+        },
+        markRead: async () => {
+          throw new Error('executor failed');
+        },
+        markUnread: async () => {
+          throw new Error('executor failed');
+        },
+      },
+      logger,
+      serviceVersion: '0.1.0',
+    });
+    closeHandler = mcp.close;
+    server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: (request) => mcp.app.fetch(request) });
+    const response = await fetch(`http://127.0.0.1:${server.port}/mcp`, {
+      method: 'POST',
+      headers: {
+        accept: 'application/json, text/event-stream',
+        'content-type': 'application/json',
+        'mcp-protocol-version': '2025-11-25',
+        'x-request-id': 'protocol-error-request',
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 'protocol-error', method: 'missing/method', params: {} }),
+    });
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain('"error"');
+
+    const records = [...stdoutLines, ...stderrLines].map((line) => mcpLogRecordSchema.parse(JSON.parse(line)));
+    expect(records).toContainEqual(
+      expect.objectContaining({
+        level: 'warn',
+        event: 'request_completed',
+        requestId: 'protocol-error-request',
+        callerKind: 'mcp',
+        protocolEra: 'legacy',
+        outcome: 'rejected',
+        errorCode: 'MCP_PROTOCOL_ERROR',
+        statusCode: 200,
+        durationMs: expect.any(Number),
+      }),
+    );
+  });
+
+  test('logs SDK protocol errors with the exact concurrent request identities', async () => {
+    const stdoutLines: string[] = [];
+    const stderrLines: string[] = [];
+    const logger = createMcpLogger({
+      writeStdout: (line) => stdoutLines.push(line),
+      writeStderr: (line) => stderrLines.push(line),
+    });
+    const mcp = createMcpHttpApp({
+      executor: {
+        listUnread: async () => {
+          throw new Error('executor must not run');
+        },
+        markRead: async () => {
+          throw new Error('executor must not run');
+        },
+        markUnread: async () => {
+          throw new Error('executor must not run');
+        },
+      },
+      logger,
+      serviceVersion: '0.1.0',
+    });
+    closeHandler = mcp.close;
+    server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: (request) => mcp.app.fetch(request) });
+    const endpoint = `http://127.0.0.1:${server.port}/mcp`;
+
+    const responses = await Promise.all(
+      ['sdk-protocol-error-a', 'sdk-protocol-error-b'].map((requestId) =>
+        fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            accept: 'application/json, text/event-stream',
+            'content-type': 'text/plain',
+            'x-request-id': requestId,
+          },
+          body: '{}',
+        }),
+      ),
+    );
+    expect(responses.map((response) => response.status)).toEqual([415, 415]);
+
+    const records = [...stdoutLines, ...stderrLines].map((line) => mcpLogRecordSchema.parse(JSON.parse(line)));
+    const protocolErrors = records.filter((record) => record.event === 'protocol_error');
+    expect(protocolErrors).toHaveLength(2);
+    expect(protocolErrors.map((record) => record.requestId).sort()).toEqual([
+      'sdk-protocol-error-a',
+      'sdk-protocol-error-b',
+    ]);
+    for (const requestId of ['sdk-protocol-error-a', 'sdk-protocol-error-b']) {
+      expect(records).toContainEqual(
+        expect.objectContaining({
+          level: 'error',
+          event: 'protocol_error',
+          requestId,
+          callerKind: 'mcp',
+          outcome: 'error',
+          errorCode: 'MCP_PROTOCOL_ERROR',
+        }),
+      );
+      expect(records).not.toContainEqual(
+        expect.objectContaining({ event: 'request_completed', requestId, outcome: 'success' }),
+      );
+    }
   });
 });
 

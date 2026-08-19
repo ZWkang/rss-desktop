@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { readingCountsResponseSchema } from '@agent-collab/contracts';
+import { healthResponseSchema, readingCountsResponseSchema } from '@agent-collab/contracts';
 
 import { BusinessApiError, createBusinessApiClient, loadMcpConfig } from './index';
 
@@ -74,10 +74,13 @@ describe('authenticated business API client', () => {
           authorization: request.headers.get('authorization'),
           requestId: request.headers.get('x-request-id'),
         });
-        return Response.json({
-          success: true,
-          data: { inbox: 1, unread: 1, favorite: 0, later: 0, archive: 0 },
-        });
+        return Response.json(
+          {
+            success: true,
+            data: { inbox: 1, unread: 1, favorite: 0, later: 0, archive: 0 },
+          },
+          { headers: { 'x-request-id': request.headers.get('x-request-id') ?? '' } },
+        );
       },
     });
     const client = createBusinessApiClient({
@@ -100,13 +103,13 @@ describe('authenticated business API client', () => {
     fixture = Bun.serve({
       hostname: '127.0.0.1',
       port: 0,
-      fetch: () =>
+      fetch: (request) =>
         Response.json(
           {
             success: false,
             error: { code: 'ENTRY_NOT_FOUND', message: 'Entry not found: private-entry', requestId: 'request-2' },
           },
-          { status: 404 },
+          { status: 404, headers: { 'x-request-id': request.headers.get('x-request-id') ?? '' } },
         ),
     });
     const client = createBusinessApiClient({
@@ -129,15 +132,72 @@ describe('authenticated business API client', () => {
     expect(String(error)).not.toContain('private-entry');
   });
 
+  test('rejects missing, mismatched, or body-inconsistent response request ids', async () => {
+    fixture = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      fetch: (request) => {
+        const path = new URL(request.url).pathname;
+        if (path === '/api/missing-request-id') {
+          return Response.json({
+            success: true,
+            data: { inbox: 1, unread: 1, favorite: 0, later: 0, archive: 0 },
+          });
+        }
+        if (path === '/api/mismatched-request-id') {
+          return Response.json(
+            { success: true, data: { inbox: 1, unread: 1, favorite: 0, later: 0, archive: 0 } },
+            { headers: { 'x-request-id': 'different-request' } },
+          );
+        }
+        return Response.json(
+          {
+            success: true,
+            data: {
+              status: 'ok',
+              serviceName: '@agent-collab/server',
+              serviceVersion: '0.1.0',
+              environment: 'test',
+              uptimeMs: 1,
+              timestampMs: 1,
+              requestId: 'different-request',
+            },
+          },
+          { headers: { 'x-request-id': 'request-identity' } },
+        );
+      },
+    });
+    const client = createBusinessApiClient({
+      baseUrl: new URL(`http://127.0.0.1:${fixture.port}`),
+      localApiToken: 'business-token',
+    });
+
+    for (const [path, successSchema] of [
+      ['/api/missing-request-id', readingCountsResponseSchema],
+      ['/api/mismatched-request-id', readingCountsResponseSchema],
+      ['/api/health', healthResponseSchema],
+    ] as const) {
+      const error = await client
+        .request({ method: 'GET', path, requestId: 'request-identity', successSchema })
+        .catch((reason: unknown) => reason);
+      expect(error).toMatchObject({ code: 'BUSINESS_API_INVALID_RESPONSE', requestId: 'request-identity' });
+    }
+  });
+
   test('rejects non-JSON, malformed success, and a closed business service explicitly', async () => {
     fixture = Bun.serve({
       hostname: '127.0.0.1',
       port: 0,
       fetch: (request) => {
         if (new URL(request.url).pathname === '/api/non-json') {
-          return new Response('{"success":true}', { headers: { 'content-type': 'application/jsonp' } });
+          return new Response('{"success":true}', {
+            headers: { 'content-type': 'application/jsonp', 'x-request-id': request.headers.get('x-request-id') ?? '' },
+          });
         }
-        return Response.json({ success: true, data: { unread: 'one' } });
+        return Response.json(
+          { success: true, data: { unread: 'one' } },
+          { headers: { 'x-request-id': request.headers.get('x-request-id') ?? '' } },
+        );
       },
     });
     const port = fixture.port;

@@ -257,6 +257,17 @@ describe('public Agent and MCP contracts', () => {
         error: {
           version: 1,
           code: 'ENTRY_NOT_FOUND',
+          message: 'The requested Entry does not exist',
+          requestId: '   ',
+        },
+      }),
+    ).toThrow();
+    expect(() =>
+      agentMarkEntryReadResultSchema.parse({
+        success: false,
+        error: {
+          version: 1,
+          code: 'ENTRY_NOT_FOUND',
           message: 'missing entry-1',
           requestId: 'request-1',
           entryId: 'entry-1',

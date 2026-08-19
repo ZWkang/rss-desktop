@@ -46,18 +46,21 @@ describe('built MCP sidecar', () => {
         }
         const requestId = request.headers.get('x-request-id') ?? 'health';
         if (new URL(request.url).pathname === '/api/health') {
-          return Response.json({
-            success: true,
-            data: {
-              status: 'ok',
-              serviceName: '@agent-collab/server',
-              serviceVersion: '0.1.0',
-              environment: 'test',
-              uptimeMs: 1,
-              timestampMs: 1,
-              requestId,
+          return Response.json(
+            {
+              success: true,
+              data: {
+                status: 'ok',
+                serviceName: '@agent-collab/server',
+                serviceVersion: '0.1.0',
+                environment: 'test',
+                uptimeMs: 1,
+                timestampMs: 1,
+                requestId,
+              },
             },
-          });
+            { headers: { 'x-request-id': requestId } },
+          );
         }
         return Response.json(
           {
@@ -68,7 +71,7 @@ describe('built MCP sidecar', () => {
               requestId,
             },
           },
-          { status: 404 },
+          { status: 404, headers: { 'x-request-id': requestId } },
         );
       },
     });
