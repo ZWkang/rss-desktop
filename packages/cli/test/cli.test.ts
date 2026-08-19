@@ -140,10 +140,29 @@ describe('runCli', () => {
       ['reading', 'list-unread', '--limit', '2', '--json'],
       ['reading', 'mark-read', 'entry-1', '--json'],
     ] as const) {
-      const fixture = createExecutorFixture();
+      const expectedResult = argv.some((argument) => argument === 'mark-read')
+        ? ({
+            success: true,
+            data: {
+              state: {
+                entryId: 'entry-1',
+                isRead: true,
+                readAtMs: 1,
+                isStarred: false,
+                starredAtMs: null,
+                isSavedForLater: false,
+                savedForLaterAtMs: null,
+                isArchived: false,
+                archivedAtMs: null,
+              },
+              counts,
+            },
+          } as const)
+        : listSuccess;
+      const fixture = createExecutorFixture(expectedResult);
       const result = await captureCli(argv, { createExecutor: () => fixture.executor });
       expect(result.exitCode).toBe(0);
-      expect(JSON.parse(result.stdout)).toEqual(listSuccess);
+      expect(JSON.parse(result.stdout)).toEqual(expectedResult);
       expect(result.stderr).toBe('');
       expect(fixture.closeCount()).toBe(1);
     }
@@ -196,6 +215,7 @@ describe('runCli', () => {
       ['reading', 'list-unread', '--cursor', '--include-content'],
       ['reading', 'list-unread', '--include-content', '--include-content'],
       ['reading', 'mark-read'],
+      ['reading', 'mark-read', '--json'],
       ['reading', 'mark-read', 'entry-1', 'extra'],
       ['reading', '--json', 'mark-read', 'entry-1'],
       ['reading', 'list-unread', '--json', '--limit', '2'],
@@ -221,7 +241,7 @@ describe('runCli', () => {
       expect(result.exitCode).toBe(2);
       expect(result.stdout).toBe('');
       expect(result.stderr.length).toBeGreaterThan(0);
-      if (argv.includes('--json')) {
+      if (argv.some((argument) => argument === '--json')) {
         expect(JSON.parse(result.stderr)).toMatchObject({
           success: false,
           error: { kind: 'usage', exitCode: 2 },

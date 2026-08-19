@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import type { AgentListUnreadEntriesResult } from '@agent-collab/contracts';
 
 import {
   CliTransportError,
@@ -7,7 +8,7 @@ import {
   parseMcpCommandResult,
 } from '../src/mcp-command-executor';
 
-const listSuccess = {
+const listSuccess: AgentListUnreadEntriesResult = {
   success: true,
   data: {
     includeContent: false,
@@ -15,7 +16,7 @@ const listSuccess = {
     nextCursor: null,
     counts: { inbox: 0, unread: 0, favorite: 0, later: 0, archive: 0 },
   },
-} as const;
+};
 
 describe('remote MCP command result boundary', () => {
   test('requires isError for failures and forbids it for successes', () => {

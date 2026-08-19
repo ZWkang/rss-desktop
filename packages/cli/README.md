@@ -8,11 +8,13 @@ Agent Collab 的 Reading 命令核心与用户命令行入口。CLI 通过本机
 bun run --filter @agent-collab/cli build
 ./packages/cli/bin/agent-collab.mjs --help
 ./packages/cli/bin/agent-collab.mjs --version
-./packages/cli/bin/agent-collab.mjs --json reading list-unread
-./packages/cli/bin/agent-collab.mjs reading mark-read <entry-id>
+./packages/cli/bin/agent-collab.mjs reading list-unread --json
+./packages/cli/bin/agent-collab.mjs --json reading mark-read <entry-id>
 ./packages/cli/bin/agent-collab.mjs reading mark-unread <entry-id>
 ```
 
-MCP endpoint 按 `--endpoint`、`AGENT_COLLAB_MCP_URL`、`http://127.0.0.1:49051/mcp` 的顺序解析。全局选项必须位于 `reading` 前；列表命令还支持 `--limit`、`--cursor` 与显式 `--include-content`。
+MCP endpoint 按 `--endpoint`、`AGENT_COLLAB_MCP_URL`、`http://127.0.0.1:49051/mcp` 的顺序解析。`--endpoint` 必须位于 `reading` 前；`--json` 可以位于 `reading` 前或作为命令的最后一个参数，且只能出现一次。列表命令还支持 `--limit`、`--cursor` 与显式 `--include-content`。
+
+安全提示：MCP 仅限本机但未认证，本机其他进程可调用。localhost 与固定端口都不构成客户端身份认证。
 
 退出码为：`0` 成功，`1` 非预期内部失败，`2` 用法或输入失败，`3` MCP transport/协商/关闭失败，`4` 已校验业务失败。成功只写 stdout，失败只写 stderr；`--json` 的成功和失败都保持单行机器可解析输出。

@@ -196,7 +196,7 @@ function assertDetailOwner(
 
 function projectContent(detail: EntryContentDetailResponse['data']): unknown {
   const content = detail.effectiveContent;
-  if (content.source === 'none') {
+  if (content.source === 'none' || content.source === 'feed-summary') {
     return { contentAvailable: false, source: 'none', contentHtml: null, contentText: null };
   }
   return {

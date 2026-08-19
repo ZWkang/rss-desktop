@@ -10,8 +10,8 @@ import {
 } from './command-core';
 
 export class CliTransportError extends Error {
-  constructor(message: string) {
-    super(message);
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
     this.name = 'CliTransportError';
   }
 }
@@ -28,22 +28,35 @@ export type McpCommandExecutorOptions = {
   };
 };
 
-export function createMcpCommandExecutor(options: McpCommandExecutorOptions): CliCommandExecutor {
-  const client = new Client(options.clientInfo, { versionNegotiation: { mode: 'auto' } });
+type McpCommandClient = Pick<Client, 'connect' | 'listTools' | 'callTool' | 'close'>;
+
+export type McpCommandExecutorDependencies = {
+  client?: McpCommandClient;
+  createTransport?: (endpoint: URL, requestId: string) => Parameters<Client['connect']>[0];
+};
+
+export function createMcpCommandExecutor(
+  options: McpCommandExecutorOptions,
+  dependencies: McpCommandExecutorDependencies = {},
+): CliCommandExecutor {
+  const client: McpCommandClient =
+    dependencies.client ?? new Client(options.clientInfo, { versionNegotiation: { mode: 'auto' } });
+  const createTransport =
+    dependencies.createTransport ??
+    ((endpoint: URL, requestId: string) =>
+      new StreamableHTTPClientTransport(endpoint, {
+        requestInit: { headers: { 'x-request-id': requestId } },
+      }));
   let connectPromise: Promise<void> | undefined;
   let closed = false;
 
   const connect = (requestId: string): Promise<void> => {
     if (closed) return Promise.reject(new CliTransportError('The MCP client is closed'));
-    connectPromise ??= client
-      .connect(
-        new StreamableHTTPClientTransport(options.endpoint, {
-          requestInit: { headers: { 'x-request-id': requestId } },
-        }),
-      )
-      .catch(() => {
-        throw new CliTransportError('The MCP endpoint is unavailable or protocol negotiation failed');
+    connectPromise ??= client.connect(createTransport(options.endpoint, requestId)).catch((error: unknown) => {
+      throw new CliTransportError('The MCP endpoint is unavailable or protocol negotiation failed', {
+        cause: error,
       });
+    });
     return connectPromise;
   };
 
@@ -72,14 +85,24 @@ export function createMcpCommandExecutor(options: McpCommandExecutorOptions): Cl
     }
 
     await connect(context.requestId);
+    let tools: Awaited<ReturnType<McpCommandClient['listTools']>>;
+    try {
+      tools = await client.listTools();
+    } catch (error) {
+      throw new CliTransportError('The MCP tool registry request failed', { cause: error });
+    }
+    if (!tools.tools.some((tool) => tool.name === descriptor.toolName)) {
+      throw new CliTransportError('The MCP endpoint does not advertise the requested capability');
+    }
+
     let response: Awaited<ReturnType<Client['callTool']>>;
     try {
       response = await client.callTool({
         name: descriptor.toolName,
         arguments: parsedInput.data,
       });
-    } catch {
-      throw new CliTransportError('The MCP tool call failed');
+    } catch (error) {
+      throw new CliTransportError('The MCP tool call failed', { cause: error });
     }
 
     return parseMcpCommandResult(id, response.structuredContent, response.isError, context.requestId);
@@ -92,8 +115,8 @@ export function createMcpCommandExecutor(options: McpCommandExecutorOptions): Cl
       closed = true;
       try {
         await client.close();
-      } catch {
-        throw new CliTransportError('The MCP client failed to close');
+      } catch (error) {
+        throw new CliTransportError('The MCP client failed to close', { cause: error });
       }
     },
   };

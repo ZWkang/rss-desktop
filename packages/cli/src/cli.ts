@@ -87,22 +87,43 @@ export async function runCli(argv: readonly string[], options: RunCliOptions = {
     executionError = error;
   }
 
+  let closeError: unknown;
   if (executor !== undefined) {
     try {
       await executor.close();
-    } catch {
-      writeDiagnostic(io, parsed.command.outputMode, 3, 'transport', 'MCP 连接关闭失败。');
-      return 3;
+    } catch (error) {
+      closeError = error;
     }
   }
 
   if (executionError !== undefined) {
+    const failures = closeError === undefined ? undefined : (['execute', 'close'] as const);
     if (executionError instanceof CliTransportError) {
-      writeDiagnostic(io, parsed.command.outputMode, 3, 'transport', 'MCP endpoint 连接或调用失败。');
+      writeDiagnostic(
+        io,
+        parsed.command.outputMode,
+        3,
+        'transport',
+        closeError === undefined
+          ? 'MCP endpoint 连接或调用失败。'
+          : 'MCP endpoint 连接或调用失败，且 MCP 连接关闭失败。',
+        failures,
+      );
       return 3;
     }
-    writeDiagnostic(io, parsed.command.outputMode, 1, 'internal', 'CLI 内部执行失败。');
+    writeDiagnostic(
+      io,
+      parsed.command.outputMode,
+      1,
+      'internal',
+      closeError === undefined ? 'CLI 内部执行失败。' : 'CLI 内部执行失败，且 MCP 连接关闭失败。',
+      failures,
+    );
     return 1;
+  }
+  if (closeError !== undefined) {
+    writeDiagnostic(io, parsed.command.outputMode, 3, 'transport', 'MCP 连接关闭失败。');
+    return 3;
   }
   if (rawResult === undefined) {
     writeDiagnostic(io, parsed.command.outputMode, 1, 'internal', 'CLI 内部执行失败。');
@@ -159,25 +180,36 @@ function parseCommand(
   argv: readonly string[],
   environment: Record<string, string | undefined>,
 ): { success: true; command: ParsedCommand } | { success: false; outputMode: OutputMode; message: string } {
+  const jsonIndexes = argv.flatMap((argument, index) => (argument === '--json' ? [index] : []));
+  const outputMode: OutputMode = jsonIndexes.length === 0 ? 'human' : 'json';
+  if (jsonIndexes.length > 1) return usageFailure('全局选项不能重复。', 'json');
+
+  let normalizedArgv = argv;
+  if (jsonIndexes.length === 1) {
+    const jsonIndex = jsonIndexes[0]!;
+    const readingIndex = argv.indexOf('reading');
+    const isPrefix = readingIndex >= 0 && jsonIndex < readingIndex;
+    const isFinalSuffix = readingIndex >= 0 && jsonIndex === argv.length - 1 && jsonIndex > readingIndex + 1;
+    if (!isPrefix && !isFinalSuffix) return usageFailure('--json 选项位置无效。', 'json');
+    if (isFinalSuffix) normalizedArgv = argv.slice(0, -1);
+  }
+
   let index = 0;
-  let outputMode: OutputMode = 'human';
   let endpointFlag: string | undefined;
-  let sawJson = false;
   let sawEndpoint = false;
 
-  while (index < argv.length && argv[index]?.startsWith('--')) {
-    const option = argv[index];
+  while (index < normalizedArgv.length && normalizedArgv[index]?.startsWith('--')) {
+    const option = normalizedArgv[index];
     if (option === '--json') {
-      if (sawJson) return usageFailure('全局选项不能重复。', 'json');
-      sawJson = true;
-      outputMode = 'json';
       index += 1;
       continue;
     }
     if (option === '--endpoint') {
-      if (sawEndpoint || argv[index + 1] === undefined) return usageFailure('endpoint 选项无效。', outputMode);
+      if (sawEndpoint || normalizedArgv[index + 1] === undefined) {
+        return usageFailure('endpoint 选项无效。', outputMode);
+      }
       sawEndpoint = true;
-      endpointFlag = argv[index + 1];
+      endpointFlag = normalizedArgv[index + 1];
       index += 2;
       continue;
     }
@@ -187,9 +219,9 @@ function parseCommand(
   const endpoint = parseMcpEndpoint(endpointFlag ?? environment.AGENT_COLLAB_MCP_URL ?? defaultMcpEndpoint());
   if (endpoint === undefined) return usageFailure('MCP endpoint 格式无效。', outputMode);
 
-  if (argv[index] !== 'reading') return usageFailure('命令用法无效。', outputMode);
-  const command = argv[index + 1];
-  const commandArgs = argv.slice(index + 2);
+  if (normalizedArgv[index] !== 'reading') return usageFailure('命令用法无效。', outputMode);
+  const command = normalizedArgv[index + 1];
+  const commandArgs = normalizedArgv.slice(index + 2);
 
   if (command === 'list-unread') {
     const input = parseListUnreadInput(commandArgs);
@@ -280,11 +312,12 @@ function writeDiagnostic(
   exitCode: Exclude<CliExitCode, 0 | 4>,
   kind: 'usage' | 'transport' | 'internal',
   message: string,
+  failures?: readonly ['execute', 'close'],
 ): void {
   io.stderr(
     outputMode === 'json'
-      ? `${JSON.stringify({ success: false, error: { kind, message, exitCode } })}\n`
-      : `${message}\n`,
+      ? `${JSON.stringify({ success: false, error: { kind, message, exitCode, ...(failures === undefined ? {} : { failures }) } })}\n`
+      : `${message}${failures === undefined ? '' : ' failures: execute, close'}\n`,
   );
 }
 
@@ -307,21 +340,24 @@ function formatHumanSuccess(
 }
 
 function formatHelp(): string {
+  const commandUsages = CLI_COMMAND_REGISTRY.map(
+    (command) => `  ${commandName} [--endpoint URL] ${command.usage} [--json]`,
+  );
   return [
     `${commandName} ${packageJson.version}`,
     '',
     '用法：',
-    `  ${commandName} [--endpoint URL] [--json] reading list-unread [--limit N] [--cursor VALUE] [--include-content]`,
-    `  ${commandName} [--endpoint URL] [--json] reading mark-read <entry-id>`,
-    `  ${commandName} [--endpoint URL] [--json] reading mark-unread <entry-id>`,
+    ...commandUsages,
     `  ${commandName} --help`,
     `  ${commandName} --version`,
     '',
     '全局选项：',
     '  --endpoint URL     MCP endpoint（优先于 AGENT_COLLAB_MCP_URL）',
-    '  --json             输出单行 JSON',
+    '  --json             输出单行 JSON；可位于 reading 前或命令末尾',
     '  -h, --help         显示帮助',
     '  -v, --version      显示版本',
+    '',
+    '安全提示：MCP 仅限本机但未认证，本机其他进程可调用。',
     '',
   ].join('\n');
 }
