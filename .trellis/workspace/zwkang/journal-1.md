@@ -1209,3 +1209,42 @@
 ### Next Steps
 
 - None - task complete
+
+
+## Session 33: 完成 CLI 命令核心与 MCP 适配重构
+
+**Date**: 2026-08-20
+**Task**: 完成 CLI 命令核心与 MCP 适配重构
+**Package**: desktop
+**Branch**: `feat/cli-command-core`
+
+### Summary
+
+将 Business client 与 Reading command core 迁入 CLI，完成真实 CLI binary 三命令、官方 MCP transport、完整退出码与安全边界；MCP 删除重复 executor并进程内调用 CLI handler，modern/legacy、SQLite/SSE、全仓门禁与独立审查通过。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `72014b4` | (see git log) |
+| `5eae68d` | (see git log) |
+| `e87acb7` | (see git log) |
+| `4349311` | (see git log) |
+| `84d694d` | (see git log) |
+| `54172db` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
