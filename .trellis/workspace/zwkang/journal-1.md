@@ -1135,3 +1135,40 @@
 ### Next Steps
 
 - None - task complete
+
+
+## Session 31: 完成 MCP 核心与审查修复
+
+**Date**: 2026-08-19
+**Task**: 完成 MCP 核心与审查修复
+**Package**: desktop
+**Branch**: `feat/mcp-core`
+
+### Summary
+
+交付公共 Agent/MCP 契约、官方 MCP v2 sidecar、真实 Reading 闭环与结构化日志；补齐请求关联、SSE 流式终态和 JSON-RPC 错误分类并通过全仓检查。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `d37d946` | (see git log) |
+| `30d09a7` | (see git log) |
+| `846df87` | (see git log) |
+| `5bae450` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
