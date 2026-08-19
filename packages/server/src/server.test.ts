@@ -290,7 +290,7 @@ describe('startServer', () => {
     const runningServer = await startServer({ ...testConfig(directory), localApiToken });
     const abortController = new AbortController();
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
-    let idleRead: Promise<ReadableStreamReadResult<Uint8Array>> | undefined;
+    let idleRead: ReturnType<ReadableStreamDefaultReader<Uint8Array>['read']> | undefined;
 
     try {
       const response = await fetch(new URL('/api/events', runningServer.server.url), {
@@ -304,9 +304,10 @@ describe('startServer', () => {
       reader = response.body.getReader();
       expect((await readSseFrame(reader)).kind).toBe('stream.ready');
 
-      idleRead = reader.read();
+      const pendingRead = reader.read();
+      idleRead = pendingRead;
       const outcome = await Promise.race([
-        idleRead.then((result) => ({ type: 'stream-read' as const, result })),
+        pendingRead.then((result) => ({ type: 'stream-read' as const, result })),
         Bun.sleep(15_000).then(() => ({ type: 'idle-period-elapsed' as const })),
       ]);
 
