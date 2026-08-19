@@ -19,7 +19,8 @@
   "pr_url": null,
   "subtasks": [],
   "children": [
-    "08-10-public-agent-contracts-mcp-core"
+    "08-10-public-agent-contracts-mcp-core",
+    "08-19-local-business-event-desktop-sync"
   ],
   "parent": null,
   "relatedFiles": [],

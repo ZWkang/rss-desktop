@@ -384,6 +384,7 @@ Electron 在启动期间解析 ready/failure 事件，随后将剩余 stdout/std
 | 2. Desktop MCP sidecar 生命周期与配置 | build/package resources、LocalService 连接交接、MCP manager、最后成功配置存储、IPC、退出顺序 | 依赖子任务 1 的 contracts、事件与已构建 MCP 入口 |
 | 3. 基于 MCP 的 CLI | 官方 MCP client、endpoint 解析、三个命令、输出/退出码 | 依赖子任务 1 的稳定 tool schema 与协议服务；子任务 1 完成后可独立于子任务 2 推进 |
 | 4. MCP Settings 与左栏状态 | Advanced 卡片、route search、轮询/action、两行 footer 状态/导航、可见失败状态 | 依赖子任务 2 的 IPC、生命周期与配置契约 |
-| 5. Agent Skill 与集成闭环 | 可复用 Skill 指令、CLI/MCP 映射、完整打包验证与最终集成检查 | 依赖子任务 1–4 |
+| 5. Agent Skill 与集成闭环 | 可复用 Skill 指令、CLI/MCP 映射、完整打包验证与最终集成检查 | 依赖子任务 1–4 与子任务 6 的桌面一致性闭环 |
+| 6. 本地业务事件与桌面静默同步 | versioned Reading 领域事件、认证业务 SSE、Electron main 私有订阅、固定 IPC 与 Renderer 静默事实协调 | 依赖子任务 1 的真实认证业务 API、request id 与 MCP 写入闭环；不依赖 MCP lifecycle UI |
 
 每个子任务启动前，必须在自己的 PRD/implement 文件中重复说明依赖；仅靠任务树位置不算依赖声明。

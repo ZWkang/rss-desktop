@@ -51,6 +51,7 @@
 - R28：MCP sidecar 在运行中意外退出后必须立即进入 `interrupted`，记录脱敏的退出码、signal、阶段与错误，不自动重新拉起、不进入隐藏重试或退避循环。用户只能通过设置页的显式重启操作恢复服务；手动重启期间显示 `restarting`，成功监听后回到 `ready`，再次失败则进入 `failed` 并保留本次失败原因。
 - R29：左栏 MCP 服务状态入口必须可点击，并直接导航到 Settings 的“高级 / MCP 服务”配置卡；左栏只展示同一真实状态，不提供启用、停用、保存或重启快捷操作。所有生命周期变更集中由设置页提交，避免两处按钮产生竞态或不同错误反馈。
 - R30：MCP 配置采用事务式提交。端口格式或范围校验失败时不停止当前服务、不写入配置；候选配置通过静态校验后，Electron 停止旧 sidecar 并尝试启动候选配置，只有候选服务真实进入 `ready` 才原子持久化为最后成功配置。启动失败时保持 `failed`、保留当前设置页面内的未提交候选值且不自动恢复旧服务；候选服务已经 `ready` 但配置写入失败时，必须停止候选 sidecar，进入 `failed/MCP_CONFIG_WRITE_FAILED`，不自动恢复旧服务且不覆盖最后成功配置。应用重启后只加载最后一次成功配置。停用操作在 sidecar 成功停止后持久化 `enabled: false`。
+- R31：来自 Desktop、MCP、CLI 或其他真实调用方的 Reading 状态写入必须在同一业务事务成功后发布严格、可排序的本地领域事件。Electron main 通过现有内部 Bearer 连接订阅认证 SSE 并经固定 IPC 通知 Renderer；外部 mark-read/mark-unread 要静默更新列表与计数，同时保持当前文章、正文滚动和焦点，不显示成功 toast。事件流失败必须显式进入本地服务 failed/interrupted，不能静默退化为 Reading 轮询或旧数据。
 
 ## 初始任务图
 
@@ -60,6 +61,7 @@
 | CLI 适配 | 作为 MCP client 连接正在运行应用的同一 Streamable HTTP endpoint，提供稳定人类/机器输出和真实退出码 | 依赖公共能力/API、MCP tool 契约与连接配置 |
 | MCP server | 随桌面生命周期启动，向 MCP 客户端暴露原子 tools 和显式状态 | 依赖公共能力/API、连接发现与 transport 决策 |
 | MCP 设置与状态入口 | 在现有 Settings 高级分区配置启用状态与端口，展示无认证风险提示，并在左侧栏展示同一真实生命周期状态 | 依赖 MCP 配置契约与 sidecar 生命周期；MCP/CLI E2E 依赖该设置结果 |
+| 本地业务事件与桌面静默同步 | Reading transaction 后领域事件、认证 SSE、main-process 私有订阅、固定 IPC 与 Renderer 静默事实协调 | 依赖公共能力/API 与真实 MCP 写入；CLI/MCP 可见闭环的桌面一致性前置依赖 |
 | Skill 组合 | 用 CLI/MCP 原子能力描述可复用 SOP、确认点和验收方式 | 依赖至少一个可用的 CLI/MCP 端到端切片 |
 
 ## 首条验证闭环
@@ -88,6 +90,7 @@ CLI、MCP tool 和首条 Skill 必须映射到这组公共能力，并能以同�
 | MCP tool 调用 | MCP `server/discover` 或 legacy `initialize`、`tools/list` 与 `tools/call` | 现代与 legacy MCP 客户端发现并调用一项能力 | 两种协议时代暴露同一稳定 tool schema，结果/错误与 CLI 语义一致；tool list 顺序确定 | 真实 MCP 协议协商和调用；业务下游使用受控真实 fixture |
 | 最小工具面 | 公共 registry、MCP `tools/list`、CLI help | 枚举首版公开能力 | 三个入口只出现未读列表、单篇标记已读、单篇标记未读；不存在 `set-read-state`、正文抽取或其他占位能力 | 解析真实 registry、真实 MCP 响应与真实 CLI help；不维护测试专用清单 |
 | MCP 结构化日志 | MCP sidecar stdout/stderr | 启动服务并完成成功、业务失败和非法 Origin 的 tool 调用 | 每次调用产生可关联的脱敏结构化事件，包含结果或稳定错误码与耗时；原始 payload 和用户内容均不出现 | 捕获真实 MCP sidecar 输出并解析 JSON；不以测试桩声称日志已写入 |
+| 桌面静默同步 | 已打开 Desktop + 外部 MCP 写入 | 外部将当前文章标为已读再恢复未读 | 列表、计数和顶部状态随提交事实更新；正文、滚动、焦点保持且无成功 toast；事件断流显式中断服务 | 真实 MCP→业务 API→SQLite→认证 SSE→Electron IPC→Renderer；不直接调用组件 setter |
 | MCP 设置 | Settings 高级分区的 MCP 服务配置 | 启用/停用，修改端口，并点击“保存并重启 MCP 服务” | 有效配置通过受控停止/启动生效；非法端口和端口冲突显式可见；界面持续提示首版无客户端认证 | 真实 Electron main 配置边界与真实 sidecar；不把 React state 当持久化成功 |
 | MCP 配置提交 | 最后成功配置、设置页候选值与 sidecar 状态 | 分别提交非法端口、被占用端口、可用端口、模拟 ready 后写入失败和停用状态，再重启应用 | 非法端口不停止旧服务；启动失败不覆盖最后成功配置且不自动恢复旧服务；ready 后才原子提交；写入失败停止候选服务并进入 `failed/MCP_CONFIG_WRITE_FAILED`；应用重启加载最后成功配置；停用在成功停止后持久化 | 真实临时配置文件、真实端口监听与真实应用重启；不以 React state 或内存对象代替持久化结果 |
 | MCP 左栏状态 | 主工作区左栏固定底部 MCP 服务状态入口 | 启动、重启、停用或让 sidecar 异常退出 | 左栏与设置页一致显示 `disabled/starting/ready/restarting/failed/interrupted`；“已就绪”仅在服务端实际监听后出现，不声称已有客户端连接，且不覆盖本地业务服务状态 | 真实 IPC 状态轮询或订阅；不由按钮点击后的本地 React 状态伪造 |

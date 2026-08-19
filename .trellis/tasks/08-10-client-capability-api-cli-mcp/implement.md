@@ -60,7 +60,7 @@
 
 ## 6. 子任务 5：Agent Skill 与集成闭环
 
-依赖：子任务 1–4 全部完成，并冻结公共名称与命令。
+依赖：子任务 1–4 和子任务 6 全部完成，并冻结公共名称、命令与桌面同步事件。
 
 - [ ] 使用仓库 Skill 编写工作流，为 Reading 闭环创建一个聚焦的用户 Skill，不重复 Trellis 开发者 Skill。
 - [ ] 记录应用/MCP ready 前置条件、明确 transport 选择、三个原子 tool/命令、`includeContent`、无认证风险、错误处理与真实回读验证。
@@ -68,13 +68,24 @@
 - [ ] 通过打包后的 Desktop，在受控真实数据库上运行 Skill 引导的闭环；验证初始/最终列表成员和 counts 完全恢复。
 - [ ] 确认 help、`tools/list` 与 Skill 包含相同的三个能力，且没有抽取、高风险或占位操作。
 
-## 7. 父任务集成门禁
+## 7. 子任务 6：本地业务事件与桌面静默同步
+
+依赖：子任务 1 的真实认证业务 API、request id 传播与 MCP Reading 写入闭环。
+
+- [ ] Red：strict contracts 与真实 SQLite 服务测试覆盖 ready、entries/scope change、事务成功后发布、失败零事件和 sequence。
+- [ ] 实现经过现有 Bearer auth 的 SSE endpoint；Electron main 独占连接/token，并把已验证事件通过固定 IPC 发送给 Renderer。
+- [ ] 将事件流纳入 LocalServiceManager ready/interrupted 生命周期；断流、畸形 payload 或 sequence gap 显式中断并清理 sidecar，不自动重连或退化轮询。
+- [ ] Renderer 静默协调外部单篇/批量/范围状态变更：更新 counts/list/topbar，后台重读当前范围，保持正文、滚动和焦点且无成功 toast/loading。
+- [ ] 真实 MCP→业务 API→SQLite→SSE→Desktop 闭环与事件/本地响应竞态、范围切换、订阅窗口测试通过。
+
+## 8. 父任务集成门禁
 
 - [ ] 联合检查子任务 diff，确保 contracts 所有者唯一、没有跨包私有导入、没有重复的 tool/CLI 语义。
 - [ ] Modern `server/discover` 与 legacy `initialize` 对同一组顺序确定的三个 tool 通过兼容验证。
 - [ ] 使用临时 SQLite 的真实 MCP/CLI 闭环测试通过，counts 保持幂等。
 - [ ] 结构化生命周期/tool 日志通过正文、路径和内部 token 泄漏负向检查。
 - [ ] Desktop 配置事务、六种状态、左栏导航、手动崩溃恢复与退出清理在打包应用中通过。
+- [ ] 已打开 Desktop 能静默消费外部 MCP/CLI Reading 写入；当前文章、滚动与焦点保持，事件流失败显式可见。
 - [ ] `bun run --filter @agent-collab/contracts test`
 - [ ] `bun run --filter @agent-collab/contracts typecheck`
 - [ ] `bun run --filter @agent-collab/server test:run`
