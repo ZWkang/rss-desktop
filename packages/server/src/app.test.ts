@@ -116,6 +116,7 @@ describe('createApp', () => {
     expect(parsed.data.endpoints).toEqual([
       '/api',
       '/api/health',
+      '/api/events',
       '/api/feed-discovery',
       '/api/feeds',
       '/api/entries',
@@ -164,6 +165,7 @@ describe('createApp', () => {
     expect(response.status).toBe(200);
     expect(parsed.data.endpoints).toEqual([
       '/api/health',
+      '/api/events',
       '/api/feed-discovery',
       '/api/feeds',
       '/api/entries',

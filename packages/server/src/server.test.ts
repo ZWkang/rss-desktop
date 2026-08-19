@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import {
   advancedSearchStatusResponseSchema,
+  businessEventStreamFrameSchema,
   createFeedResponseSchema,
   duplicateGroupStatusResponseSchema,
   healthResponseSchema,
@@ -283,6 +284,44 @@ describe('startServer', () => {
     }
   });
 
+  test('keeps an authenticated business event stream open while idle beyond Bun default timeout', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'agent-collab-server-idle-events-'));
+    const localApiToken = 'idle-event-stream-token';
+    const runningServer = await startServer({ ...testConfig(directory), localApiToken });
+    const abortController = new AbortController();
+    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+    let idleRead: Promise<ReadableStreamReadResult<Uint8Array>> | undefined;
+
+    try {
+      const response = await fetch(new URL('/api/events', runningServer.server.url), {
+        headers: { authorization: `Bearer ${localApiToken}` },
+        signal: abortController.signal,
+      });
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-type')).toContain('text/event-stream');
+      if (response.body === null) throw new Error('Expected the business event response to have a body');
+
+      reader = response.body.getReader();
+      expect((await readSseFrame(reader)).kind).toBe('stream.ready');
+
+      idleRead = reader.read();
+      const outcome = await Promise.race([
+        idleRead.then((result) => ({ type: 'stream-read' as const, result })),
+        Bun.sleep(15_000).then(() => ({ type: 'idle-period-elapsed' as const })),
+      ]);
+
+      expect(outcome).toEqual({ type: 'idle-period-elapsed' });
+    } finally {
+      abortController.abort();
+      await reader?.cancel();
+      await runningServer.close();
+      rmSync(directory, { recursive: true, force: true });
+    }
+
+    if (idleRead === undefined) throw new Error('Expected an idle business event stream read');
+    expect(await idleRead).toMatchObject({ done: true });
+  }, 25_000);
+
   test('emits a structured sidecar readiness event with the assigned port', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'agent-collab-server-ready-'));
     const infoEntries: Array<{ message: string; fields?: LogFields }> = [];
@@ -460,6 +499,21 @@ async function waitFor(predicate: () => boolean): Promise<void> {
     if (Date.now() >= deadline) throw new Error('Timed out waiting for server state');
     await Bun.sleep(2);
   }
+}
+
+async function readSseFrame(reader: ReadableStreamDefaultReader<Uint8Array>) {
+  const decoder = new TextDecoder();
+  let buffered = '';
+  while (!buffered.includes('\n\n')) {
+    const chunk = await reader.read();
+    if (chunk.done) throw new Error('Business event stream ended before its ready frame');
+    buffered += decoder.decode(chunk.value, { stream: true }).replaceAll('\r\n', '\n');
+  }
+
+  const raw = buffered.slice(0, buffered.indexOf('\n\n'));
+  const dataLine = raw.split('\n').find((line) => line.startsWith('data:'));
+  if (dataLine === undefined) throw new Error(`Business event stream frame has no data field: ${raw}`);
+  return businessEventStreamFrameSchema.parse(JSON.parse(dataLine.slice('data:'.length).trimStart()));
 }
 
 const RSS_FIXTURE = `<?xml version="1.0" encoding="UTF-8"?>

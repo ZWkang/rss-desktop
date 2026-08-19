@@ -5,6 +5,7 @@ Object.defineProperty(window, 'agentCollab', {
   configurable: true,
   value: {
     platform: process.platform,
+    subscribeBusinessEvents: () => () => undefined,
   } satisfies AgentCollabDesktopBridge,
 });
 

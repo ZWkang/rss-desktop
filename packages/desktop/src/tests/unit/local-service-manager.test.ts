@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { feedListResponseSchema, healthResponseSchema } from '@agent-collab/contracts';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { createLocalServiceManager, type LocalServiceManager } from '@/local-service/manager';
 import { resolveLocalSidecarPaths } from '@/local-service/path';
@@ -166,4 +166,238 @@ describe('local service manager', () => {
         error: { stage: 'runtime' },
       });
   });
+
+  test('blocks readiness and terminates the sidecar when the required event response is not SSE', async () => {
+    const fixture = createEventStreamFixture('invalid-content-type');
+    manager = createLocalServiceManager({
+      runtimePath: SIDECAR_RUNTIME,
+      entrypointPath: fixture.entrypointPath,
+      databasePath: join(fixture.directory, 'rss-reader.sqlite'),
+      mediaCachePath: join(fixture.directory, 'media-cache'),
+      startupTimeoutMs: 5_000,
+      onProcessStarted: (pid) => {
+        fixture.pid = pid;
+      },
+    });
+
+    await expect(manager.start()).rejects.toThrow('text/event-stream');
+    expect(manager.getStatus()).toMatchObject({
+      status: 'failed',
+      error: { stage: 'event-stream' },
+    });
+    await expect.poll(() => fixture.isRunning()).toBe(false);
+  });
+
+  test('times out a stream that never sends ready and terminates the sidecar', async () => {
+    const fixture = createEventStreamFixture('never-ready');
+    manager = createLocalServiceManager({
+      runtimePath: SIDECAR_RUNTIME,
+      entrypointPath: fixture.entrypointPath,
+      databasePath: join(fixture.directory, 'rss-reader.sqlite'),
+      mediaCachePath: join(fixture.directory, 'media-cache'),
+      startupTimeoutMs: 50,
+      shutdownTimeoutMs: 100,
+      onProcessStarted: (pid) => {
+        fixture.pid = pid;
+      },
+    });
+
+    await expect(manager.start()).rejects.toThrow('business event stream');
+    expect(manager.getStatus()).toMatchObject({
+      status: 'failed',
+      error: { stage: 'event-stream', message: expect.stringContaining('Timed out') },
+    });
+    await expect.poll(() => fixture.isRunning()).toBe(false);
+  });
+
+  test('treats stop during the ready handshake as normal cancellation', async () => {
+    const fixture = createEventStreamFixture('never-ready');
+    manager = createLocalServiceManager({
+      runtimePath: SIDECAR_RUNTIME,
+      entrypointPath: fixture.entrypointPath,
+      databasePath: join(fixture.directory, 'rss-reader.sqlite'),
+      mediaCachePath: join(fixture.directory, 'media-cache'),
+      startupTimeoutMs: 5_000,
+      onProcessStarted: (pid) => {
+        fixture.pid = pid;
+      },
+    });
+
+    const starting = manager.start();
+    await expect.poll(() => fixture.eventStreamRequested()).toBe(true);
+    await manager.stop();
+    await expect(starting).resolves.toBeUndefined();
+
+    expect(manager.getStatus()).toEqual({ status: 'starting' });
+    await expect.poll(() => fixture.isRunning()).toBe(false);
+  });
+
+  test('enters interrupted and terminates the matching sidecar when a validated running stream ends', async () => {
+    const fixture = createEventStreamFixture('close-after-ready');
+    manager = createLocalServiceManager({
+      runtimePath: SIDECAR_RUNTIME,
+      entrypointPath: fixture.entrypointPath,
+      databasePath: join(fixture.directory, 'rss-reader.sqlite'),
+      mediaCachePath: join(fixture.directory, 'media-cache'),
+      startupTimeoutMs: 5_000,
+      onProcessStarted: (pid) => {
+        fixture.pid = pid;
+      },
+    });
+
+    await manager.start();
+    expect(manager.getStatus()).toEqual({ status: 'ready' });
+    await expect
+      .poll(() => manager?.getStatus())
+      .toMatchObject({
+        status: 'interrupted',
+        error: { stage: 'event-stream' },
+      });
+    await expect.poll(() => fixture.isRunning()).toBe(false);
+  });
+
+  test('interrupts and terminates the sidecar when a running stream skips a sequence', async () => {
+    const fixture = createEventStreamFixture('sequence-gap');
+    const listener = vi.fn();
+    manager = createLocalServiceManager({
+      runtimePath: SIDECAR_RUNTIME,
+      entrypointPath: fixture.entrypointPath,
+      databasePath: join(fixture.directory, 'rss-reader.sqlite'),
+      mediaCachePath: join(fixture.directory, 'media-cache'),
+      startupTimeoutMs: 5_000,
+      onProcessStarted: (pid) => {
+        fixture.pid = pid;
+      },
+    });
+    manager.subscribeBusinessEvents(listener);
+
+    await manager.start();
+    await expect
+      .poll(() => manager?.getStatus())
+      .toMatchObject({
+        status: 'interrupted',
+        error: { stage: 'event-stream', message: expect.stringContaining('sequence') },
+      });
+    expect(listener).not.toHaveBeenCalled();
+    await expect.poll(() => fixture.isRunning()).toBe(false);
+  });
+
+  test('force-kills a sidecar that ignores SIGTERM after a running stream fails', async () => {
+    const fixture = createEventStreamFixture('sequence-gap-ignore-sigterm');
+    manager = createLocalServiceManager({
+      runtimePath: SIDECAR_RUNTIME,
+      entrypointPath: fixture.entrypointPath,
+      databasePath: join(fixture.directory, 'rss-reader.sqlite'),
+      mediaCachePath: join(fixture.directory, 'media-cache'),
+      startupTimeoutMs: 5_000,
+      shutdownTimeoutMs: 50,
+      onProcessStarted: (pid) => {
+        fixture.pid = pid;
+      },
+    });
+
+    await manager.start();
+    await expect
+      .poll(() => manager?.getStatus())
+      .toMatchObject({ status: 'interrupted', error: { stage: 'event-stream' } });
+    await expect.poll(() => fixture.isRunning()).toBe(false);
+    expect(manager.getStatus()).toMatchObject({
+      status: 'interrupted',
+      error: { message: expect.stringContaining('forced SIGKILL') },
+    });
+  });
+
+  test('aborts the event stream during normal stop without reporting an interruption', async () => {
+    const fixture = createEventStreamFixture('stay-open');
+    manager = createLocalServiceManager({
+      runtimePath: SIDECAR_RUNTIME,
+      entrypointPath: fixture.entrypointPath,
+      databasePath: join(fixture.directory, 'rss-reader.sqlite'),
+      mediaCachePath: join(fixture.directory, 'media-cache'),
+      startupTimeoutMs: 5_000,
+      onProcessStarted: (pid) => {
+        fixture.pid = pid;
+      },
+    });
+
+    await manager.start();
+    await manager.stop();
+
+    expect(manager.getStatus()).toEqual({ status: 'starting' });
+    await expect.poll(() => fixture.isRunning()).toBe(false);
+  });
 });
+
+function createEventStreamFixture(
+  mode:
+    | 'invalid-content-type'
+    | 'never-ready'
+    | 'close-after-ready'
+    | 'sequence-gap'
+    | 'sequence-gap-ignore-sigterm'
+    | 'stay-open',
+) {
+  testDirectory = mkdtempSync(join(tmpdir(), 'agent-collab-event-stream-fixture-'));
+  const entrypointPath = join(testDirectory, 'event-stream-sidecar.js');
+  const eventStreamMarkerPath = join(testDirectory, 'event-stream-requested');
+  let pid: number | undefined;
+  writeFileSync(
+    entrypointPath,
+    `const mode = ${JSON.stringify(mode)};
+const eventStreamMarkerPath = ${JSON.stringify(eventStreamMarkerPath)};
+const { writeFileSync } = require('node:fs');
+const encoder = new TextEncoder();
+const server = Bun.serve({
+  hostname: '127.0.0.1',
+  port: 0,
+  fetch(request) {
+    const path = new URL(request.url).pathname;
+    if (path === '/api/health') {
+      return Response.json({ success: true, data: { status: 'ok', serviceName: 'fixture', serviceVersion: '1.0.0', environment: 'production', uptimeMs: 1, timestampMs: Date.now(), requestId: 'fixture-health' } });
+    }
+    if (path === '/api/events') {
+      writeFileSync(eventStreamMarkerPath, 'requested');
+      if (mode === 'invalid-content-type') return Response.json({ error: 'not-sse' });
+      const body = new ReadableStream({
+        start(controller) {
+          if (mode === 'never-ready') return;
+          const ready = { version: 1, kind: 'stream.ready', eventId: 'ready-1', sequence: 1, occurredAtMs: Date.now(), connectionId: 'connection-1' };
+          controller.enqueue(encoder.encode('event: business-event\\ndata: ' + JSON.stringify(ready) + '\\nid: ready-1\\n\\n'));
+          if (mode === 'close-after-ready') setTimeout(() => controller.close(), 100);
+          if (mode === 'sequence-gap' || mode === 'sequence-gap-ignore-sigterm') setTimeout(() => {
+            const event = { version: 1, kind: 'reading.entries-changed', eventId: 'event-3', sequence: 3, occurredAtMs: Date.now(), requestId: 'gap-request', change: { type: 'entry', entryId: 'entry-1', command: 'mark-read', result: { state: { entryId: 'entry-1', isRead: true, readAtMs: Date.now(), isStarred: false, starredAtMs: null, isSavedForLater: false, savedForLaterAtMs: null, isArchived: false, archivedAtMs: null }, counts: { inbox: 1, unread: 0, favorite: 0, later: 0, archive: 0 } } } };
+            controller.enqueue(encoder.encode('event: business-event\\ndata: ' + JSON.stringify(event) + '\\nid: event-3\\n\\n'));
+          }, 100);
+        },
+      });
+      return new Response(body, { headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' } });
+    }
+    return new Response('Not found', { status: 404 });
+  },
+});
+process.stdout.write(JSON.stringify({ type: 'sidecar-ready', protocolVersion: 1, host: '127.0.0.1', port: server.port, pid: process.pid, serviceName: 'fixture', serviceVersion: '1.0.0' }) + '\\n');
+process.on('SIGTERM', () => {
+  if (mode === 'sequence-gap-ignore-sigterm') return;
+  server.stop(true);
+  process.exit(0);
+});
+`,
+  );
+  return {
+    directory: testDirectory,
+    entrypointPath,
+    eventStreamRequested: () => existsSync(eventStreamMarkerPath),
+    isRunning: () => {
+      if (pid === undefined) return false;
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    set pid(value: number | undefined) {
+      pid = value;
+    },
+  };
+}

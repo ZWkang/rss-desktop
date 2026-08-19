@@ -66,6 +66,7 @@ export function createApp(options: CreateAppOptions): App {
         endpoints: [
           '/api',
           '/api/health',
+          '/api/events',
           '/api/feed-discovery',
           '/api/feeds',
           '/api/entries',

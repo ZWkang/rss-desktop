@@ -4,6 +4,7 @@ import {
   type AppMetadata,
   type AdvancedSearchHit,
   type AdvancedSearchStatus,
+  type BusinessEvent,
   type CanonicalEntryQueryV1,
   type EntryContentDetail,
   type EntrySearchRetrieval,
@@ -18,6 +19,7 @@ import {
   type ReadingCounts,
   type ReadingEntry,
   type ReadingEntryCommand,
+  type EntryReadingState,
   type RefreshFeedResponse,
   type ReadingScope,
   type ReadingScopeCommandScope,
@@ -60,6 +62,7 @@ import {
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -82,6 +85,7 @@ import {
   refreshFeed,
 } from '@/actions/feed';
 import { ContentActionError, extractEntryContent, getEntryContent } from '@/actions/content';
+import { subscribeBusinessEvents } from '@/actions/business-events';
 import {
   createFolder,
   deleteFolder,
@@ -328,6 +332,9 @@ export default function FeedWorkspace({
   const [isRebuildingSearch, setIsRebuildingSearch] = useState(false);
   const [activeTagIds, setActiveTagIds] = useState<string[]>([]);
   const [entries, setEntries] = useState<ReadingEntry[]>([]);
+  const [businessEventStateOverrides, setBusinessEventStateOverrides] = useState<Map<string, EntryReadingState>>(
+    () => new Map(),
+  );
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [openedEntry, setOpenedEntry] = useState<ReadingEntry | null>(null);
   const [readingCounts, setReadingCounts] = useState<ReadingCounts | null>(null);
@@ -389,6 +396,8 @@ export default function FeedWorkspace({
   const feedUnreadCountsRequestVersion = useRef(0);
   const folderUnreadCountsRequestVersion = useRef(0);
   const readingListVersion = useRef(0);
+  const businessEventSequenceRef = useRef(0);
+  const businessEventIdsRef = useRef(new Set<string>());
   const entryListOwnershipVersionRef = useRef(0);
   const searchStatusRequestVersion = useRef(0);
   const searchStatusRef = useRef<AdvancedSearchStatus | null>(null);
@@ -520,6 +529,183 @@ export default function FeedWorkspace({
     feedsRef.current = nextFeeds;
     setFeeds(nextFeeds);
   };
+
+  const silentReloadCurrentFacts = async (): Promise<void> => {
+    if (serviceStatus.status !== 'ready') return;
+    const contextVersion = readingContextVersion.current;
+    const listVersion = ++readingListVersion.current;
+    setIsLoadingMore(false);
+    const selectedWorkspace = selection;
+    const selectedTagIds = [...activeTagIds];
+    const countsRequestVersion = ++readingCountsRequestVersion.current;
+    const listRequest: Promise<
+      | { kind: 'reading'; entries: ReadingEntry[]; nextCursor: string | null }
+      | { kind: 'search'; entries: ReadingEntry[]; hits: AdvancedSearchHit[]; nextCursor: string | null }
+      | null
+    > = isReadingSelection(selectedWorkspace)
+      ? listReadingEntries({
+          scope: readingScopeFor(selectedWorkspace),
+          limit: ENTRY_PAGE_LIMIT,
+          ...(selectedTagIds.length === 0 ? {} : { tagIds: selectedTagIds }),
+        }).then((page) => ({ kind: 'reading' as const, ...page }))
+      : selectedWorkspace.kind === 'search'
+        ? queryEntries(advancedEntryQuery(selectedWorkspace.query, selectedWorkspace.retrieval, selectedTagIds)).then(
+            (page) => ({
+              kind: 'search' as const,
+              entries: page.hits.map((hit) => hit.entry),
+              hits: page.hits,
+              nextCursor: page.nextCursor,
+            }),
+          )
+        : selectedWorkspace.kind === 'saved-search'
+          ? executeSavedSearch(selectedWorkspace.savedSearch, {
+              limit: selectedWorkspace.savedSearch.query.limit,
+            }).then((page) => ({
+              kind: 'search' as const,
+              entries: page.hits.map((hit) => hit.entry),
+              hits: page.hits,
+              nextCursor: page.nextCursor,
+            }))
+          : Promise.resolve(null);
+
+    const countsRequest = getReadingCounts();
+    const [listResult, countsResult] = await Promise.allSettled([listRequest, countsRequest]);
+    if (readingContextVersion.current !== contextVersion || readingListVersion.current !== listVersion) return;
+
+    if (listResult.status === 'fulfilled' && listResult.value !== null) {
+      const page = listResult.value;
+      replaceEntries(page.entries);
+      setNextCursor(page.nextCursor);
+      setEntriesError(null);
+      if (page.kind === 'search') {
+        setSearchHits(new Map(page.hits.map((hit) => [hit.entry.entry.id, hit])));
+      } else {
+        setSearchHits(new Map());
+      }
+      const confirmedOpened =
+        openedEntryRef.current === null
+          ? undefined
+          : page.entries.find((item) => item.entry.id === openedEntryRef.current?.entry.id);
+      if (confirmedOpened !== undefined) {
+        setOpenedEntry((current) =>
+          current?.entry.id === confirmedOpened.entry.id ? { ...current, state: confirmedOpened.state } : current,
+        );
+      }
+      const pageEntryIds = new Set(page.entries.map((item) => item.entry.id));
+      setSelectedEntryIds((current) => new Set([...current].filter((entryId) => pageEntryIds.has(entryId))));
+    } else if (listResult.status === 'rejected') {
+      setEntriesError({
+        ...toErrorNotice(listResult.reason, '同步阅读数据失败'),
+        title: '同步阅读数据失败',
+      });
+    }
+    setIsLoadingEntries(false);
+
+    if (countsResult.status === 'fulfilled' && readingCountsRequestVersion.current === countsRequestVersion) {
+      setReadingCounts(countsResult.value);
+      setReadingCountsError(null);
+    } else if (countsResult.status === 'rejected' && readingCountsRequestVersion.current === countsRequestVersion) {
+      setReadingCountsError(toErrorNotice(countsResult.reason, '同步阅读计数失败'));
+    }
+  };
+
+  const reconcileBusinessEvent = useEffectEvent((event: BusinessEvent): void => {
+    if (businessEventIdsRef.current.has(event.eventId) || event.sequence <= businessEventSequenceRef.current) return;
+    if (businessEventSequenceRef.current !== 0 && event.sequence !== businessEventSequenceRef.current + 1) {
+      setEntriesError({
+        kind: 'error',
+        title: '实时同步序列中断',
+        description: `期望事件 ${businessEventSequenceRef.current + 1}，实际收到 ${event.sequence}。`,
+      });
+      return;
+    }
+    businessEventIdsRef.current.add(event.eventId);
+    businessEventSequenceRef.current = event.sequence;
+    readingMutationRequestVersion.current += 1;
+    readingCountsRequestVersion.current += 1;
+    setReadingCounts(event.change.result.counts);
+    setReadingCountsError(null);
+
+    if (event.kind === 'reading.entries-changed') {
+      const states = event.change.type === 'entry' ? [event.change.result.state] : event.change.result.items;
+      const statesByEntryId = new Map(states.map((state) => [state.entryId, state]));
+      if (selection.kind === 'duplicates') {
+        setBusinessEventStateOverrides((current) => {
+          const next = new Map(current);
+          for (const state of states) next.set(state.entryId, state);
+          return next;
+        });
+      }
+      const openedState =
+        openedEntryRef.current === null ? undefined : statesByEntryId.get(openedEntryRef.current.entry.id);
+      if (openedEntryRef.current !== null && openedState !== undefined) {
+        openedEntryRef.current = { ...openedEntryRef.current, state: openedState };
+      }
+      setOpenedEntry((current) => {
+        if (current === null) return null;
+        const state = statesByEntryId.get(current.entry.id);
+        return state === undefined ? current : { ...current, state };
+      });
+      setEntries((current) => {
+        if (selection.kind === 'duplicates') {
+          let next = current.map((item) => {
+            const state = statesByEntryId.get(item.entry.id);
+            return state === undefined ? item : { ...item, state };
+          });
+          const opened = openedEntryRef.current;
+          if (opened !== null && statesByEntryId.has(opened.entry.id)) {
+            next = upsertReadingEntry(next, opened, selection);
+          }
+          return next;
+        }
+        if (!isReadingSelection(selection)) {
+          return current.map((item) => {
+            const state = statesByEntryId.get(item.entry.id);
+            return state === undefined ? item : { ...item, state };
+          });
+        }
+        let next = current;
+        for (const state of statesByEntryId.values()) {
+          const existing = next.find((item) => item.entry.id === state.entryId);
+          if (existing === undefined) continue;
+          const updated = { ...existing, state };
+          next = entryMatchesReadingSelection(updated, selection)
+            ? upsertReadingEntry(next, updated, selection)
+            : next.filter((item) => item.entry.id !== state.entryId);
+        }
+        return next;
+      });
+      setSelectedEntryIds((current) => {
+        const next = new Set(current);
+        for (const state of states) {
+          const existing = entries.find((item) => item.entry.id === state.entryId);
+          if (existing !== undefined && !entryMatchesReadingSelection({ ...existing, state }, selection)) {
+            next.delete(state.entryId);
+          }
+        }
+        return next;
+      });
+    } else {
+      const opened = openedEntryRef.current;
+      if (
+        opened !== null &&
+        entryWasAffectedByScopeCommand(opened, event.change.scope, feedsRef.current, foldersRef.current)
+      ) {
+        const updated = {
+          ...opened,
+          state: { ...opened.state, isRead: true, readAtMs: event.change.committedAtMs },
+        };
+        openedEntryRef.current = updated;
+        setOpenedEntry((current) => (current?.entry.id === updated.entry.id ? updated : current));
+      }
+    }
+
+    void silentReloadCurrentFacts();
+    void refreshFeedUnreadCounts(feedsRef.current);
+    void refreshFolderUnreadCounts(foldersRef.current);
+  });
+
+  useEffect(() => subscribeBusinessEvents((event) => reconcileBusinessEvent(event)), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -1181,6 +1367,7 @@ export default function FeedWorkspace({
     setOpenedEntry(null);
     setReadingCommandFailure(null);
     setBatchCommandNotice(null);
+    setBusinessEventStateOverrides(new Map());
     setSelectedEntryIds(new Set());
     setIsLoadingMore(false);
     if (isEntryListSelection(nextSelection) || nextSelection.kind === 'duplicates') {
@@ -1271,27 +1458,32 @@ export default function FeedWorkspace({
     setBatchCommandNotice(null);
     try {
       const result = await commandReadingBatch({ entryIds, command });
-      applyReadingMutationCounts(result.counts, mutationVersion);
-      void refreshFeedUnreadCounts(feedsRef.current);
-      void refreshFolderUnreadCounts(foldersRef.current);
+      const responseIsCurrent = readingMutationRequestVersion.current === mutationVersion;
+      if (responseIsCurrent) {
+        applyReadingMutationCounts(result.counts, mutationVersion);
+        void refreshFeedUnreadCounts(feedsRef.current);
+        void refreshFolderUnreadCounts(foldersRef.current);
+      }
       if (readingContextVersion.current !== contextVersion) {
         setEntriesVersion((current) => current + 1);
         return;
       }
       const statesByEntryId = new Map(result.items.map((state) => [state.entryId, state]));
-      setOpenedEntry((current) => {
-        if (current === null) return null;
-        const state = statesByEntryId.get(current.entry.id);
-        return state === undefined ? current : { ...current, state };
-      });
-      setEntries((current) =>
-        current
-          .map((item) => {
-            const state = statesByEntryId.get(item.entry.id);
-            return state === undefined ? item : { ...item, state };
-          })
-          .filter((item) => entryMatchesReadingSelection(item, selection)),
-      );
+      if (responseIsCurrent) {
+        setOpenedEntry((current) => {
+          if (current === null) return null;
+          const state = statesByEntryId.get(current.entry.id);
+          return state === undefined ? current : { ...current, state };
+        });
+        setEntries((current) =>
+          current
+            .map((item) => {
+              const state = statesByEntryId.get(item.entry.id);
+              return state === undefined ? item : { ...item, state };
+            })
+            .filter((item) => entryMatchesReadingSelection(item, selection)),
+        );
+      }
       setSelectedEntryIds((current) => {
         const next = new Set(current);
         for (const entryId of statesByEntryId.keys()) next.delete(entryId);
@@ -1299,7 +1491,12 @@ export default function FeedWorkspace({
       });
       toast.success(`已更新 ${result.affectedCount} 篇条目`, { description: '列表与计数已按服务端确认结果更新。' });
     } catch (error) {
-      if (readingContextVersion.current !== contextVersion) return;
+      if (
+        readingContextVersion.current !== contextVersion ||
+        readingMutationRequestVersion.current !== mutationVersion
+      ) {
+        return;
+      }
       setBatchCommandNotice(toErrorNotice(error, '批量操作失败'));
     } finally {
       setIsBatchCommandPending(false);
@@ -1315,12 +1512,19 @@ export default function FeedWorkspace({
     setReadingCommandFailure(null);
     try {
       const result = await commandReadingEntry(target.entry.id, { command });
-      applyReadingMutationCounts(result.counts, mutationVersion);
-      void refreshFeedUnreadCounts(feedsRef.current);
-      void refreshFolderUnreadCounts(foldersRef.current);
+      const responseIsCurrent = readingMutationRequestVersion.current === mutationVersion;
+      if (responseIsCurrent) {
+        applyReadingMutationCounts(result.counts, mutationVersion);
+        void refreshFeedUnreadCounts(feedsRef.current);
+        void refreshFolderUnreadCounts(foldersRef.current);
+      }
       if (readingContextVersion.current !== contextVersion) {
         setEntriesVersion((current) => current + 1);
         return false;
+      }
+      if (!responseIsCurrent) {
+        if (command !== 'mark-read' || openedEntryRef.current?.entry.id !== target.entry.id) return true;
+        return openedEntryRef.current.state.isRead;
       }
       const updated = { ...target, state: result.state };
       const remainsInCurrentScope = entryMatchesReadingSelection(updated, selection);
@@ -1349,7 +1553,12 @@ export default function FeedWorkspace({
       });
       return true;
     } catch (error) {
-      if (readingContextVersion.current !== contextVersion) return false;
+      if (
+        readingContextVersion.current !== contextVersion ||
+        readingMutationRequestVersion.current !== mutationVersion
+      ) {
+        return false;
+      }
       setReadingCommandFailure({
         ...toErrorNotice(error, `${readingCommandLabel(command)}失败`),
         command,
@@ -1371,6 +1580,7 @@ export default function FeedWorkspace({
         }
       : null;
     setBackgroundPositionFailure(null);
+    openedEntryRef.current = target;
     setOpenedEntry(target);
     setReadingCommandFailure(null);
     void runReadingCommand(target, 'mark-read');
@@ -1419,6 +1629,7 @@ export default function FeedWorkspace({
   };
 
   const reloadWorkspaceFacts = async (): Promise<WorkspaceFactsReloadResult> => {
+    const countsRequestVersion = ++readingCountsRequestVersion.current;
     const [feedResult, folderResult, countsResult] = await Promise.allSettled([
       listFeeds(),
       listFolders(),
@@ -1448,11 +1659,11 @@ export default function FeedWorkspace({
       );
     }
 
-    if (countsResult.status === 'fulfilled') {
-      readingCountsRequestVersion.current += 1;
+    const readingCountsReloaded = readingCountsRequestVersion.current !== countsRequestVersion;
+    if (countsResult.status === 'fulfilled' && readingCountsRequestVersion.current === countsRequestVersion) {
       setReadingCounts(countsResult.value);
       setReadingCountsError(null);
-    } else {
+    } else if (countsResult.status === 'rejected' && readingCountsRequestVersion.current === countsRequestVersion) {
       setReadingCountsError(toErrorNotice(countsResult.reason, '读取阅读计数失败'));
     }
 
@@ -1482,7 +1693,7 @@ export default function FeedWorkspace({
       feedUnreadCounts: feedUnreadCountsReloaded,
       folders: folderResult.status === 'fulfilled',
       folderUnreadCounts: folderUnreadCountsReloaded,
-      readingCounts: countsResult.status === 'fulfilled',
+      readingCounts: readingCountsReloaded || countsResult.status === 'fulfilled',
     };
   };
 
@@ -1862,6 +2073,7 @@ export default function FeedWorkspace({
                   className="rounded-none border-0 border-r bg-background"
                   onOpenEntry={handleOpenEntry}
                   readingEntryOverrides={duplicateReadingEntriesById}
+                  readingStateOverrides={businessEventStateOverrides}
                 />
                 {articlePane}
               </>
@@ -2268,6 +2480,27 @@ function entryMatchesReadingSelection(entry: ReadingEntry, selection: WorkspaceS
   if (selection.kind === 'archive') return entry.state.isArchived;
   if (entry.state.isArchived) return false;
   return selection.kind !== 'unread' || !entry.state.isRead;
+}
+
+function entryWasAffectedByScopeCommand(
+  entry: ReadingEntry,
+  scope: ReadingScopeCommandScope,
+  feeds: Feed[],
+  folders: Folder[],
+): boolean {
+  if (entry.state.isRead || entry.state.isArchived) return false;
+  if (scope.kind === 'inbox' || scope.kind === 'unread') return true;
+  if (scope.kind === 'feed') return entry.entry.feedId === scope.feedId;
+
+  const feed = feeds.find((candidate) => candidate.id === entry.entry.feedId);
+  if (feed?.folderId === null || feed?.folderId === undefined) return false;
+  const foldersById = new Map(folders.map((folder) => [folder.id, folder]));
+  let folderId: string | null = feed.folderId;
+  while (folderId !== null) {
+    if (folderId === scope.folderId) return true;
+    folderId = foldersById.get(folderId)?.parentId ?? null;
+  }
+  return false;
 }
 
 function AppTitlebar({
@@ -3162,7 +3395,7 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
                   <button
                     aria-current={isSelected ? 'true' : undefined}
                     aria-label={`阅读条目 ${entry.title}`}
-                    className="min-w-0 flex-1 px-4 py-4 text-left"
+                    className="entry-list-item-content min-w-0 flex-1 text-left"
                     onClick={() => props.onSelectEntry(item)}
                     type="button"
                   >
@@ -3699,7 +3932,7 @@ function ArticlePane(props: ArticlePaneProps): ReactElement {
             viewportProps={{ 'data-testid': 'article-scroll', onScroll: handleArticleScroll }}
           >
             <article
-              className="mx-auto max-w-[640px] px-12 pb-24 pt-12"
+              className="reader-content-card mx-auto max-w-[640px]"
               onClick={handleArticleClick}
               onErrorCapture={handleArticleImageError}
               onLoadCapture={handleArticleImageLoad}
@@ -3905,7 +4138,7 @@ function SourceListPane({
                 aria-current={isSelected ? 'true' : undefined}
                 aria-label={`管理来源 ${feed.title}`}
                 className={cn(
-                  'source-list-item flex w-full items-start gap-3 border-b px-5 py-4 text-left transition-colors',
+                  'source-list-item flex w-full items-start gap-3 border-b text-left transition-colors',
                   isSelected ? 'bg-accent' : 'hover:bg-secondary/70',
                 )}
                 key={feed.id}

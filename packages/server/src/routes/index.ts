@@ -4,6 +4,7 @@ import { Hono } from 'hono';
 import { createHealthRoutes } from './health';
 import { createEntryContentRoutes } from './content';
 import { createEntryRoutes } from './entries';
+import { createBusinessEventRoutes } from './events';
 import { createFeedDiscoveryRoutes } from './feed-discovery';
 import { createFeedRoutes } from './feeds';
 import { createFeedFolderRoutes, createFolderRoutes } from './folders';
@@ -66,6 +67,7 @@ export function createApiRoutes(
         serviceVersion: config.serviceVersion,
         endpoints: [
           '/api/health',
+          '/api/events',
           '/api/feed-discovery',
           '/api/feeds',
           '/api/entries',
@@ -136,6 +138,7 @@ export function createApiRoutes(
     return context.json(response);
   });
   routes.route('/health', createHealthRoutes(config));
+  routes.route('/events', createBusinessEventRoutes(readingService.eventBus));
   routes.route('/feed-discovery', createFeedDiscoveryRoutes(feedDiscoveryService));
   routes.route('/feeds', createFeedRoutes(feedService));
   routes.route('/feeds', createFeedFolderRoutes(folderService));

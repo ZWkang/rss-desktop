@@ -30,6 +30,7 @@ export type ArticleTopbarProps = {
 };
 
 type IconButtonSpec = {
+  slot: 'read' | 'starred' | 'later' | 'archived';
   command: ReadingEntryCommand['command'];
   ariaLabel: string;
   tooltip: string;
@@ -54,6 +55,7 @@ export function ArticleTopbar(props: ArticleTopbarProps): ReactElement {
   // Tooltip (title attr) reflects the current state.
   const iconButtons: IconButtonSpec[] = [
     {
+      slot: 'read',
       command: state.isRead ? 'mark-unread' : 'mark-read',
       ariaLabel: state.isRead ? '标记未读' : '标记已读',
       tooltip: state.isRead ? '已读 · U' : '标记已读 · U',
@@ -61,6 +63,7 @@ export function ArticleTopbar(props: ArticleTopbarProps): ReactElement {
       active: false,
     },
     {
+      slot: 'starred',
       command: state.isStarred ? 'unstar' : 'star',
       ariaLabel: state.isStarred ? '取消收藏' : '收藏',
       tooltip: state.isStarred ? '已收藏 · S' : '收藏 · S',
@@ -68,6 +71,7 @@ export function ArticleTopbar(props: ArticleTopbarProps): ReactElement {
       active: state.isStarred,
     },
     {
+      slot: 'later',
       command: state.isSavedForLater ? 'remove-from-later' : 'save-for-later',
       ariaLabel: state.isSavedForLater ? '移出稍后读' : '稍后读',
       tooltip: state.isSavedForLater ? '已加入稍后读 · L' : '稍后读 · L',
@@ -75,6 +79,7 @@ export function ArticleTopbar(props: ArticleTopbarProps): ReactElement {
       active: state.isSavedForLater,
     },
     {
+      slot: 'archived',
       command: state.isArchived ? 'unarchive' : 'archive',
       ariaLabel: state.isArchived ? '取消归档' : '归档',
       tooltip: state.isArchived ? '已归档 · E' : '归档 · E',
@@ -152,7 +157,7 @@ export function ArticleTopbar(props: ArticleTopbarProps): ReactElement {
             aria-pressed={spec.active}
             className={cn(spec.active && 'text-primary', props.isCommandPending && 'pointer-events-none opacity-60')}
             disabled={props.isCommandPending}
-            key={spec.ariaLabel}
+            key={spec.slot}
             onClick={() => props.onCommand(spec.command)}
             size="icon-sm"
             title={spec.tooltip}

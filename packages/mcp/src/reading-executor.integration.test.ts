@@ -8,7 +8,9 @@ import {
   agentListUnreadEntriesResultSchema,
   agentMarkEntryReadResultSchema,
   agentMarkEntryUnreadResultSchema,
+  businessEventStreamFrameSchema,
   createFeedResponseSchema,
+  type BusinessEventStreamFrame,
 } from '@agent-collab/contracts';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { startServer } from '@agent-collab/server/server';
@@ -24,9 +26,14 @@ let businessServer: Awaited<ReturnType<typeof startServer>> | undefined;
 let mcpServer: Bun.Server<undefined> | undefined;
 let mcpClient: Client | undefined;
 let closeMcpHandler: (() => Promise<void>) | undefined;
+let businessEventReader: ReturnType<typeof createBusinessEventReader> | undefined;
 let temporaryDirectory: string | undefined;
 
 afterEach(async () => {
+  if (businessEventReader !== undefined) {
+    await businessEventReader.cancel();
+    businessEventReader = undefined;
+  }
   if (mcpClient !== undefined) {
     await mcpClient.close();
     mcpClient = undefined;
@@ -118,6 +125,18 @@ describe('Reading tool executor over the real business API', () => {
       { versionNegotiation: { mode: { pin: '2026-07-28' } } },
     );
     await mcpClient.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${mcpServer.port}/mcp`)));
+
+    const businessEventAbort = new AbortController();
+    const eventResponse = await fetch(`${businessOrigin}/api/events`, {
+      headers: { authorization: `Bearer ${token}` },
+      signal: businessEventAbort.signal,
+    });
+    expect(eventResponse.status).toBe(200);
+    expect(eventResponse.headers.get('content-type')).toContain('text/event-stream');
+    if (eventResponse.body === null) throw new Error('Expected the authenticated business event stream body');
+    businessEventReader = createBusinessEventReader(eventResponse.body, () => businessEventAbort.abort());
+    const readyEvent = await businessEventReader.next();
+    expect(readyEvent).toMatchObject({ kind: 'stream.ready', sequence: 1 });
 
     const initial = agentListUnreadEntriesResultSchema.parse(
       (
@@ -233,7 +252,19 @@ describe('Reading tool executor over the real business API', () => {
       ).structuredContent,
     );
     expect(firstRead).toMatchObject({ success: true, data: { state: { isRead: true }, counts: { unread: 1 } } });
+    const firstReadEvent = await businessEventReader.next();
+    expect(firstReadEvent).toMatchObject({
+      kind: 'reading.entries-changed',
+      sequence: 2,
+      change: { type: 'entry', entryId: targetId, command: 'mark-read', result: { state: { isRead: true } } },
+    });
     expect(repeatedRead).toEqual(firstRead);
+    const repeatedReadEvent = await businessEventReader.next();
+    expect(repeatedReadEvent).toMatchObject({
+      kind: 'reading.entries-changed',
+      sequence: 3,
+      change: { type: 'entry', entryId: targetId, command: 'mark-read', result: { state: { isRead: true } } },
+    });
 
     const afterRead = agentListUnreadEntriesResultSchema.parse(
       (
@@ -264,7 +295,21 @@ describe('Reading tool executor over the real business API', () => {
       ).structuredContent,
     );
     expect(firstUnread).toMatchObject({ success: true, data: { state: { isRead: false }, counts: { unread: 2 } } });
+    const firstUnreadEvent = await businessEventReader.next();
+    expect(firstUnreadEvent).toMatchObject({
+      kind: 'reading.entries-changed',
+      sequence: 4,
+      change: { type: 'entry', entryId: targetId, command: 'mark-unread', result: { state: { isRead: false } } },
+    });
     expect(repeatedUnread).toEqual(firstUnread);
+    const repeatedUnreadEvent = await businessEventReader.next();
+    expect(repeatedUnreadEvent).toMatchObject({
+      kind: 'reading.entries-changed',
+      sequence: 5,
+      change: { type: 'entry', entryId: targetId, command: 'mark-unread', result: { state: { isRead: false } } },
+    });
+    await businessEventReader.cancel();
+    businessEventReader = undefined;
 
     const restored = agentListUnreadEntriesResultSchema.parse(
       (
@@ -351,4 +396,38 @@ function readSnapshotCount(databasePath: string): number {
   } finally {
     database.close();
   }
+}
+
+function createBusinessEventReader(body: ReadableStream<Uint8Array>, abort = (): void => {}) {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffered = '';
+  return {
+    async next(): Promise<BusinessEventStreamFrame> {
+      while (!buffered.includes('\n\n')) {
+        const chunk = await reader.read();
+        if (chunk.done) throw new Error('Business event stream ended before the next frame');
+        buffered += decoder.decode(chunk.value, { stream: true }).replaceAll('\r\n', '\n');
+      }
+      const boundary = buffered.indexOf('\n\n');
+      const block = buffered.slice(0, boundary);
+      buffered = buffered.slice(boundary + 2);
+      const fields = new Map(
+        block.split('\n').map((line) => {
+          const separator = line.indexOf(':');
+          return [line.slice(0, separator), line.slice(separator + 1).trimStart()] as const;
+        }),
+      );
+      const data = fields.get('data');
+      const id = fields.get('id');
+      if (data === undefined || id === undefined) throw new Error(`Incomplete business event SSE frame: ${block}`);
+      const frame = businessEventStreamFrameSchema.parse(JSON.parse(data));
+      expect(id).toBe(frame.eventId);
+      return frame;
+    },
+    cancel: async () => {
+      abort();
+      await reader.cancel();
+    },
+  };
 }

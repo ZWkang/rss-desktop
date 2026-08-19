@@ -1,4 +1,5 @@
 import {
+  agentRequestIdSchema,
   readingAnchorWindowQuerySchema,
   readingBatchCommandRequestSchema,
   readingEntriesQuerySchema,
@@ -30,6 +31,7 @@ import {
 } from '@agent-collab/contracts';
 
 import { ReadingRepositoryError, type ReadingRepository } from '../db/reading-repository';
+import { createBusinessEventBus, type BusinessEventBus } from '../events/business-event-bus';
 
 export type ReadingServiceErrorCode =
   'ENTRY_NOT_FOUND' | 'FEED_NOT_FOUND' | 'FOLDER_NOT_FOUND' | 'INVALID_REQUEST' | 'TAG_NOT_FOUND';
@@ -46,13 +48,24 @@ export class ReadingServiceError extends Error {
 }
 
 export type ReadingService = {
+  eventBus: BusinessEventBus;
   listEntries: (query: ReadingEntriesQuery) => ReadingEntriesResponse['data'];
   getCounts: () => ReadingCounts;
-  command: (entryId: string, request: ReadingEntryCommand) => ReadingEntryCommandResponse['data'];
-  commandBatch: (request: ReadingBatchCommandRequest) => ReadingBatchCommandResponse['data'];
+  command: (
+    entryId: string,
+    request: ReadingEntryCommand,
+    context: ReadingMutationContext,
+  ) => ReadingEntryCommandResponse['data'];
+  commandBatch: (
+    request: ReadingBatchCommandRequest,
+    context: ReadingMutationContext,
+  ) => ReadingBatchCommandResponse['data'];
   getScopeUnreadCount: (scope: ReadingScopeCommandScope) => ReadingScopeUnreadCountResponse['data'];
   previewScopeCommand: (request: ReadingScopeCommandRequest) => ReadingScopeCommandPreviewResponse['data'];
-  commandScope: (request: ReadingScopeCommandRequest) => ReadingScopeCommandResponse['data'];
+  commandScope: (
+    request: ReadingScopeCommandRequest,
+    context: ReadingMutationContext,
+  ) => ReadingScopeCommandResponse['data'];
   getEntryReadingPosition: (entryId: string) => EntryReadingPosition | null;
   saveEntryReadingPosition: (entryId: string, request: SaveEntryReadingPositionRequest) => EntryReadingPosition;
   getReadingScopePosition: (scope: ReadingScope) => ReadingScopePosition | null;
@@ -62,12 +75,19 @@ export type ReadingService = {
 
 export type CreateReadingServiceOptions = {
   repository: ReadingRepository;
+  eventBus?: BusinessEventBus;
   now?: () => number;
+};
+
+export type ReadingMutationContext = {
+  requestId: string;
 };
 
 export function createReadingService(options: CreateReadingServiceOptions): ReadingService {
   const now = options.now ?? Date.now;
+  const eventBus = options.eventBus ?? createBusinessEventBus();
   return {
+    eventBus,
     listEntries: (query) => {
       try {
         return options.repository.listEntries(readingEntriesQuerySchema.parse(query));
@@ -76,18 +96,37 @@ export function createReadingService(options: CreateReadingServiceOptions): Read
       }
     },
     getCounts: () => options.repository.getCounts(),
-    command: (entryId, request) => {
+    command: (entryId, request, context) => {
       const parsed = readingEntryCommandSchema.parse(request);
+      const requestId = agentRequestIdSchema.parse(context.requestId);
       try {
-        return options.repository.setReadState(entryId, parsed.command, now());
+        const result = options.repository.setReadState(entryId, parsed.command, now());
+        eventBus.publish({
+          kind: 'reading.entries-changed',
+          requestId,
+          change: { type: 'entry', entryId, command: parsed.command, result },
+        });
+        return result;
       } catch (error) {
         throw mapRepositoryError(error);
       }
     },
-    commandBatch: (request) => {
+    commandBatch: (request, context) => {
       const parsed = readingBatchCommandRequestSchema.parse(request);
+      const requestId = agentRequestIdSchema.parse(context.requestId);
       try {
-        return options.repository.commandBatch(parsed, now());
+        const result = options.repository.commandBatch(parsed, now());
+        eventBus.publish({
+          kind: 'reading.entries-changed',
+          requestId,
+          change: {
+            type: 'batch',
+            entryIds: parsed.entryIds,
+            command: parsed.command,
+            result,
+          },
+        });
+        return result;
       } catch (error) {
         throw mapRepositoryError(error);
       }
@@ -108,10 +147,18 @@ export function createReadingService(options: CreateReadingServiceOptions): Read
         throw mapRepositoryError(error);
       }
     },
-    commandScope: (request) => {
+    commandScope: (request, context) => {
       const parsed = readingScopeCommandRequestSchema.parse(request);
+      const requestId = agentRequestIdSchema.parse(context.requestId);
       try {
-        return options.repository.commandScope(parsed, now());
+        const committedAtMs = now();
+        const result = options.repository.commandScope(parsed, committedAtMs);
+        eventBus.publish({
+          kind: 'reading.scope-changed',
+          requestId,
+          change: { scope: parsed.scope, command: parsed.command, committedAtMs, result },
+        });
+        return result;
       } catch (error) {
         throw mapRepositoryError(error);
       }

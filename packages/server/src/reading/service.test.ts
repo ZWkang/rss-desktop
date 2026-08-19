@@ -55,7 +55,7 @@ describe('reading service', () => {
     };
     const service = createReadingService({ repository, now: () => 321 });
 
-    expect(service.command('entry-1', { command: 'mark-read' })).toEqual({
+    expect(service.command('entry-1', { command: 'mark-read' }, { requestId: 'service-command' })).toEqual({
       state: readState('entry-1', 321),
       counts: { inbox: 1, unread: 0, favorite: 0, later: 0, archive: 0 },
     });
@@ -84,7 +84,7 @@ describe('reading service', () => {
     expect(() => service.listEntries({ scope: { kind: 'inbox' }, limit: 50 })).toThrow(
       new ReadingServiceError('INVALID_REQUEST', 'Invalid reading cursor'),
     );
-    expect(() => service.command('missing', { command: 'mark-read' })).toThrow(
+    expect(() => service.command('missing', { command: 'mark-read' }, { requestId: 'missing-command' })).toThrow(
       new ReadingServiceError('ENTRY_NOT_FOUND', 'Entry not found: missing'),
     );
 
@@ -123,7 +123,7 @@ describe('reading service', () => {
 
     expect(service.getScopeUnreadCount(scope)).toEqual({ unreadCount: 3 });
     expect(service.previewScopeCommand({ scope, command: 'mark-read' })).toEqual({ candidateCount: 3 });
-    expect(service.commandScope({ scope, command: 'mark-read' })).toEqual({
+    expect(service.commandScope({ scope, command: 'mark-read' }, { requestId: 'scope-command' })).toEqual({
       affectedCount: 2,
       counts: { inbox: 4, unread: 1, favorite: 0, later: 0, archive: 0 },
     });

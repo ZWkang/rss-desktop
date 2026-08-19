@@ -3,6 +3,7 @@ import {
   type AdvancedSearchHit,
   type AdvancedSearchResponse,
   type AdvancedSearchStatus,
+  type BusinessEvent,
   type CanonicalEntryQueryV1,
   type DuplicateGroupPage,
   type DuplicateGroupStatus,
@@ -34,6 +35,7 @@ const feedActions = vi.hoisted(() => ({
   refreshFeed: vi.fn(),
 }));
 const shellActions = vi.hoisted(() => ({ openExternalLink: vi.fn() }));
+const businessEventActions = vi.hoisted(() => ({ subscribeBusinessEvents: vi.fn() }));
 const readingActions = vi.hoisted(() => ({
   commandReadingBatch: vi.fn(),
   commandReadingEntry: vi.fn(),
@@ -125,6 +127,7 @@ vi.mock('@/actions/feed', async (importOriginal) => {
   return { ...original, ...feedActions };
 });
 vi.mock('@/actions/shell', () => shellActions);
+vi.mock('@/actions/business-events', () => businessEventActions);
 vi.mock('@/actions/reading', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/actions/reading')>();
   return { ...original, ...readingActions };
@@ -597,6 +600,66 @@ function deferred<T>() {
 }
 
 const metadata = { productName: 'Agent Collab', version: '0.1.0', platform: 'darwin' } as const;
+let businessEventListener: ((event: BusinessEvent) => void) | undefined;
+
+function emitBusinessEvent(event: BusinessEvent): void {
+  if (businessEventListener === undefined) throw new Error('FeedWorkspace did not subscribe to business events');
+  act(() => businessEventListener?.(event));
+}
+
+function entryBusinessEvent(
+  sequence: number,
+  state: ReadingEntry['state'],
+  counts: ReadingCounts,
+  changeType: 'entry' | 'batch' = 'entry',
+  command: ReadingEntryCommand['command'] = state.isRead ? 'mark-read' : 'mark-unread',
+): BusinessEvent {
+  const common = {
+    version: 1 as const,
+    kind: 'reading.entries-changed' as const,
+    eventId: `event-${sequence}`,
+    sequence,
+    occurredAtMs: 1_000 + sequence,
+    requestId: `external-${sequence}`,
+  };
+  if (changeType === 'batch') {
+    return {
+      ...common,
+      change: {
+        type: 'batch',
+        entryIds: [state.entryId],
+        command,
+        result: { items: [state], affectedCount: 1, counts },
+      },
+    };
+  }
+  return {
+    ...common,
+    change: {
+      type: 'entry',
+      entryId: state.entryId,
+      command,
+      result: { state, counts },
+    },
+  };
+}
+
+function scopeBusinessEvent(sequence: number, counts: ReadingCounts): BusinessEvent {
+  return {
+    version: 1,
+    kind: 'reading.scope-changed',
+    eventId: `event-${sequence}`,
+    sequence,
+    occurredAtMs: 1_000 + sequence,
+    requestId: `external-${sequence}`,
+    change: {
+      scope: { kind: 'unread' },
+      command: 'mark-read',
+      committedAtMs: 1_000 + sequence,
+      result: { affectedCount: 1, counts },
+    },
+  };
+}
 
 async function selectDataMenuItem(user: ReturnType<typeof userEvent.setup>, name: string): Promise<void> {
   await user.click(screen.getByRole('button', { name: '数据菜单' }));
@@ -612,6 +675,12 @@ async function openEntrySearchCommand(user: ReturnType<typeof userEvent.setup>):
 
 beforeEach(() => {
   vi.clearAllMocks();
+  businessEventListener = undefined;
+  businessEventActions.subscribeBusinessEvents.mockReset();
+  businessEventActions.subscribeBusinessEvents.mockImplementation((listener: (event: BusinessEvent) => void) => {
+    businessEventListener = listener;
+    return vi.fn();
+  });
   readingActions.commandReadingEntry.mockReset();
   readingActions.commandReadingBatch.mockReset();
   readingActions.getReadingCounts.mockReset();
@@ -805,6 +874,16 @@ describe('FeedWorkspace', () => {
     expect(readingActions.commandReadingEntry).toHaveBeenCalledWith(DUPLICATE_ENTRY.id, { command: 'mark-read' });
     expect(screen.getByRole('button', { name: '收藏' })).toBeDisabled();
     readingActions.getReadingScopeUnreadCount.mockRejectedValueOnce(new Error('成员已更新，但来源计数重读失败'));
+    emitBusinessEvent(
+      entryBusinessEvent(
+        2,
+        readingState(DUPLICATE_ENTRY.id, { isRead: true, readAtMs: 4 }),
+        readingCounts({ inbox: 2, unread: 1 }),
+      ),
+    );
+
+    await waitFor(() => expect(within(members).getAllByText('未读')).toHaveLength(1));
+    expect(within(members).getAllByText('已读')).toHaveLength(1);
 
     await act(async () => {
       command.resolve({
@@ -813,7 +892,7 @@ describe('FeedWorkspace', () => {
       });
     });
 
-    await waitFor(() => expect(within(members).getAllByText('未读')).toHaveLength(1));
+    expect(within(members).getAllByText('未读')).toHaveLength(1);
     expect(within(members).getAllByText('已读')).toHaveLength(1);
     expect(await screen.findByText('无法刷新来源未读数')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: '重复文章聚合' })).toBeInTheDocument();
@@ -1499,6 +1578,42 @@ describe('FeedWorkspace', () => {
     await waitFor(() =>
       expect(readingActions.commandReadingEntry).toHaveBeenNthCalledWith(3, nextEntry.id, { command: 'mark-read' }),
     );
+  });
+
+  test('does not open next when a newer event keeps the current entry unread', async () => {
+    const user = userEvent.setup();
+    const currentMark = deferred<{ state: ReadingEntry['state']; counts: ReadingCounts }>();
+    const nextEntry = { ...SECOND_ENTRY, createdAtMs: ENTRY.createdAtMs - 1 };
+    readingActions.listReadingEntries.mockResolvedValue({
+      entries: [readingEntry(ENTRY), readingEntry(nextEntry)],
+      nextCursor: null,
+    });
+    readingActions.commandReadingEntry
+      .mockRejectedValueOnce(new ReadingActionError('READING_WRITE_FAILED', 'open failed', 'open-current'))
+      .mockReturnValueOnce(currentMark.promise);
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` }));
+    expect(await screen.findByText('request open-current')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '下一篇' }));
+    emitBusinessEvent(
+      entryBusinessEvent(
+        10,
+        readingState(ENTRY.id, { isRead: false, readAtMs: null }),
+        readingCounts({ inbox: 2, unread: 2 }),
+      ),
+    );
+    await act(async () => {
+      currentMark.resolve({
+        state: readingState(ENTRY.id, { isRead: true, readAtMs: 11 }),
+        counts: readingCounts({ inbox: 2, unread: 1 }),
+      });
+      await currentMark.promise;
+    });
+
+    expect(screen.getByRole('heading', { level: 1, name: ENTRY.title })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 1, name: nextEntry.title })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '标记已读' })).toBeInTheDocument();
   });
 
   test('does not let a delayed next-entry command replace an article opened later', async () => {
@@ -3350,6 +3465,487 @@ describe('FeedWorkspace', () => {
     fireEvent.scroll(scroller);
     fireEvent.load(image);
     expect(scroller.scrollTop).toBe(120);
+  });
+
+  test('silently applies an external mark-read while preserving the opened article, scroll, and focus', async () => {
+    const user = userEvent.setup();
+    let serverIsRead = false;
+    readingActions.getReadingCounts.mockImplementation(async () =>
+      readingCounts({ inbox: 1, unread: serverIsRead ? 0 : 1 }),
+    );
+    readingActions.listReadingEntries.mockImplementation(async ({ scope }: { scope: ReadingScope }) => ({
+      entries: scope.kind === 'unread' && serverIsRead ? [] : [readingEntry(ENTRY)],
+      nextCursor: null,
+    }));
+    readingActions.commandReadingEntry.mockRejectedValue(
+      new ReadingActionError('LOCAL_COMMAND_FAILED', 'local command failed', 'local-command-failure'),
+    );
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(await screen.findByRole('button', { name: '未读 1' }));
+    await user.click(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` }));
+    const articlePane = screen.getByTestId('article-pane');
+    const scroller = await screen.findByTestId('article-scroll');
+    Object.defineProperties(scroller, {
+      scrollHeight: { configurable: true, value: 1_000 },
+      clientHeight: { configurable: true, value: 200 },
+    });
+    scroller.scrollTop = 180;
+    const focusTarget = within(articlePane).getByRole('button', { name: '标记已读' });
+    await waitFor(() => expect(focusTarget).toBeEnabled());
+    focusTarget.focus();
+    expect(focusTarget).toHaveFocus();
+    toastActions.success.mockClear();
+    toastActions.info.mockClear();
+
+    serverIsRead = true;
+    emitBusinessEvent(
+      entryBusinessEvent(
+        5,
+        readingState(ENTRY.id, { isRead: true, readAtMs: 500 }),
+        readingCounts({ inbox: 1, unread: 0 }),
+      ),
+    );
+
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: `阅读条目 ${ENTRY.title}` })).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole('heading', { level: 1, name: ENTRY.title })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '标记未读' })).toBe(focusTarget);
+    expect(screen.getByRole('button', { name: '未读 0' })).toBeInTheDocument();
+    expect(screen.getByTestId('article-scroll')).toBe(scroller);
+    expect(scroller.scrollTop).toBe(180);
+    expect(focusTarget).toHaveFocus();
+    expect(screen.getByTestId('entries-pane').querySelector('.animate-pulse')).toBeNull();
+    expect(toastActions.success).not.toHaveBeenCalled();
+    expect(toastActions.info).not.toHaveBeenCalled();
+  });
+
+  test('establishes the business event subscription before the first Reading fact load', async () => {
+    const order: string[] = [];
+    businessEventActions.subscribeBusinessEvents.mockImplementation((listener: (event: BusinessEvent) => void) => {
+      businessEventListener = listener;
+      order.push('subscribe');
+      return vi.fn();
+    });
+    readingActions.listReadingEntries.mockImplementation(async () => {
+      order.push('load');
+      return { entries: [readingEntry(ENTRY)], nextCursor: null };
+    });
+
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    expect(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` })).toBeInTheDocument();
+    expect(order.slice(0, 2)).toEqual(['subscribe', 'load']);
+  });
+
+  test('silently rereads an external batch mark-unread into the current unloaded window', async () => {
+    const user = userEvent.setup();
+    let serverIsRead = true;
+    readingActions.getReadingCounts.mockImplementation(async () =>
+      readingCounts({ inbox: 1, unread: serverIsRead ? 0 : 1 }),
+    );
+    readingActions.listReadingEntries.mockImplementation(async ({ scope }: { scope: ReadingScope }) => ({
+      entries: scope.kind === 'unread' && serverIsRead ? [] : [readingEntry(ENTRY, serverIsRead)],
+      nextCursor: null,
+    }));
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(await screen.findByRole('button', { name: '未读 0' }));
+    expect(await screen.findByText('还没有可阅读的条目')).toBeInTheDocument();
+    toastActions.success.mockClear();
+    toastActions.info.mockClear();
+
+    serverIsRead = false;
+    emitBusinessEvent(
+      entryBusinessEvent(
+        8,
+        readingState(ENTRY.id, { isRead: false, readAtMs: null }),
+        readingCounts({ inbox: 1, unread: 1 }),
+        'batch',
+      ),
+    );
+
+    expect(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` })).toHaveTextContent('未读');
+    expect(screen.getByRole('button', { name: '未读 1' })).toBeInTheDocument();
+    expect(toastActions.success).not.toHaveBeenCalled();
+    expect(toastActions.info).not.toHaveBeenCalled();
+  });
+
+  test('does not let a delayed local mutation response overwrite a later external event', async () => {
+    const user = userEvent.setup();
+    const localCommand = deferred<{ state: ReadingEntry['state']; counts: ReadingCounts }>();
+    readingActions.getReadingCounts.mockResolvedValue(readingCounts({ inbox: 1, unread: 1 }));
+    readingActions.listReadingEntries.mockResolvedValue({ entries: [readingEntry(ENTRY)], nextCursor: null });
+    readingActions.commandReadingEntry.mockReturnValue(localCommand.promise);
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` }));
+    emitBusinessEvent(
+      entryBusinessEvent(
+        12,
+        readingState(ENTRY.id, { isRead: false, readAtMs: null }),
+        readingCounts({ inbox: 1, unread: 1 }),
+      ),
+    );
+
+    await act(async () => {
+      localCommand.resolve({
+        state: readingState(ENTRY.id, { isRead: true, readAtMs: 400 }),
+        counts: readingCounts({ inbox: 1, unread: 0 }),
+      });
+      await localCommand.promise;
+    });
+
+    expect(screen.getByRole('button', { name: `阅读条目 ${ENTRY.title}` })).toHaveTextContent('未读');
+    expect(screen.getByRole('button', { name: '标记已读' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '未读 1' })).toBeInTheDocument();
+  });
+
+  test('does not surface a rejected single response after a newer external event', async () => {
+    const user = userEvent.setup();
+    const localCommand = deferred<{ state: ReadingEntry['state']; counts: ReadingCounts }>();
+    readingActions.listReadingEntries.mockResolvedValue({ entries: [readingEntry(ENTRY)], nextCursor: null });
+    readingActions.commandReadingEntry.mockReturnValue(localCommand.promise);
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` }));
+    emitBusinessEvent(
+      entryBusinessEvent(
+        13,
+        readingState(ENTRY.id, { isRead: false, readAtMs: null }),
+        readingCounts({ inbox: 1, unread: 1 }),
+      ),
+    );
+    await act(async () => {
+      localCommand.reject(new ReadingActionError('LATE_SINGLE_FAILED', 'late single failed', 'late-single'));
+      await localCommand.promise.catch(() => undefined);
+    });
+
+    expect(screen.queryByText('late single failed')).not.toBeInTheDocument();
+    expect(screen.queryByText('request late-single')).not.toBeInTheDocument();
+  });
+
+  test('does not surface a rejected batch response after a newer external event', async () => {
+    const user = userEvent.setup();
+    const batchResponse = deferred<{
+      items: ReadingEntry['state'][];
+      affectedCount: number;
+      counts: ReadingCounts;
+    }>();
+    let confirmedState = readingState(ENTRY.id);
+    readingActions.listReadingEntries.mockImplementation(async () => ({
+      entries: [{ entry: ENTRY, state: confirmedState }],
+      nextCursor: null,
+    }));
+    readingActions.commandReadingBatch.mockReturnValue(batchResponse.promise);
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(await screen.findByRole('button', { name: '选择' }));
+    await user.click(await screen.findByRole('checkbox', { name: `选择 ${ENTRY.title}` }));
+    await user.click(screen.getByRole('button', { name: '收藏' }));
+    confirmedState = readingState(ENTRY.id, { isStarred: true, starredAtMs: 700 });
+    emitBusinessEvent(
+      entryBusinessEvent(14, confirmedState, readingCounts({ inbox: 1, unread: 1, favorite: 1 }), 'batch', 'star'),
+    );
+    await act(async () => {
+      batchResponse.reject(new ReadingActionError('LATE_BATCH_FAILED', 'late batch failed', 'late-batch'));
+      await batchResponse.promise.catch(() => undefined);
+    });
+
+    expect(screen.queryByText('late batch failed')).not.toBeInTheDocument();
+    expect(screen.queryByText('request late-batch')).not.toBeInTheDocument();
+    expect(screen.getByTestId('selection-action-bar-count')).toHaveTextContent('已选 1 篇');
+  });
+
+  test('keeps the last confirmed list and opened article when a silent event reload fails visibly', async () => {
+    const user = userEvent.setup();
+    const localCommand = deferred<{ state: ReadingEntry['state']; counts: ReadingCounts }>();
+    let failSilentReload = false;
+    readingActions.listReadingEntries.mockImplementation(async () => {
+      if (failSilentReload) {
+        throw new ReadingActionError('SYNC_FAILED', 'database busy', 'silent-reload-request');
+      }
+      return { entries: [readingEntry(ENTRY)], nextCursor: null };
+    });
+    readingActions.commandReadingEntry.mockReturnValue(localCommand.promise);
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` }));
+    failSilentReload = true;
+    toastActions.success.mockClear();
+    toastActions.info.mockClear();
+    emitBusinessEvent(
+      entryBusinessEvent(
+        15,
+        readingState(ENTRY.id, { isRead: true, readAtMs: 500 }),
+        readingCounts({ inbox: 1, unread: 0 }),
+      ),
+    );
+
+    expect(await screen.findByText('同步阅读数据失败')).toBeInTheDocument();
+    expect(screen.getByText('database busy')).toBeInTheDocument();
+    expect(screen.getByText('request silent-reload-request')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: `阅读条目 ${ENTRY.title}` })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: ENTRY.title })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '标记未读' })).toBeInTheDocument();
+    expect(toastActions.success).not.toHaveBeenCalled();
+    expect(toastActions.info).not.toHaveBeenCalled();
+  });
+
+  test('coordinates a scope event through a silent reread without guessing unbounded Entry states', async () => {
+    const user = userEvent.setup();
+    let serverIsRead = false;
+    readingActions.getReadingCounts.mockImplementation(async () =>
+      readingCounts({ inbox: 1, unread: serverIsRead ? 0 : 1 }),
+    );
+    readingActions.listReadingEntries.mockImplementation(async ({ scope }: { scope: ReadingScope }) => ({
+      entries: scope.kind === 'unread' && serverIsRead ? [] : [readingEntry(ENTRY, serverIsRead)],
+      nextCursor: null,
+    }));
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(await screen.findByRole('button', { name: '未读 1' }));
+    expect(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` })).toBeInTheDocument();
+    toastActions.success.mockClear();
+    toastActions.info.mockClear();
+
+    serverIsRead = true;
+    emitBusinessEvent(scopeBusinessEvent(20, readingCounts({ inbox: 1, unread: 0 })));
+
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: `阅读条目 ${ENTRY.title}` })).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole('button', { name: '未读 0' })).toBeInTheDocument();
+    expect(toastActions.success).not.toHaveBeenCalled();
+    expect(toastActions.info).not.toHaveBeenCalled();
+  });
+
+  test('updates an opened unread article from a committed scope event after the row leaves the list', async () => {
+    const user = userEvent.setup();
+    const localCommand = deferred<{ state: ReadingEntry['state']; counts: ReadingCounts }>();
+    let serverIsRead = false;
+    readingActions.listReadingEntries.mockImplementation(async ({ scope }: { scope: ReadingScope }) => ({
+      entries: scope.kind === 'unread' && serverIsRead ? [] : [readingEntry(ENTRY, serverIsRead)],
+      nextCursor: null,
+    }));
+    readingActions.commandReadingEntry.mockReturnValue(localCommand.promise);
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(await screen.findByRole('button', { name: '未读 0' }));
+    await user.click(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` }));
+    serverIsRead = true;
+    emitBusinessEvent(scopeBusinessEvent(21, readingCounts({ inbox: 1, unread: 0 })));
+
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: `阅读条目 ${ENTRY.title}` })).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole('heading', { level: 1, name: ENTRY.title })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '标记未读' })).toBeInTheDocument();
+
+    await act(async () => {
+      localCommand.resolve({
+        state: readingState(ENTRY.id, { isRead: true, readAtMs: 900 }),
+        counts: readingCounts({ inbox: 1, unread: 0 }),
+      });
+      await localCommand.promise;
+    });
+  });
+
+  test('clears a superseded load-more pending state when an event owns the fresh first page', async () => {
+    const user = userEvent.setup();
+    const staleLoadMore = deferred<{ entries: ReadingEntry[]; nextCursor: string | null }>();
+    readingActions.listReadingEntries.mockImplementation(({ cursor }: { cursor?: string }) =>
+      cursor === undefined
+        ? Promise.resolve({ entries: [readingEntry(ENTRY)], nextCursor: 'cursor-next' })
+        : staleLoadMore.promise,
+    );
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` });
+    await user.click(screen.getByRole('button', { name: '加载更多' }));
+    expect(screen.getByRole('button', { name: /正在读取/ })).toBeDisabled();
+    emitBusinessEvent(
+      entryBusinessEvent(
+        22,
+        readingState(ENTRY.id, { isRead: false, readAtMs: null }),
+        readingCounts({ inbox: 1, unread: 1 }),
+      ),
+    );
+
+    expect(await screen.findByRole('button', { name: '加载更多' })).toBeEnabled();
+    await act(async () => {
+      staleLoadMore.resolve({ entries: [readingEntry(SECOND_ENTRY)], nextCursor: null });
+      await staleLoadMore.promise;
+    });
+    expect(screen.queryByRole('button', { name: `阅读条目 ${SECOND_ENTRY.title}` })).not.toBeInTheDocument();
+  });
+
+  test('finishes local batch acknowledgement when its SSE event arrives before the HTTP response', async () => {
+    const user = userEvent.setup();
+    const batchResponse = deferred<{
+      items: ReadingEntry['state'][];
+      affectedCount: number;
+      counts: ReadingCounts;
+    }>();
+    let confirmedState = readingState(ENTRY.id);
+    readingActions.listReadingEntries.mockImplementation(async () => ({
+      entries: [{ entry: ENTRY, state: confirmedState }],
+      nextCursor: null,
+    }));
+    readingActions.commandReadingBatch.mockReturnValue(batchResponse.promise);
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(await screen.findByRole('button', { name: '选择' }));
+    await user.click(await screen.findByRole('checkbox', { name: `选择 ${ENTRY.title}` }));
+    await user.click(screen.getByRole('button', { name: '收藏' }));
+
+    confirmedState = readingState(ENTRY.id, { isStarred: true, starredAtMs: 700 });
+    emitBusinessEvent(
+      entryBusinessEvent(23, confirmedState, readingCounts({ inbox: 1, unread: 1, favorite: 1 }), 'batch', 'star'),
+    );
+    await act(async () => {
+      batchResponse.resolve({
+        items: [confirmedState],
+        affectedCount: 1,
+        counts: readingCounts({ inbox: 1, unread: 1, favorite: 1 }),
+      });
+      await batchResponse.promise;
+    });
+
+    expect(screen.queryByTestId('selection-action-bar-count')).not.toBeInTheDocument();
+    expect(toastActions.success).toHaveBeenCalledWith('已更新 1 篇条目', expect.any(Object));
+  });
+
+  test('applies an external event to a visible duplicate member that was never opened', async () => {
+    const user = userEvent.setup();
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(screen.getByRole('button', { name: '近重复' }));
+    await user.click(await screen.findByRole('button', { name: `展开或收起重复组：${ENTRY.title}` }));
+    const memberHeading = await screen.findByRole('heading', { name: DUPLICATE_ENTRY.title });
+    const member = memberHeading.closest('article');
+    if (member === null) throw new Error('Expected the duplicate member article');
+    expect(within(member).getByText('未读')).toBeInTheDocument();
+
+    emitBusinessEvent(
+      entryBusinessEvent(
+        24,
+        readingState(DUPLICATE_ENTRY.id, { isRead: true, readAtMs: 800 }),
+        readingCounts({ inbox: 1, unread: 0 }),
+      ),
+    );
+
+    await waitFor(() => expect(within(member).getByText('已读')).toBeInTheDocument());
+    expect(within(member).queryByText('未读')).not.toBeInTheDocument();
+  });
+
+  test('does not let an older workspace reload overwrite newer event counts', async () => {
+    const user = userEvent.setup();
+    const staleCounts = deferred<ReadingCounts>();
+    const created = { ...ROOT_FOLDER, id: 'folder-event-race', name: 'Event race' };
+    let deferNextCounts = false;
+    let staleCountsRequested = false;
+    let latestCounts = readingCounts({ inbox: 1, unread: 1 });
+    readingActions.getReadingCounts.mockImplementation(() => {
+      if (deferNextCounts) {
+        deferNextCounts = false;
+        staleCountsRequested = true;
+        return staleCounts.promise;
+      }
+      return Promise.resolve(latestCounts);
+    });
+    folderActions.createFolder.mockResolvedValue(created);
+    folderActions.listFolders.mockResolvedValue([created]);
+    feedActions.listFeeds.mockResolvedValue([FEED]);
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+    expect(await screen.findByRole('button', { name: '未读 1' })).toBeInTheDocument();
+
+    deferNextCounts = true;
+    await user.click(screen.getByRole('button', { name: '新建根文件夹' }));
+    const dialog = screen.getByRole('dialog', { name: '新建文件夹' });
+    await user.type(within(dialog).getByRole('textbox', { name: '文件夹名称' }), created.name);
+    await user.click(within(dialog).getByRole('button', { name: '创建文件夹' }));
+    await waitFor(() => expect(staleCountsRequested).toBe(true));
+
+    latestCounts = readingCounts({ inbox: 1, unread: 0 });
+    emitBusinessEvent(entryBusinessEvent(25, readingState(ENTRY.id, { isRead: true, readAtMs: 900 }), latestCounts));
+    await act(async () => {
+      staleCounts.resolve(readingCounts({ inbox: 9, unread: 9 }));
+      await staleCounts.promise;
+    });
+
+    expect(await screen.findByRole('button', { name: '未读 0' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '未读 9' })).not.toBeInTheDocument();
+  });
+
+  test('ignores duplicate and older Renderer events without rolling confirmed facts backward', async () => {
+    let serverIsRead = false;
+    readingActions.getReadingCounts.mockImplementation(async () =>
+      readingCounts({ inbox: 1, unread: serverIsRead ? 0 : 1 }),
+    );
+    readingActions.listReadingEntries.mockImplementation(async () => ({
+      entries: [readingEntry(ENTRY, serverIsRead)],
+      nextCursor: null,
+    }));
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+    const row = await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` });
+
+    serverIsRead = true;
+    const confirmed = entryBusinessEvent(
+      30,
+      readingState(ENTRY.id, { isRead: true, readAtMs: 500 }),
+      readingCounts({ inbox: 1, unread: 0 }),
+    );
+    emitBusinessEvent(confirmed);
+    emitBusinessEvent(confirmed);
+    emitBusinessEvent(
+      entryBusinessEvent(
+        29,
+        readingState(ENTRY.id, { isRead: false, readAtMs: null }),
+        readingCounts({ inbox: 1, unread: 1 }),
+      ),
+    );
+
+    await waitFor(() => expect(row).not.toHaveTextContent('未读'));
+    expect(screen.getByRole('button', { name: '未读 0' })).toBeInTheDocument();
+  });
+
+  test('discards a silent event reread after rapidly switching the reading context', async () => {
+    const user = userEvent.setup();
+    const staleInboxReload = deferred<{ entries: ReadingEntry[]; nextCursor: string | null }>();
+    let delayNextInbox = false;
+    readingActions.listReadingEntries.mockImplementation(({ scope }: { scope: ReadingScope }) => {
+      if (scope.kind === 'feed') {
+        return Promise.resolve({ entries: [readingEntry(SECOND_ENTRY)], nextCursor: null });
+      }
+      if (delayNextInbox) {
+        delayNextInbox = false;
+        return staleInboxReload.promise;
+      }
+      return Promise.resolve({ entries: [readingEntry(ENTRY)], nextCursor: null });
+    });
+    render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+    expect(await screen.findByRole('button', { name: `阅读条目 ${ENTRY.title}` })).toBeInTheDocument();
+
+    delayNextInbox = true;
+    emitBusinessEvent(
+      entryBusinessEvent(
+        40,
+        readingState(ENTRY.id, { isRead: false, readAtMs: null }),
+        readingCounts({ inbox: 1, unread: 1 }),
+      ),
+    );
+    await user.click(screen.getByRole('button', { name: `阅读来源 ${FEED.title}` }));
+    expect(await screen.findByRole('button', { name: `阅读条目 ${SECOND_ENTRY.title}` })).toBeInTheDocument();
+
+    await act(async () => {
+      staleInboxReload.resolve({ entries: [readingEntry(ENTRY)], nextCursor: null });
+      await staleInboxReload.promise;
+    });
+
+    expect(screen.getByRole('button', { name: `阅读条目 ${SECOND_ENTRY.title}` })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: `阅读条目 ${ENTRY.title}` })).not.toBeInTheDocument();
   });
 
   test('flushes pending article progress on scope switch and keeps a flush failure visible', async () => {

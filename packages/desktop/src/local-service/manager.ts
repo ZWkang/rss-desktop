@@ -10,8 +10,11 @@ import {
   sidecarReadyEventSchema,
   type LocalServiceError,
   type LocalServiceStatus,
+  type BusinessEvent,
   type SidecarReadyEvent,
 } from '@agent-collab/contracts';
+
+import { createBusinessEventSseParser } from './business-event-sse-parser';
 
 export type CreateLocalServiceManagerOptions = {
   runtimePath: string;
@@ -27,6 +30,7 @@ export type LocalServiceManager = {
   getStatus: () => LocalServiceStatus;
   start: () => Promise<void>;
   request: (path: string, init?: RequestInit) => Promise<Response>;
+  subscribeBusinessEvents: (listener: (event: BusinessEvent) => void) => () => void;
   stop: () => Promise<void>;
 };
 
@@ -36,6 +40,12 @@ type Connection = {
 };
 
 type SidecarProcess = ChildProcessByStdio<null, Readable, Readable>;
+
+type EventStreamSession = {
+  generation: number;
+  controller: AbortController;
+  completion: Promise<void>;
+};
 
 const DEFAULT_SHUTDOWN_TIMEOUT_MS = 5_000;
 
@@ -53,8 +63,12 @@ export function createLocalServiceManager(options: CreateLocalServiceManagerOpti
   let status: LocalServiceStatus = { status: 'starting' };
   let child: SidecarProcess | undefined;
   let connection: Connection | undefined;
+  let eventStream: EventStreamSession | undefined;
   let isStarting = false;
   let isStopping = false;
+  let generation = 0;
+  const businessEventListeners = new Set<(event: BusinessEvent) => void>();
+  const shutdownTimeoutMs = options.shutdownTimeoutMs ?? DEFAULT_SHUTDOWN_TIMEOUT_MS;
 
   const setFailure = (stage: LocalServiceError['stage'], error: unknown, exitCode: number | null): void => {
     status = {
@@ -77,6 +91,7 @@ export function createLocalServiceManager(options: CreateLocalServiceManagerOpti
       status = { status: 'starting' };
       isStarting = true;
       isStopping = false;
+      const startGeneration = ++generation;
 
       try {
         accessSync(options.runtimePath, constants.X_OK);
@@ -111,15 +126,21 @@ export function createLocalServiceManager(options: CreateLocalServiceManagerOpti
       }
       options.onProcessStarted?.(launchedChild.pid);
       let stderr = '';
-      let startupTerminationExpected = false;
+      let lifecycleTerminationExpected = false;
       const collectStderr = (chunk: Buffer): void => {
         stderr += chunk.toString('utf8');
       };
       launchedChild.stderr.on('data', collectStderr);
       launchedChild.on('exit', (exitCode, signal) => {
-        child = undefined;
-        connection = undefined;
-        if (isStopping || startupTerminationExpected) {
+        if (child === launchedChild) {
+          child = undefined;
+          connection = undefined;
+        }
+        if (eventStream?.generation === startGeneration) {
+          eventStream.controller.abort();
+          eventStream = undefined;
+        }
+        if (startGeneration !== generation || isStopping || lifecycleTerminationExpected) {
           return;
         }
 
@@ -138,10 +159,14 @@ export function createLocalServiceManager(options: CreateLocalServiceManagerOpti
       try {
         readyEvent = await waitForReadyEvent(launchedChild, options.startupTimeoutMs);
       } catch (error) {
+        if (isStopping || startGeneration !== generation) {
+          isStarting = false;
+          return;
+        }
         setFailure(error instanceof SidecarStartupFailure ? error.stage : 'startup', error, launchedChild.exitCode);
         isStarting = false;
-        startupTerminationExpected = true;
-        launchedChild.kill('SIGTERM');
+        lifecycleTerminationExpected = true;
+        await terminateSidecar(launchedChild, shutdownTimeoutMs);
         throw error;
       }
 
@@ -158,10 +183,57 @@ export function createLocalServiceManager(options: CreateLocalServiceManagerOpti
           throw new Error(`Local sidecar health check failed with HTTP ${response.status}`);
         }
       } catch (error) {
+        if (isStopping || startGeneration !== generation) {
+          isStarting = false;
+          return;
+        }
         setFailure('health', error, launchedChild.exitCode);
         isStarting = false;
-        startupTerminationExpected = true;
-        launchedChild.kill('SIGTERM');
+        lifecycleTerminationExpected = true;
+        await terminateSidecar(launchedChild, shutdownTimeoutMs);
+        throw error;
+      }
+
+      const eventController = new AbortController();
+      let eventStreamFailure: unknown;
+      const pendingEventStream = connectBusinessEventStream(pendingConnection, eventController.signal, (event) => {
+        for (const listener of Array.from(businessEventListeners)) listener(event);
+      });
+      const completion = pendingEventStream.completion.catch(async (error: unknown) => {
+        if (eventController.signal.aborted || isStopping || startGeneration !== generation) return;
+        eventStreamFailure = error;
+        lifecycleTerminationExpected = true;
+        connection = undefined;
+        setFailure('event-stream', error, launchedChild.exitCode);
+        eventController.abort();
+        try {
+          await terminateSidecar(launchedChild, shutdownTimeoutMs);
+        } catch (cleanupError) {
+          setFailure('event-stream', combineFailures(error, cleanupError), launchedChild.exitCode);
+        }
+      });
+      eventStream = { generation: startGeneration, controller: eventController, completion };
+      try {
+        await waitForBusinessEventReady(pendingEventStream.ready, options.startupTimeoutMs, () =>
+          eventController.abort(),
+        );
+        await Promise.resolve();
+        if (eventStreamFailure !== undefined) throw eventStreamFailure;
+      } catch (error) {
+        await completion;
+        if (isStopping || startGeneration !== generation) {
+          isStarting = false;
+          return;
+        }
+        if (eventStreamFailure === undefined) setFailure('event-stream', error, launchedChild.exitCode);
+        isStarting = false;
+        lifecycleTerminationExpected = true;
+        eventController.abort();
+        try {
+          await terminateSidecar(launchedChild, shutdownTimeoutMs);
+        } catch (cleanupError) {
+          setFailure('event-stream', combineFailures(error, cleanupError), launchedChild.exitCode);
+        }
         throw error;
       }
 
@@ -179,6 +251,10 @@ export function createLocalServiceManager(options: CreateLocalServiceManagerOpti
 
       return authenticatedFetch(connection, path, init);
     },
+    subscribeBusinessEvents: (listener) => {
+      businessEventListeners.add(listener);
+      return () => businessEventListeners.delete(listener);
+    },
     stop: async (): Promise<void> => {
       const runningChild = child;
       if (runningChild === undefined) {
@@ -186,10 +262,14 @@ export function createLocalServiceManager(options: CreateLocalServiceManagerOpti
       }
 
       isStopping = true;
-      runningChild.kill('SIGTERM');
-      await waitForExit(runningChild, options.shutdownTimeoutMs ?? DEFAULT_SHUTDOWN_TIMEOUT_MS);
+      const runningEventStream = eventStream;
+      runningEventStream?.controller.abort();
+      await terminateSidecar(runningChild, shutdownTimeoutMs);
+      await runningEventStream?.completion;
       child = undefined;
       connection = undefined;
+      if (eventStream === runningEventStream) eventStream = undefined;
+      status = { status: 'starting' };
     },
   };
 }
@@ -199,6 +279,97 @@ async function authenticatedFetch(connection: Connection, path: string, init: Re
   headers.set('authorization', `Bearer ${connection.localApiToken}`);
 
   return fetch(new URL(path, connection.baseUrl), { ...init, headers });
+}
+
+function connectBusinessEventStream(
+  connection: Connection,
+  signal: AbortSignal,
+  onEvent: (event: BusinessEvent) => void,
+): { ready: Promise<void>; completion: Promise<void> } {
+  let readySettled = false;
+  let resolveReady!: () => void;
+  let rejectReady!: (error: unknown) => void;
+  const ready = new Promise<void>((resolve, reject) => {
+    resolveReady = resolve;
+    rejectReady = reject;
+  });
+  const completion = (async (): Promise<void> => {
+    try {
+      const response = await authenticatedFetch(connection, '/api/events', { signal });
+      if (!response.ok) throw new Error(`Business event stream failed with HTTP ${response.status}`);
+      const contentType = response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase();
+      if (contentType !== 'text/event-stream') {
+        throw new Error(`Business event stream must use text/event-stream, received ${String(contentType)}`);
+      }
+      if (response.body === null) throw new Error('Business event stream response body is missing');
+
+      const parser = createBusinessEventSseParser();
+      const reader = response.body.getReader();
+      try {
+        while (true) {
+          const chunk = await reader.read();
+          if (chunk.done) break;
+          for (const frame of parser.push(chunk.value)) {
+            if (frame.kind === 'stream.ready') {
+              if (!readySettled) {
+                readySettled = true;
+                resolveReady();
+              }
+            } else {
+              onEvent(frame);
+            }
+          }
+        }
+        for (const frame of parser.finish()) {
+          if (frame.kind === 'stream.ready') {
+            if (!readySettled) {
+              readySettled = true;
+              resolveReady();
+            }
+          } else {
+            onEvent(frame);
+          }
+        }
+      } finally {
+        reader.releaseLock();
+      }
+      throw new Error('Business event stream ended unexpectedly');
+    } catch (error) {
+      if (!readySettled) {
+        readySettled = true;
+        rejectReady(error);
+      }
+      throw error;
+    }
+  })();
+  return { ready, completion };
+}
+
+function waitForBusinessEventReady(ready: Promise<void>, timeoutMs: number, onTimeout: () => void): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      onTimeout();
+      reject(new Error(`Timed out waiting ${timeoutMs}ms for the required business event stream to become ready`));
+    }, timeoutMs);
+    void ready.then(
+      () => {
+        clearTimeout(timeout);
+        resolve();
+      },
+      (error: unknown) => {
+        clearTimeout(timeout);
+        reject(error);
+      },
+    );
+  });
+}
+
+function combineFailures(primary: unknown, cleanup: unknown): Error {
+  const primaryMessage = primary instanceof Error ? primary.message : String(primary);
+  const cleanupMessage = cleanup instanceof Error ? cleanup.message : String(cleanup);
+  return new Error(`${primaryMessage}; local sidecar cleanup failed: ${cleanupMessage}`, {
+    cause: new AggregateError([primary, cleanup]),
+  });
 }
 
 function waitForReadyEvent(child: SidecarProcess, startupTimeoutMs: number): Promise<SidecarReadyEvent> {
@@ -262,19 +433,42 @@ function waitForReadyEvent(child: SidecarProcess, startupTimeoutMs: number): Pro
   });
 }
 
+async function terminateSidecar(child: SidecarProcess, timeoutMs: number): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  const exit = waitForExit(child, timeoutMs);
+  child.kill('SIGTERM');
+  await exit;
+}
+
 function waitForExit(child: SidecarProcess, timeoutMs: number): Promise<void> {
   if (child.exitCode !== null || child.signalCode !== null) {
     return Promise.resolve();
   }
 
   return new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => {
+    let forced = false;
+    let forcedTimeout: ReturnType<typeof setTimeout> | undefined;
+    const gracefulTimeout = setTimeout(() => {
+      forced = true;
       child.kill('SIGKILL');
-      reject(new Error(`Timed out waiting ${timeoutMs}ms for the local sidecar to stop`));
+      forcedTimeout = setTimeout(() => {
+        cleanup();
+        reject(new Error(`Local sidecar did not exit ${timeoutMs}ms after SIGKILL`));
+      }, timeoutMs);
     }, timeoutMs);
-    child.once('exit', () => {
-      clearTimeout(timeout);
-      resolve();
-    });
+    const onExit = (): void => {
+      cleanup();
+      if (forced) {
+        reject(new Error(`Timed out waiting ${timeoutMs}ms for the local sidecar to stop; forced SIGKILL`));
+      } else {
+        resolve();
+      }
+    };
+    const cleanup = (): void => {
+      clearTimeout(gracefulTimeout);
+      if (forcedTimeout !== undefined) clearTimeout(forcedTimeout);
+      child.off('exit', onExit);
+    };
+    child.once('exit', onExit);
   });
 }

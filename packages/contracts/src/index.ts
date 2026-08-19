@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { agentToolErrorEnvelopeSchema } from './agent-mcp-contracts';
+import { agentRequestIdSchema, agentToolErrorEnvelopeSchema } from './agent-mcp-contracts';
 
 export * from './agent-mcp-contracts';
 export * from './reading-data-contracts';
@@ -93,6 +93,7 @@ export const localServiceErrorSchema = z.object({
     'scheduler',
     'startup',
     'health',
+    'event-stream',
     'runtime',
   ]),
   message: z.string().min(1),
@@ -2894,6 +2895,144 @@ export const readingScopeCommandResponseSchema = z
   })
   .strict();
 
+export const BUSINESS_EVENT_VERSION = 1 as const;
+
+const businessEventIdentitySchema = z
+  .string()
+  .trim()
+  .min(1)
+  .refine((value) => !/[\r\n]/.test(value), 'Business event identities cannot contain line breaks');
+const businessEventEnvelopeShape = {
+  version: z.literal(BUSINESS_EVENT_VERSION),
+  eventId: businessEventIdentitySchema,
+  sequence: z.number().int().positive(),
+  occurredAtMs: unixTimestampMsSchema,
+};
+
+function readingStateConfirmsCommand(
+  command: z.infer<typeof readingEntryCommandSchema>['command'],
+  state: z.infer<typeof entryReadingStateSchema>,
+): boolean {
+  switch (command) {
+    case 'mark-read':
+      return state.isRead;
+    case 'mark-unread':
+      return !state.isRead;
+    case 'star':
+      return state.isStarred;
+    case 'unstar':
+      return !state.isStarred;
+    case 'save-for-later':
+      return state.isSavedForLater;
+    case 'remove-from-later':
+      return !state.isSavedForLater;
+    case 'archive':
+      return state.isArchived && state.isRead && !state.isSavedForLater;
+    case 'unarchive':
+      return !state.isArchived && state.isRead && !state.isSavedForLater;
+  }
+}
+
+export const businessEventReadyFrameSchema = z
+  .object({
+    ...businessEventEnvelopeShape,
+    kind: z.literal('stream.ready'),
+    connectionId: businessEventIdentitySchema,
+  })
+  .strict();
+
+const readingEntryBusinessEventChangeSchema = z
+  .object({
+    type: z.literal('entry'),
+    entryId: z.string().min(1),
+    command: readingEntryCommandSchema.shape.command,
+    result: readingEntryCommandResponseSchema.shape.data,
+  })
+  .strict()
+  .superRefine((change, context) => {
+    if (change.entryId !== change.result.state.entryId) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Reading Entry event result must belong to the requested Entry',
+        path: ['result', 'state', 'entryId'],
+      });
+    }
+    if (!readingStateConfirmsCommand(change.command, change.result.state)) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Reading Entry event state must confirm the requested command',
+        path: ['result', 'state'],
+      });
+    }
+  });
+
+const readingBatchBusinessEventChangeSchema = z
+  .object({
+    type: z.literal('batch'),
+    entryIds: uniqueEntryIdsSchema,
+    command: readingEntryCommandSchema.shape.command,
+    result: readingBatchCommandResponseSchema.shape.data,
+  })
+  .strict()
+  .superRefine((change, context) => {
+    const requestedIds = new Set(change.entryIds);
+    const resultIds = new Set(change.result.items.map((item) => item.entryId));
+    if (requestedIds.size !== resultIds.size || [...requestedIds].some((entryId) => !resultIds.has(entryId))) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Reading batch event result ids must exactly match the requested Entry ids',
+        path: ['result', 'items'],
+      });
+    }
+    for (const [index, state] of change.result.items.entries()) {
+      if (readingStateConfirmsCommand(change.command, state)) continue;
+      context.addIssue({
+        code: 'custom',
+        message: 'Reading batch event states must confirm the requested command',
+        path: ['result', 'items', index],
+      });
+    }
+  });
+
+export const readingEntriesChangedBusinessEventSchema = z
+  .object({
+    ...businessEventEnvelopeShape,
+    kind: z.literal('reading.entries-changed'),
+    requestId: agentRequestIdSchema,
+    change: z.discriminatedUnion('type', [
+      readingEntryBusinessEventChangeSchema,
+      readingBatchBusinessEventChangeSchema,
+    ]),
+  })
+  .strict();
+
+export const readingScopeChangedBusinessEventSchema = z
+  .object({
+    ...businessEventEnvelopeShape,
+    kind: z.literal('reading.scope-changed'),
+    requestId: agentRequestIdSchema,
+    change: z
+      .object({
+        scope: readingScopeCommandScopeSchema,
+        command: z.literal('mark-read'),
+        committedAtMs: unixTimestampMsSchema,
+        result: readingScopeCommandResponseSchema.shape.data,
+      })
+      .strict(),
+  })
+  .strict();
+
+export const businessEventSchema = z.discriminatedUnion('kind', [
+  readingEntriesChangedBusinessEventSchema,
+  readingScopeChangedBusinessEventSchema,
+]);
+
+export const businessEventStreamFrameSchema = z.discriminatedUnion('kind', [
+  businessEventReadyFrameSchema,
+  readingEntriesChangedBusinessEventSchema,
+  readingScopeChangedBusinessEventSchema,
+]);
+
 export const readingEntriesActionResultSchema = z.union([readingEntriesResponseSchema, apiErrorResponseSchema]);
 export const readingCountsActionResultSchema = z.union([readingCountsResponseSchema, apiErrorResponseSchema]);
 export const readingEntryCommandActionResultSchema = z.union([
@@ -3696,6 +3835,11 @@ export type ReadingScopeCommandPreviewResponse = z.infer<typeof readingScopeComm
 export type ReadingScopeCommandPreviewActionResult = z.infer<typeof readingScopeCommandPreviewActionResultSchema>;
 export type ReadingScopeCommandResponse = z.infer<typeof readingScopeCommandResponseSchema>;
 export type ReadingScopeCommandActionResult = z.infer<typeof readingScopeCommandActionResultSchema>;
+export type BusinessEventReadyFrame = z.infer<typeof businessEventReadyFrameSchema>;
+export type ReadingEntriesChangedBusinessEvent = z.infer<typeof readingEntriesChangedBusinessEventSchema>;
+export type ReadingScopeChangedBusinessEvent = z.infer<typeof readingScopeChangedBusinessEventSchema>;
+export type BusinessEvent = z.infer<typeof businessEventSchema>;
+export type BusinessEventStreamFrame = z.infer<typeof businessEventStreamFrameSchema>;
 export type AgentEffectiveContent = z.infer<typeof agentEffectiveContentSchema>;
 export type AgentListUnreadEntriesSuccess = z.infer<typeof agentListUnreadEntriesSuccessSchema>;
 export type AgentListUnreadEntriesResult = z.infer<typeof agentListUnreadEntriesResultSchema>;

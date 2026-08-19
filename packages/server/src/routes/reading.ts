@@ -184,7 +184,7 @@ export function createReadingRoutes(service: ReadingService): Hono<AppBindings> 
     try {
       const response: ReadingScopeCommandResponse = {
         success: true,
-        data: service.commandScope(request.data),
+        data: service.commandScope(request.data, { requestId: context.get('requestId') }),
       };
       return context.json(response);
     } catch (error) {
@@ -202,7 +202,7 @@ export function createReadingRoutes(service: ReadingService): Hono<AppBindings> 
     try {
       const response: ReadingBatchCommandResponse = {
         success: true,
-        data: service.commandBatch(request.data),
+        data: service.commandBatch(request.data, { requestId: context.get('requestId') }),
       };
       return context.json(response);
     } catch (error) {
@@ -224,7 +224,9 @@ export function createReadingRoutes(service: ReadingService): Hono<AppBindings> 
     try {
       const response: ReadingEntryCommandResponse = {
         success: true,
-        data: service.command(context.req.param('entryId'), request.data),
+        data: service.command(context.req.param('entryId'), request.data, {
+          requestId: context.get('requestId'),
+        }),
       };
       return context.json(response);
     } catch (error) {

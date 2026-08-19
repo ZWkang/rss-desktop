@@ -117,10 +117,12 @@ describe('duplicate group service', () => {
         repository: createReadingRepository(database.connection),
         now: () => 200,
       });
-      expect(reading.command('entry-b', { command: 'star' }).state).toMatchObject({
-        entryId: 'entry-b',
-        isStarred: true,
-      });
+      expect(reading.command('entry-b', { command: 'star' }, { requestId: 'duplicate-test-star' }).state).toMatchObject(
+        {
+          entryId: 'entry-b',
+          isStarred: true,
+        },
+      );
       const refreshed = service.listGroups({ limit: 20 });
       expect(
         refreshed.groups[0]?.members

@@ -4,6 +4,7 @@ import type {
   DuplicateGroupPage,
   DuplicateGroupReason,
   DuplicateGroupStatus,
+  EntryReadingState,
   ReadingEntry,
 } from '@agent-collab/contracts';
 import { duplicateGroupPageSchema } from '@agent-collab/contracts';
@@ -40,6 +41,7 @@ export type DuplicateGroupViewProps = {
   onOpenEntry?: EntryOpener;
   openExternal?: ExternalLinkOpener;
   readingEntryOverrides?: ReadonlyMap<string, ReadingEntry>;
+  readingStateOverrides?: ReadonlyMap<string, EntryReadingState>;
   className?: string;
 };
 
@@ -63,6 +65,7 @@ export function DuplicateGroupView({
   onOpenEntry,
   openExternal = openExternalLink,
   readingEntryOverrides,
+  readingStateOverrides,
   className,
 }: DuplicateGroupViewProps) {
   const [status, setStatus] = useState<DuplicateGroupStatus | null>(null);
@@ -311,6 +314,7 @@ export function DuplicateGroupView({
                         onOpenEntry={onOpenEntry === undefined ? undefined : openEntry}
                         onOpenOriginal={openOriginal}
                         readingEntryOverrides={readingEntryOverrides}
+                        readingStateOverrides={readingStateOverrides}
                       />
                     </li>
                   ))}
@@ -342,11 +346,13 @@ function DuplicateGroupCard({
   onOpenEntry,
   onOpenOriginal,
   readingEntryOverrides,
+  readingStateOverrides,
 }: {
   group: DuplicateGroup;
   onOpenEntry: EntryOpener | undefined;
   onOpenOriginal: (url: string) => Promise<void>;
   readingEntryOverrides: ReadonlyMap<string, ReadingEntry> | undefined;
+  readingStateOverrides: ReadonlyMap<string, EntryReadingState> | undefined;
 }) {
   const title = group.representative.readingEntry.entry.title;
   return (
@@ -392,6 +398,7 @@ function DuplicateGroupCard({
                 onOpenEntry={onOpenEntry}
                 onOpenOriginal={onOpenOriginal}
                 readingEntryOverride={readingEntryOverrides?.get(member.readingEntry.entry.id)}
+                readingStateOverride={readingStateOverrides?.get(member.readingEntry.entry.id)}
               />
             </li>
           ))}
@@ -407,14 +414,16 @@ function DuplicateMember({
   onOpenEntry,
   onOpenOriginal,
   readingEntryOverride,
+  readingStateOverride,
 }: {
   member: DuplicateGroupMember;
   representative: boolean;
   onOpenEntry: EntryOpener | undefined;
   onOpenOriginal: (url: string) => Promise<void>;
   readingEntryOverride: ReadingEntry | undefined;
+  readingStateOverride: EntryReadingState | undefined;
 }) {
-  const readingEntry = resolveMemberReadingEntry(member, readingEntryOverride);
+  const readingEntry = resolveMemberReadingEntry(member, readingEntryOverride, readingStateOverride);
   const { entry, state } = readingEntry;
   return (
     <article className="space-y-2.5 p-3">
@@ -468,12 +477,20 @@ function DuplicateMember({
   );
 }
 
-function resolveMemberReadingEntry(member: DuplicateGroupMember, override: ReadingEntry | undefined): ReadingEntry {
-  if (override === undefined) return member.readingEntry;
-  if (override.entry.id !== member.readingEntry.entry.id || override.state.entryId !== member.readingEntry.entry.id) {
+function resolveMemberReadingEntry(
+  member: DuplicateGroupMember,
+  entryOverride: ReadingEntry | undefined,
+  stateOverride: EntryReadingState | undefined,
+): ReadingEntry {
+  const entry = entryOverride ?? member.readingEntry;
+  if (entry.entry.id !== member.readingEntry.entry.id || entry.state.entryId !== member.readingEntry.entry.id) {
     throw new Error(`Duplicate member reading override identity mismatch: ${member.readingEntry.entry.id}`);
   }
-  return override;
+  if (stateOverride === undefined) return entry;
+  if (stateOverride.entryId !== member.readingEntry.entry.id) {
+    throw new Error(`Duplicate member reading state override identity mismatch: ${member.readingEntry.entry.id}`);
+  }
+  return { ...entry, state: stateOverride };
 }
 
 function InitialLoading() {

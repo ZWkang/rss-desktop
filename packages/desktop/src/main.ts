@@ -10,6 +10,7 @@ import { IPC_CHANNELS, inDevelopment, PRODUCT_NAME } from './constants';
 import { ipcContext } from './ipc/context';
 import { rpcHandler } from './ipc/handler';
 import { createLocalServiceManager, type LocalServiceManager } from './local-service/manager';
+import { forwardBusinessEventsToWindow } from './local-service/business-event-forwarder';
 import { resolveLocalSidecarPaths } from './local-service/path';
 import { createMediaProtocolHandler, MEDIA_PROTOCOL_SCHEME } from './media/protocol';
 import { createOpmlFileCoordinator } from './opml/file-coordinator';
@@ -54,6 +55,11 @@ function createWindow(): BrowserWindow {
     trafficLightPosition: process.platform === 'darwin' ? { x: 14, y: 12 } : undefined,
   });
   ipcContext.setMainWindow(mainWindow);
+  if (localServiceManager === undefined) throw new Error('Local service manager is not available');
+  forwardBusinessEventsToWindow(localServiceManager, {
+    send: (channel, event) => mainWindow.webContents.send(channel, event),
+    onClosed: (listener) => mainWindow.once('closed', listener),
+  });
 
   mainWindow.once('ready-to-show', () => mainWindow.show());
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {

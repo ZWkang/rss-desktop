@@ -2,6 +2,7 @@
 
 interface AgentCollabDesktopBridge {
   platform: NodeJS.Platform;
+  subscribeBusinessEvents: (listener: (event: unknown) => void) => () => void;
 }
 
 interface Window {

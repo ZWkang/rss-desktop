@@ -206,7 +206,12 @@ export async function startServer(
   let server: ReturnType<typeof Bun.serve>;
   try {
     server = Bun.serve({
-      fetch: (request) => app.fetch(request),
+      fetch: (request, bunServer) => {
+        if (new URL(request.url).pathname === '/api/events') {
+          bunServer.timeout(request, 0);
+        }
+        return app.fetch(request);
+      },
       hostname: config.host,
       port: config.port,
     });

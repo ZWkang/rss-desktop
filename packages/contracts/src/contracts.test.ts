@@ -173,6 +173,12 @@ describe('shared contracts', () => {
     });
 
     expect(failed.status).toBe('failed');
+    expect(
+      localServiceStatusSchema.parse({
+        status: 'interrupted',
+        error: { stage: 'event-stream', message: 'The required event stream ended', exitCode: null },
+      }),
+    ).toMatchObject({ status: 'interrupted', error: { stage: 'event-stream' } });
     expect(() =>
       localServiceStatusSchema.parse({ status: 'failed', error: { stage: 'feed-fetch', message: 'wrong layer' } }),
     ).toThrow();
