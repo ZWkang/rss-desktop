@@ -108,7 +108,7 @@ agent-collab [--endpoint URL] reading mark-read <entry-id> [--json]
 agent-collab [--endpoint URL] reading mark-unread <entry-id> [--json]
 ```
 
-`--endpoint` 位于 resource 前；`--json` 精确出现一次时既接受 resource 前，也接受父任务已经公开的命令末尾。其他 command option 位于 command 后。未知、重复或错位 option、空 Entry ID、非法 limit 或多余 positional argument都在连接前失败；argv 中只要出现 `--json`，对应失败也必须输出 JSON diagnostic。Help 的命令行从 `CLI_COMMAND_REGISTRY.usage` 生成，不维护第二份硬编码清单，并持续显示 localhost 无认证风险。
+`--endpoint` 位于 resource 前；`--json` 精确出现一次时既接受 resource 前，也接受父任务已经公开的命令末尾。其他 command option 位于 command 后。未知、重复或错位 option、空 Entry ID、非法 limit 或多余 positional argument 都在连接前失败；argv 中只要出现 `--json`，对应失败也必须输出 JSON diagnostic。Help 的命令行从 `CLI_COMMAND_REGISTRY.usage` 生成，不维护第二份硬编码清单，并持续显示 localhost 无认证风险。
 
 CLI runtime 提供 `createMcpCommandExecutor({ endpoint, clientInfo })`，内部使用官方 MCP client 与 `versionNegotiation:auto`；连接后先调用 `tools/list` 并确认目标 registry tool 已发布，再执行 `tools/call`，最后用目标 command result schema 解析 `structuredContent`。connect/list/call/close 的公共错误文案保持脱敏，但 `CliTransportError.cause` 必须保留原 SDK error，便于内部追根。它不能复用 MCP server package，也不能接触业务 URL/token。
 

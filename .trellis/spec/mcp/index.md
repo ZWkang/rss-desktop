@@ -28,7 +28,7 @@
 - 能力名称、风险、输入和结果 schema 来自 `@agent-collab/contracts` 的唯一有序 registry。首版只允许三个 Reading tools。
 - MCP adapter 只执行 `toolName → capability id/raw input/requestId → executor.execute(...) → CallToolResult`。Standard Schema wrapper 必须把 malformed raw input 交给 CLI handler，不能在 MCP 复制 `INVALID_REQUEST` envelope。
 - 未读列表默认 `includeContent=false`，只投影 Entry id、feed/source id、标题、作者、发布时间、阅读状态、cursor 与五类 counts；不得携带 summary、HTML、text 或未冻结字段。
-- `includeContent=true` 只读取现有 content detail GET。只有真实 `effectiveContent.source === 'none'` 才返回 `contentAvailable:false`；详情失败时 tool 整体失败，绝不调用 extraction POST、联网或写正文快照。
+- `includeContent=true` 只读取现有 content detail GET。`effectiveContent.source === 'none' | 'feed-summary'` 都返回 `contentAvailable:false` 且不得泄露 summary；只有 feed text/html 或 web snapshot 属于可用正文。详情失败时 tool 整体失败，绝不调用 extraction POST、联网或写正文快照。
 - Tool 失败必须设置 `isError:true`，并在 `structuredContent` 中返回稳定机器错误；文本内容只渲染同一已校验结果。malformed tool 输入也必须走该结构化错误边界。
 - Tool 日志的 `callerKind` 只表示调用方身份 `cli|mcp`；协议时代使用独立 `protocolEra: modern|legacy`。不得把 modern/legacy 当成 caller identity。
 - 普通 info/warn JSON 行写 stdout，error JSON 行写 stderr。类型化 ready/failure 事件始终写 stdout，供 Electron manager 在启动期解析；事件与日志都不得记录原始 body、tool 参数或用户内容。
@@ -46,7 +46,7 @@
 | Entry 不存在 | `ENTRY_NOT_FOUND`，零写入 |
 | 业务连接失败 | `BUSINESS_API_UNAVAILABLE`，不得返回空成功 |
 | 非 JSON、JSONP 或 malformed 业务成功响应 | `BUSINESS_API_INVALID_RESPONSE` |
-| 正文真实来源为 `none` | 成功且 `contentAvailable:false` |
+| 正文真实来源为 `none` 或只有 `feed-summary` | 成功且 `contentAvailable:false`，summary 不进入结果 |
 | 正文详情请求失败 | 整个 tool 显式失败，不降级为无正文 |
 
 业务响应的 `requestId`、Entry ownership、阅读状态与请求 command 必须一致；schema 合法但身份不一致仍按非法响应处理。
