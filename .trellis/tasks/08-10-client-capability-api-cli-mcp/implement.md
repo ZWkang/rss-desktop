@@ -35,14 +35,15 @@
 - [ ] 确保启动失败持续可见且不破坏无关 Reading UI；不自动重启、不使用随机端口、不提供开发 fallback。
 - [ ] 最窄验证：Desktop unit/typecheck/package 的资源与生命周期测试，以及真实 PID 清理检查。
 
-## 4. 子任务 3：基于 MCP 的 CLI
+## 4. 子任务 3：CLI command core、binary 与 MCP adapter 重构
 
-依赖：子任务 1 的稳定 MCP tool registry/schema 与真实协议服务。子任务 1 完成后，本子任务可与子任务 2 独立推进。
+依赖：子任务 1 的稳定 MCP tool registry/schema/真实协议服务，以及子任务 6 的业务事件回归。本子任务不依赖 MCP lifecycle UI。
 
+- [ ] Red：CLI command binding 与 contracts 三项 capability 1:1；Business client/Reading handlers 从 MCP 迁入 CLI 并先完成真实 API/SQLite 闭环。
 - [ ] Red：parser 测试覆盖 help/version、三个命令、严格 entry id、limit/cursor/include-content、endpoint 优先级、未知 option 和无 token 能力面。
 - [ ] Red：使用构建后的 CLI 连接真实 MCP server，覆盖 modern 自动协商、可选 legacy fallback fixture、tool/业务错误、endpoint 不可用与协议不兼容。
 - [ ] 冻结 stdout/stderr schema 与退出码 `0/1/2/3/4`；JSON 模式必须可被机器解析，人类模式必须从同一已校验结果派生。
-- [ ] 实现官方 SDK v2 client、endpoint 解析与 registry 映射调用；无论成功还是失败都关闭 client/transport。
+- [ ] 实现官方 SDK v2 client、endpoint 解析与 registry 映射调用；无论成功还是失败都关闭 client/transport。MCP 依赖 CLI command-core 并进程内调用 handler，删除 MCP 自有 business client/executor，禁止 shell spawn。
 - [ ] CLI README/help 只增加真实命令和 localhost 无认证警告，不加入未来或占位命令。
 - [ ] 最窄验证：CLI test/typecheck/build，以及直接运行 `bin/agent-collab.mjs` 的 smoke test。
 

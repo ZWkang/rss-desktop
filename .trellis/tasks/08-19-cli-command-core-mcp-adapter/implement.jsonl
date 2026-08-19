@@ -1,0 +1,10 @@
+{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"检查公网发布、提交身份、本机路径与 Git 历史卫生。"}
+{"file": ".trellis/spec/shared/index.md", "reason": "遵循跨包依赖、显式失败、真实边界和全仓门禁。"}
+{"file": ".trellis/spec/contracts/index.md", "reason": "公共 capability、输入、结果与错误 schema 继续保持唯一来源。"}
+{"file": ".trellis/spec/cli/index.md", "reason": "落实 CLI parser、可测试 IO、真实命令和构建 binary 约束。"}
+{"file": ".trellis/spec/mcp/index.md", "reason": "保持 MCP protocol、sidecar、日志和安全边界并移除业务执行所有权。"}
+{"file": ".trellis/spec/shared/business-event-sync.md", "reason": "验证 CLI/MCP 写入仍穿过业务 transaction 与桌面静默同步事件链。"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "检查 CLI→MCP→CLI core→业务 API 的类型、错误与 secret 流。"}
+{"file": ".trellis/spec/guides/code-reuse-thinking-guide.md", "reason": "消除 MCP/CLI 重复 registry、client、executor 与错误映射。"}
+{"file": ".trellis/tasks/08-19-cli-command-core-mcp-adapter/research/cli-first-ownership-and-connection.md", "reason": "使用当前源码证据落实 CLI-first ownership 与无 token 连接决策。"}
+{"file": ".trellis/tasks/08-10-client-capability-api-cli-mcp/research/repository-evidence.md", "reason": "复用父任务已确认的业务 API、Reading 幂等、Desktop 与内部 token 边界。"}

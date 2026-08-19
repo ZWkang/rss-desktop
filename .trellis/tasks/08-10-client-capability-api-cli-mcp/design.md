@@ -52,13 +52,13 @@ Renderer
 | --- | --- |
 | `@agent-collab/contracts` | 统一拥有 MCP 配置、状态、失败和 sidecar 事件 schema，以及 Agent 能力请求、结果、错误 schema、稳定 registry 元数据和风险等级 |
 | `@agent-collab/server` | 保留现有经过认证的 Reading/Content HTTP API、服务状态迁移、事务、计数与正文事实；不依赖 MCP |
-| 新增 `@agent-collab/mcp` | 拥有官方 MCP SDK server 入口、tool 注册、Agent 投影、内部认证 HTTP client、协议错误映射与结构化日志 |
+| 新增 `@agent-collab/mcp` | 拥有官方 MCP SDK server 入口、tool 注册、协议错误映射、结构化日志与 sidecar 生命周期；进程内调用 CLI command core，不拥有业务 client/Reading handler |
 | Electron main | 拥有最后成功配置文件、MCP 进程生命周期、业务 sidecar 连接交接、退出顺序与类型化 IPC 协调器 |
 | Desktop Renderer | 拥有配置候选 UI、真实状态轮询、左栏呈现和导航；不得接收内部 token、数据库路径或子进程环境变量 |
-| `@agent-collab/cli` | 拥有命令解析、endpoint 解析、官方 MCP client、人类/JSON 格式化与进程退出码 |
+| `@agent-collab/cli` | 拥有唯一 command registry/core、内部业务 client/Reading handlers、命令解析、endpoint 解析、官方 MCP client、人类/JSON 格式化与进程退出码；binary 不接触业务 token |
 | 产品 Skill | 只组合三个已发布 tool/命令，并通过真实回读验证每次写入 |
 
-`@agent-collab/mcp` 可以依赖 contracts 与官方 MCP/Hono 包，但不得导入 server repository、server 私有模块、Desktop IPC 或 Renderer action。Server 与 Desktop 也不得导入 MCP 私有实现。
+`@agent-collab/mcp` 可以依赖 CLI 的无顶层 IO command-core subpath、contracts 与官方 MCP/Hono 包，但不得导入 server repository、server 私有模块、Desktop IPC 或 Renderer action。CLI 不得依赖 workspace MCP package；用户 binary 只使用官方 MCP client。Server 与 Desktop 也不得导入 MCP 私有实现。
 
 ## 4. 共享契约与 registry
 
@@ -187,7 +187,7 @@ Tool 清单顺序确定。三个 tool 具有严格输入/输出 schema，不保�
 
 ### 5.4 业务 API 调用
 
-适配器使用单一内部 HTTP client，并满足：
+CLI command core 使用单一内部 HTTP client；MCP sidecar 只通过依赖注入调用 CLI handler。该 client 满足：
 
 - 只向业务 sidecar 注入现有 Bearer token；
 - 使用 `@agent-collab/contracts` 校验每个响应；
@@ -382,7 +382,7 @@ Electron 在启动期间解析 ready/failure 事件，随后将剩余 stdout/std
 | --- | --- | --- |
 | 1. 公共 Agent 契约与 MCP tool 核心 | contracts、registry、新 MCP 包、投影、官方协议、内部 HTTP 适配器、日志、真实闭环协议测试 | 无；所有其他子任务的基础 |
 | 2. Desktop MCP sidecar 生命周期与配置 | build/package resources、LocalService 连接交接、MCP manager、最后成功配置存储、IPC、退出顺序 | 依赖子任务 1 的 contracts、事件与已构建 MCP 入口 |
-| 3. 基于 MCP 的 CLI | 官方 MCP client、endpoint 解析、三个命令、输出/退出码 | 依赖子任务 1 的稳定 tool schema 与协议服务；子任务 1 完成后可独立于子任务 2 推进 |
+| 3. CLI command core、binary 与 MCP adapter 重构 | CLI-owned command registry/business handlers、官方 MCP client、endpoint/三个命令/输出/退出码；MCP 进程内调用 CLI handler并删除重复 executor | 依赖子任务 1 的稳定 schema/协议与子任务 6 的事件回归；不依赖 MCP lifecycle UI |
 | 4. MCP Settings 与左栏状态 | Advanced 卡片、route search、轮询/action、两行 footer 状态/导航、可见失败状态 | 依赖子任务 2 的 IPC、生命周期与配置契约 |
 | 5. Agent Skill 与集成闭环 | 可复用 Skill 指令、CLI/MCP 映射、完整打包验证与最终集成检查 | 依赖子任务 1–4 与子任务 6 的桌面一致性闭环 |
 | 6. 本地业务事件与桌面静默同步 | versioned Reading 领域事件、认证业务 SSE、Electron main 私有订阅、固定 IPC 与 Renderer 静默事实协调 | 依赖子任务 1 的真实认证业务 API、request id 与 MCP 写入闭环；不依赖 MCP lifecycle UI |

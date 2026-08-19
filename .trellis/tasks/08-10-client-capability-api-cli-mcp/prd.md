@@ -23,7 +23,7 @@
 
 - R1：定义一份由产品维护的公共能力清单。每项能力至少具有稳定 ID、用途说明、输入/输出契约、读取或写入风险、当前可用性和真实执行入口；CLI、MCP 和后续 Skill 不得各自重新定义同一业务语义。
 - R2：只把当前已接通且具备真实成功/失败边界的能力暴露给 Agent。不得为尚未实现的客户端按钮、路线图能力或未来工作流创建占位命令、占位 MCP tool 或固定成功输出。
-- R3：CLI 和 MCP 必须调用同一公共能力边界，并产生与桌面应用一致的业务结果和稳定错误；不得复制 server repository、直接读写 SQLite 或绕过现有契约。首版 CLI 作为 MCP client 连接桌面管理的 Streamable HTTP endpoint，不额外开放第二套外部 REST Agent API。
+- R3：CLI 和 MCP 必须调用同一公共能力边界，并产生与桌面应用一致的业务结果和稳定错误；不得复制 server repository、直接读写 SQLite 或绕过现有契约。`@agent-collab/cli` 拥有唯一 command core、业务 client、Reading handlers 与 CLI 语法；MCP 进程内调用 CLI handler，只保留协议适配。用户 CLI 作为 MCP client 连接桌面管理的 Streamable HTTP endpoint，不额外开放第二套外部 REST Agent API。
 - R4：桌面应用启动时同步管理 MCP server 的启动、ready、运行中断和关闭状态。`ready` 只表示 MCP server 已成功绑定配置的 loopback 端口并正在监听请求，不表示已有外部 MCP 客户端连接、保持会话或正在调用；MCP 进程失败必须显式可见，不能静默报告为 ready。
 - R5：外部 CLI/MCP 访问不得获得数据库路径、Electron IPC 权限或通用本机代码执行能力。首版 Agent 入口不提供 token 或其他客户端凭证校验，只允许绑定 `127.0.0.1` 并校验 `Origin`；无认证模式的风险必须在设置、CLI help 和连接信息中显式说明，不能把 loopback 或固定端口表述为身份认证。
 - R6：读取能力、可逆写入、高影响写入和桌面原生动作必须有明确的风险等级。首版 `mark-read` / `mark-unread` 是低风险可逆写入，不需要预览或桌面弹窗确认；未来高影响写入仍必须单独规划预览、确认、幂等键和审计，不能继承本任务的免确认规则。
