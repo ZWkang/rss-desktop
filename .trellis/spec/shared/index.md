@@ -79,6 +79,7 @@ bun run --filter @agent-collab/desktop test:e2e
 - [正文与时间线位置恢复闭环](./reading-position.md)：相对正文进度、七类范围锚点、稳定窗口、请求身份绑定、滚动/观察竞态与真实重启恢复。
 - [本地基础搜索闭环](./local-search.md)：六字段确定性投影、严格一致性、原子 Feed 同步、稳定分页、零网络与搜索 UI 并发状态机。
 - [阅读数据备份与恢复闭环](./reading-data-portability.md)：严格 version 1 文档、稳定身份、零副作用预览、单事务权威恢复、原子文件保存与 Renderer 隔离。
+- [本地业务事件与桌面静默同步闭环](./business-event-sync.md)：事务后领域事件、认证 SSE、Electron 私有连接、断流生命周期与 Renderer generation 协调。
 
 ## 场景：打包桌面应用中的 Feed 订阅闭环
 

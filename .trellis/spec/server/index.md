@@ -9,6 +9,7 @@
 - `src/media/`：受控远程图片抓取、请求合并和磁盘 LRU 缓存。
 - `src/folder/`：Folder CRUD、安全删除、子树移动和 Feed 归属变更的服务编排。
 - `src/reading/`：七类阅读范围、计数、单篇/显式批量状态命令、范围全部已读、正文/时间线位置和 anchor window 的服务编排。
+- `src/events/`：进程内 versioned 业务事件总线；当前只在 Reading transaction 成功返回后发布确认事实。
 - `src/search/`：本地六字段规范化、parse5 文本提取、projection materialization/完整性校验与搜索服务编排。
 - `src/reading-data/`：version 1 阅读数据 export、零副作用 preview、稳定身份 resolve 与单事务 restore 的服务编排。
 - `src/http/`：统一响应构造。
@@ -29,7 +30,8 @@
 - 每个响应携带请求标识；成功响应遵循共享契约，错误使用 `createErrorResponse`。
 - 未知路由返回明确的 `NOT_FOUND` 和 404，不返回 HTML 或固定成功文本。
 - 新端点必须同时更新根服务索引中的 `endpoints`，并增加 Hono `app.request` 测试。
-- `/api/feeds`、`/api/entries`、`/api/reading`、`/api/reading-data` 与 `/api/media` 由 `LOCAL_API_TOKEN` bearer 凭据保护。Feed/阅读/媒体错误使用稳定代码；未知错误继续抛给全局错误处理，不能吞成无更新、空列表或空缓存。
+- `/api/feeds`、`/api/entries`、`/api/reading`、`/api/reading-data`、`/api/media` 与 `/api/events` 由 `LOCAL_API_TOKEN` bearer 凭据保护。Feed/阅读/媒体错误使用稳定代码；未知错误继续抛给全局错误处理，不能吞成无更新、空列表或空缓存。
+- `/api/events` 必须先发送严格 ready frame，再按提交 sequence 输出 SSE；只为该 pathname 调用 Bun per-request `server.timeout(request, 0)`。订阅者失败不能把已经提交的 mutation HTTP 改写为失败。完整约束见[本地业务事件与桌面静默同步闭环](../shared/business-event-sync.md)。
 
 参考：`packages/server/src/app.ts`、`src/middleware/request-context.ts`、`src/middleware/error-handler.ts`。
 

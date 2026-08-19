@@ -7,6 +7,7 @@
 - `src/ipc/` 用 oRPC MessagePort 组织类型化调用；渲染组件不能直接导入 Electron。
 - `src/actions/` 把 UI 意图转换成 IPC 调用，组件只组合动作和展示。
 - `src/local-service/` 只属于主进程，拥有随包 sidecar 路径、每次启动的访问凭据、就绪/失败/中断状态和关闭生命周期。
+- `src/local-service/` 同时拥有认证业务 SSE、严格 frame parser 与 main→window event forwarder；SSE ready 是本地服务 ready 的必需依赖，Renderer 不得获得 URL、端口或 token。
 
 窗口必须保持 `contextIsolation: true`、`nodeIntegration: false`、`sandbox: true`。外部链接由主进程 `shell.openExternal` 打开，禁止在应用窗口内直接导航。
 
@@ -18,6 +19,7 @@
 - 主进程缺少窗口上下文或端口数量异常时直接抛错，让问题暴露。
 - IPC 返回的跨边界数据在 action 层再用 `@agent-collab/contracts` 解析，例如 `getAppMetadata`。
 - Feed handler 只通过 `ipcContext.localService` 请求 loopback HTTP；端口、token、数据库路径和 server 私有实现不能进入 Renderer。
+- 业务事件只经 `agent-collab:business-event` 从 main 单向进入 preload；bridge 只暴露 subscribe/unsubscribe，action 必须再次 parse schema。断流进入现有 failed/interrupted 生命周期，不自动重连或退化轮询。完整约束见[本地业务事件与桌面静默同步闭环](../shared/business-event-sync.md)。
 - OPML 与阅读数据各自拥有类型隔离的 main-process pending session。Renderer 只接收 `fileName`、`sessionId` 和已解析 preview/result，不接收路径或文件原文；阅读数据确认必须使用 main 保存的原文重新请求 server restore，失败保留 session，成功或取消才清理。
 
 参考：`src/preload.ts`、`src/ipc/manager.ts`、`src/ipc/context.ts`、`src/actions/app.ts`。
