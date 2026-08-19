@@ -1172,3 +1172,40 @@
 ### Next Steps
 
 - None - task complete
+
+
+## Session 32: 完成桌面业务事件静默同步
+
+**Date**: 2026-08-19
+**Task**: 完成桌面业务事件静默同步
+**Package**: desktop
+**Branch**: `feat/realtime-desktop-sync`
+
+### Summary
+
+实现 Reading transaction 后 versioned 业务事件、认证 SSE、Electron 私有事件流与固定 IPC；桌面静默更新列表/计数并保持正文、滚动和焦点，补齐生命周期与竞态审查，真实 MCP 全链路、重新 package、E2E 及全仓门禁通过。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `d6c38d6` | (see git log) |
+| `f6ff449` | (see git log) |
+| `5e2e3e2` | (see git log) |
+| `5a1fda2` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

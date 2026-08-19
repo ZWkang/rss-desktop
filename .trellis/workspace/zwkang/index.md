@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 31
+- **Total Sessions**: 32
 - **Last Active**: 2026-08-19
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~1174 | Active |
+| `journal-1.md` | ~1211 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 32 | 2026-08-19 | 完成桌面业务事件静默同步 | `d6c38d6`, `f6ff449`, `5e2e3e2`, `5a1fda2` | `feat/realtime-desktop-sync` |
 | 31 | 2026-08-19 | 完成 MCP 核心与审查修复 | `d37d946`, `30d09a7`, `846df87`, `5bae450` | `feat/mcp-core` |
 | 30 | 2026-07-28 | P3 正式收尾与蓝图校准 | `9a109e9` | `feat/p3-closeout-blueprint-calibration` |
 | 29 | 2026-07-25 | 暂时隐藏设置页信息管理 | `8b5f0a4` | `main` |
