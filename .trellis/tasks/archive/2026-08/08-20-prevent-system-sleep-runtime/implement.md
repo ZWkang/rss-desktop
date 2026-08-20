@@ -86,7 +86,7 @@ bun run --filter @agent-collab/desktop test:e2e
 - [x] `git diff --check`
 - [x] 检查无本任务残留 Electron/sidecar 进程，且只包含本任务文件。
 - [x] 已用 `trellis-update-spec` 记录 desktop runtime settings 合同。
-- [ ] 使用项目批准 noreply identity 创建简洁中文提交；不自动 push。
+- [x] 使用项目批准 noreply identity 创建简洁中文提交 `c4ff48a`；未 push。
 
 ## 7. 最终验证记录
 
