@@ -13,11 +13,11 @@ description: "在公网发布、push、历史重写、敏感信息、提交身�
 2. 在文件变更、提交或发布前运行：
 
    ```bash
-   bun run check:residue
+   bun run check:public-hygiene
    ```
 
 3. 检查失败时保留非零退出与脱敏诊断，停止提交或发布；不得用删除当前文件、`.mailmap`、忽略规则或只改 Git 配置伪装成通过。
-4. 每个新 commit 产生后立即重新运行 `bun run check:residue`，确认新的 author/committer metadata、message 与 content 都通过。
+4. 每个新 commit 产生后立即重新运行 `bun run check:public-hygiene`，确认新的 author/committer metadata、message 与 content 都通过。
 
 ## 发布授权边界
 

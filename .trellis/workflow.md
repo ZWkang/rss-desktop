@@ -230,7 +230,7 @@ Sub-agent dispatch protocol applies to all platforms and all sub-agents, includi
 Flow: choose one behavior -> red test -> green implementation -> refactor while green -> `trellis-check` -> `trellis-update-spec` -> commit (Phase 3.4) -> `/trellis:finish-work`.
 Main-session default: dispatch implement/check sub-agents. Sub-agent self-exemption: if already running as `trellis-implement`, do NOT spawn another `trellis-implement` or `trellis-check`; if already running as `trellis-check`, do NOT spawn another `trellis-check` or `trellis-implement`. Dispatch is main session only.
 Dispatch prompt starts with `Active task: <task path from task.py current>`. Read context: jsonl entries -> `prd.md` -> `design.md if present` -> `implement.md if present`.
-Public repository gate: `trellis-check` runs `bun run check:residue`; Phase 3.4 loads `trellis-public-repository-hygiene` and runs the gate before and immediately after each commit.
+Public repository gate: `trellis-check` runs `bun run check:public-hygiene`; Phase 3.4 loads `trellis-public-repository-hygiene` and runs the gate before and immediately after each commit.
 [/workflow-state:in_progress]
 
 <!-- Per-turn breadcrumb: shown while status='in_progress' when
@@ -242,7 +242,7 @@ Public repository gate: `trellis-check` runs `bun run check:residue`; Phase 3.4 
 Flow: `trellis-before-dev` -> choose one behavior -> red test -> green implementation -> refactor while green -> `trellis-check` -> validation -> `trellis-update-spec` -> commit (Phase 3.4) -> `/trellis:finish-work`.
 Do not dispatch implement/check sub-agents in inline mode.
 Read context: `prd.md` -> `design.md if present` -> `implement.md if present`, plus relevant spec/research loaded by skills.
-Public repository gate: `trellis-check` runs `bun run check:residue`; Phase 3.4 loads `trellis-public-repository-hygiene` and runs the gate before and immediately after each commit.
+Public repository gate: `trellis-check` runs `bun run check:public-hygiene`; Phase 3.4 loads `trellis-public-repository-hygiene` and runs the gate before and immediately after each commit.
 [/workflow-state:in_progress-inline]
 
 ### Phase 3: Finish
@@ -585,7 +585,7 @@ The check agent's job:
 - Verify mocks are limited to system boundaries and not internal implementation details
 - Auto-fix issues it finds
 - Run focused tests, lint, and typecheck to verify
-- The check agent must run `bun run check:residue`; any finding or command error is a blocking failure
+- The check agent must run `bun run check:public-hygiene`; any finding or command error is a blocking failure
 
 [/Claude Code, Cursor, OpenCode, codex-sub-agent, Kiro, Gemini, Qoder, CodeBuddy, Copilot, Droid, Pi]
 
@@ -597,7 +597,7 @@ Load the `trellis-check` skill and verify the code per its guidance:
 - New tests fail for the right reason when the implementation is removed or disabled
 - Mocks are limited to system boundaries
 - lint / type-check / tests
-- `bun run check:residue` passes; any finding or command error is blocking
+- `bun run check:public-hygiene` passes; any finding or command error is blocking
 - Cross-layer consistency (when changes span layers)
 
 If issues are found → fix → re-check, until green.
@@ -640,7 +640,7 @@ Update the docs under `.trellis/spec/` accordingly. Even if the conclusion is "n
 
 **Spec-sync preamble**: before drafting commits, ask: did this task fix a bug or surface non-obvious knowledge that should land in `.trellis/spec/` so future-you (or future-AI) doesn't repeat the mistake? If yes, return to Phase 3.3 first — spec writes belong in the same task's commit batch, not as a forgotten follow-up.
 
-Load `trellis-public-repository-hygiene` before preparing commits. 提交前运行 `bun run check:residue`，检查当前树、仓库 local Git identity 和所有已有可发布 branches/tags 历史；任何命中或检查错误都必须先修复。
+Load `trellis-public-repository-hygiene` before preparing commits. 提交前运行 `bun run check:public-hygiene`，检查当前树、仓库 local Git identity 和所有已有可发布 branches/tags 历史；任何命中或检查错误都必须先修复。
 
 The AI drives a batched commit of this task's code changes so `/finish-work` can run cleanly afterwards. Goal: produce work commits FIRST, then bookkeeping (archive + journal) commits land after — never interleaved.
 
@@ -680,7 +680,7 @@ The AI drives a batched commit of this task's code changes so `/finish-work` can
    Reply 'ok' / '行' to execute. Reply with edits, or '我自己来' / 'manual' to abort.
    ```
 
-6. **On confirmation**: run `git add <files>` + `git commit -m "<msg>"` for each batch in order. Do not amend. 提交后立即重新运行 `bun run check:residue`，让新 commit metadata、message 和 content 进入扫描面；复查失败时停止后续提交与发布，显式修复历史后再继续。本步骤不执行 push。
+6. **On confirmation**: run `git add <files>` + `git commit -m "<msg>"` for each batch in order. Do not amend. 提交后立即重新运行 `bun run check:public-hygiene`，让新 commit metadata、message 和 content 进入扫描面；复查失败时停止后续提交与发布，显式修复历史后再继续。本步骤不执行 push。
 
 7. **On rejection** (user replies "不行" / "我自己来" / "manual" / any pushback on the plan): stop. Do not attempt a second plan. The user will commit by hand; you skip ahead to 3.5 once they confirm.
 

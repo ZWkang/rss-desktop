@@ -54,6 +54,6 @@
 - [ ] `git diff --check`
 - [ ] `bun run --filter @agent-collab/desktop package`
 - [ ] `bun run --filter @agent-collab/desktop test:e2e`
-- [ ] `bun run check:residue`
+- [ ] `bun run check:public-hygiene`
 - [ ] 确认没有 P5、主题标签建议、自动生成、流式半成品、多助手路由或未配置占位入口。
 - [ ] 父任务最终集成审查通过后再校准 P4 阶段状态；解释、翻译和问答仍保持后续。

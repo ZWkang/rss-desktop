@@ -39,7 +39,7 @@ Before checking, read:
 3. **Check against specs** - Verify code follows guidelines
 4. **Self-fix** - Fix issues yourself, not just report them
 5. **Run verification** - typecheck and lint
-6. **Run residue gate** - Run `bun run check:residue`; any finding or command error is blocking
+6. **Run public hygiene gate** - Run `bun run check:public-hygiene`; any finding or command error is blocking
 
 ## Important
 
@@ -80,9 +80,9 @@ After finding issues:
 
 ### Step 4: Run Verification
 
-Run project's lint and typecheck commands to verify changes, then run `bun run check:residue`.
+Run project's lint and typecheck commands to verify changes, then run `bun run check:public-hygiene`.
 
-If any command fails, fix issues and re-run. Do not report completion while the blocking residue gate is failing.
+If any command fails, fix issues and re-run. Do not report completion while the blocking public hygiene gate is failing.
 
 ---
 
@@ -109,7 +109,7 @@ If any command fails, fix issues and re-run. Do not report completion while the 
 
 - TypeCheck: Passed
 - Lint: Passed
-- Residue: Passed
+- Public hygiene: Passed
 
 ### Summary
 

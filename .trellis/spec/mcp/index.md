@@ -71,7 +71,7 @@
 - CLI command core：验证认证与 requestId，严格接受 `application/json` 或合法 `application/*+json`；拒绝 JSONP、非 JSON、malformed success 与身份不一致。
 - Built CLI：真实 binary 经官方 client 连接 MCP adapter，再穿过 CLI-owned business executor、Bearer API 与临时 SQLite；覆盖 Reading 幂等回读、Feed add/delete preview-confirm 和 exit 3/4。
 - Sidecar：构建后真实子进程与 socket 覆盖非法 env、占用端口、依赖 health、ready 后可达、SIGTERM、stdout/stderr 分流和无敏感信息。
-- 收尾：MCP test/typecheck/build、相关 contracts/server tests、`bun run check`、`bun run check:residue`、`git diff --check`。
+- 收尾：MCP test/typecheck/build、相关 contracts/server tests、`bun run check`、`bun run check:public-hygiene`、`git diff --check`。
 
 ### 7. Wrong vs Correct
 

@@ -22,4 +22,4 @@
 - [ ] `bun run --filter @agent-collab/mcp test`
 - [ ] `bun run --filter @agent-collab/mcp typecheck`
 - [ ] `bun run --filter @agent-collab/mcp build`
-- [ ] `bun run check:residue`
+- [ ] `bun run check:public-hygiene`

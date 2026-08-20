@@ -100,6 +100,6 @@
 - [ ] `bun run --filter @agent-collab/desktop package`
 - [ ] `bun run --filter @agent-collab/desktop test:e2e`
 - [ ] `bun run check`
-- [ ] `bun run check:residue`
+- [ ] `bun run check:public-hygiene`
 - [ ] `git diff --check`
 - [ ] 确认不存在 MCP token/auth 占位、LAN bind、stdio/旧 SSE、自动重启、审计表、抽取 tool、额外能力、直接 SQLite 访问、Renderer secret 或孤儿进程。

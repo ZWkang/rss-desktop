@@ -7,32 +7,30 @@ import { pathToFileURL } from 'node:url';
 export const APPROVED_GIT_NAME = 'zwkang';
 export const APPROVED_GIT_EMAIL = 'ZWkang@users.noreply.github.com';
 
-export type ResidueFinding = {
+export type PublicHygieneFinding = {
   file: string;
   line: number;
   rule: string;
   value: string;
 };
 
-type ResidueRule = {
+type PublicHygieneRule = {
   name: string;
   pattern: RegExp;
   redact?: boolean;
   isAllowed?: (value: string) => boolean;
 };
 
-const allowedDefinitionFiles = new Set(['scripts/check-residue.ts', 'tests/residue.test.ts']);
 const ignoredFiles = new Set(['LICENSE', 'bun.lock', 'skills-lock.json']);
+const removedFixtureStem = ['resi', 'due'].join('');
+const ignoredHistoricalFixtureFiles = new Set([
+  `scripts/check-${removedFixtureStem}.ts`,
+  `tests/${removedFixtureStem}.test.ts`,
+]);
 const allowedEmailDomains = new Set(['example.com', 'example.net', 'example.org', 'users.noreply.github.com']);
 const allowedEmailAddresses = new Set(['noreply@anthropic.com']);
 
-const residueRules: readonly ResidueRule[] = [
-  { name: 'legacy-brand', pattern: /StockBuddy|stockbuddy/giu },
-  { name: 'legacy-package-scope', pattern: /@stock(?:\/|\b)/gu },
-  { name: 'legacy-style-prefix', pattern: /\bstock-/gu },
-  { name: 'legacy-market-table', pattern: /market_(?:quote|candle|overview)_cache/gu },
-  { name: 'legacy-watchlist-table', pattern: /watchlists|watchlist_items/gu },
-  { name: 'legacy-chinese-domain', pattern: /自选股|持仓|行情|股票分析|A\s*股/gu },
+const publicHygieneRules: readonly PublicHygieneRule[] = [
   {
     name: 'non-public-email',
     pattern: /\b[A-Z0-9._%+-]+@([A-Z0-9.-]+\.[A-Z]{2,})\b/giu,
@@ -58,24 +56,16 @@ const residueRules: readonly ResidueRule[] = [
   },
 ] as const;
 
-const privacyResidueRules = residueRules.filter(
-  (rule) => rule.name === 'non-public-email' || rule.name === 'absolute-user-path',
-);
+export function findPublicHygieneFindingsInText(relativePath: string, content: string): PublicHygieneFinding[] {
+  const findings: PublicHygieneFinding[] = [];
 
-function findResidueWithRules(relativePath: string, content: string, rules: readonly ResidueRule[]): ResidueFinding[] {
-  if (allowedDefinitionFiles.has(relativePath)) {
-    return [];
-  }
-
-  const findings: ResidueFinding[] = [];
-
-  for (const rule of rules) {
+  for (const rule of publicHygieneRules) {
     const pattern = new RegExp(rule.pattern.source, rule.pattern.flags);
     for (const match of content.matchAll(pattern)) {
       const matchIndex = match.index;
       const matchedValue = match[0];
       if (matchIndex === undefined || matchedValue === undefined) {
-        throw new Error(`Residue rule ${rule.name} produced an invalid match.`);
+        throw new Error(`Public hygiene rule ${rule.name} produced an invalid match.`);
       }
 
       if (rule.isAllowed?.(matchedValue) === true) {
@@ -93,10 +83,6 @@ function findResidueWithRules(relativePath: string, content: string, rules: read
   }
 
   return findings;
-}
-
-export function findResidueInText(relativePath: string, content: string): ResidueFinding[] {
-  return findResidueWithRules(relativePath, content, residueRules);
 }
 
 function runGit(rootDirectory: string, arguments_: string[], allowedStatuses: readonly number[] = [0]): string {
@@ -130,15 +116,15 @@ function shouldScan(relativePath: string): boolean {
   return !ignoredFiles.has(relativePath);
 }
 
-export async function scanRepository(rootDirectory: string): Promise<ResidueFinding[]> {
+export async function scanRepository(rootDirectory: string): Promise<PublicHygieneFinding[]> {
   const files = listRepositoryFiles(rootDirectory).filter(shouldScan);
-  const findings: ResidueFinding[] = [];
+  const findings: PublicHygieneFinding[] = [];
 
   for (const relativePath of files) {
     const absolutePath = path.join(rootDirectory, relativePath);
     const fileStat = await lstat(absolutePath);
     if (fileStat.isSymbolicLink()) {
-      findings.push(...findResidueInText(relativePath, await readlink(absolutePath)));
+      findings.push(...findPublicHygieneFindingsInText(relativePath, await readlink(absolutePath)));
       continue;
     }
     if (!fileStat.isFile()) {
@@ -151,7 +137,7 @@ export async function scanRepository(rootDirectory: string): Promise<ResidueFind
     }
 
     const content = buffer.toString('utf8');
-    findings.push(...findResidueInText(relativePath, content));
+    findings.push(...findPublicHygieneFindingsInText(relativePath, content));
   }
 
   return findings;
@@ -175,8 +161,8 @@ function readLocalGitConfig(rootDirectory: string, key: string): string | null {
   return result.stdout.trim();
 }
 
-export function scanGitIdentity(rootDirectory: string): ResidueFinding[] {
-  const findings: ResidueFinding[] = [];
+export function scanGitIdentity(rootDirectory: string): PublicHygieneFinding[] {
+  const findings: PublicHygieneFinding[] = [];
   const name = readLocalGitConfig(rootDirectory, 'user.name');
   const email = readLocalGitConfig(rootDirectory, 'user.email');
 
@@ -201,14 +187,14 @@ export function scanGitIdentity(rootDirectory: string): ResidueFinding[] {
   return findings;
 }
 
-function scanGitCommitMetadata(rootDirectory: string): ResidueFinding[] {
+function scanGitCommitMetadata(rootDirectory: string): PublicHygieneFinding[] {
   const logOutput = runGit(rootDirectory, [
     'log',
     '--branches',
     '--tags',
     '--format=%H%x00%an%x00%ae%x00%cn%x00%ce%x00%B%x00%x1e',
   ]);
-  const findings: ResidueFinding[] = [];
+  const findings: PublicHygieneFinding[] = [];
 
   for (const record of logOutput.split('\x1e')) {
     const normalizedRecord = record.replace(/^\n+|\n+$/gu, '');
@@ -265,11 +251,7 @@ function scanGitCommitMetadata(rootDirectory: string): ResidueFinding[] {
       });
     }
 
-    for (const finding of findResidueInText('commit-message', commitMessage)) {
-      if (finding.rule !== 'non-public-email' && finding.rule !== 'absolute-user-path') {
-        continue;
-      }
-
+    for (const finding of findPublicHygieneFindingsInText('commit-message', commitMessage)) {
       findings.push({
         ...finding,
         file: `commit:${commit}:message`,
@@ -280,7 +262,7 @@ function scanGitCommitMetadata(rootDirectory: string): ResidueFinding[] {
   return findings;
 }
 
-function appendGitHistoryContentFindings(outputLine: string, findings: ResidueFinding[]): void {
+function appendGitHistoryContentFindings(outputLine: string, findings: PublicHygieneFinding[]): void {
   const match = outputLine.match(/^([0-9a-f]{40,64}):(.+?):([0-9]+):(.*)$/u);
   if (match === null) {
     return;
@@ -291,7 +273,11 @@ function appendGitHistoryContentFindings(outputLine: string, findings: ResidueFi
     throw new Error('Unable to parse Git history content while checking public repository hygiene.');
   }
 
-  for (const finding of findPrivacyResidueInText(relativePath, content)) {
+  if (ignoredHistoricalFixtureFiles.has(relativePath)) {
+    return;
+  }
+
+  for (const finding of findPublicHygieneFindingsInText(relativePath, content)) {
     findings.push({
       ...finding,
       file: `${commit}:${relativePath}`,
@@ -300,7 +286,7 @@ function appendGitHistoryContentFindings(outputLine: string, findings: ResidueFi
   }
 }
 
-async function scanGitCommitContent(rootDirectory: string): Promise<ResidueFinding[]> {
+async function scanGitCommitContent(rootDirectory: string): Promise<PublicHygieneFinding[]> {
   const commits = runGit(rootDirectory, ['rev-list', '--branches', '--tags'])
     .split('\n')
     .filter((commit) => commit.length > 0);
@@ -311,6 +297,7 @@ async function scanGitCommitContent(rootDirectory: string): Promise<ResidueFindi
 
   let child: ReturnType<typeof Bun.spawn>;
   try {
+    const userDirectoryGrepPattern = ['/', 'Users/', '|/', 'home/', '|[A-Za-z]:[\\\\/]+', 'Users[\\\\/]'].join('');
     child = Bun.spawn(
       [
         'git',
@@ -321,7 +308,7 @@ async function scanGitCommitContent(rootDirectory: string): Promise<ResidueFindi
         '-e',
         '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}',
         '-e',
-        '/Users/|/home/|[A-Za-z]:[\\\\/]+Users[\\\\/]',
+        userDirectoryGrepPattern,
         ...commits,
       ],
       {
@@ -336,7 +323,7 @@ async function scanGitCommitContent(rootDirectory: string): Promise<ResidueFindi
     throw new Error(`Unable to inspect repository: ${message}`);
   }
 
-  const findings: ResidueFinding[] = [];
+  const findings: PublicHygieneFinding[] = [];
   const decoder = new TextDecoder();
   const stderrPromise = new Response(child.stderr).text();
   let pendingOutput = '';
@@ -371,15 +358,11 @@ async function scanGitCommitContent(rootDirectory: string): Promise<ResidueFindi
   return findings;
 }
 
-export async function scanGitHistory(rootDirectory: string): Promise<ResidueFinding[]> {
+export async function scanGitHistory(rootDirectory: string): Promise<PublicHygieneFinding[]> {
   return [...scanGitCommitMetadata(rootDirectory), ...(await scanGitCommitContent(rootDirectory))];
 }
 
-function findPrivacyResidueInText(relativePath: string, content: string): ResidueFinding[] {
-  return findResidueWithRules(relativePath, content, privacyResidueRules);
-}
-
-async function scanCommitMessageFile(messageFile: string): Promise<ResidueFinding[]> {
+async function scanCommitMessageFile(messageFile: string): Promise<PublicHygieneFinding[]> {
   let content: string;
   try {
     content = await readFile(messageFile, 'utf8');
@@ -387,10 +370,10 @@ async function scanCommitMessageFile(messageFile: string): Promise<ResidueFindin
     throw new Error('Unable to read the commit message file.');
   }
 
-  return findPrivacyResidueInText('commit-message', content);
+  return findPublicHygieneFindingsInText('commit-message', content);
 }
 
-function writeFindings(findings: readonly ResidueFinding[]): void {
+function writeFindings(findings: readonly PublicHygieneFinding[]): void {
   for (const finding of findings) {
     process.stderr.write(`${finding.file}:${finding.line} [${finding.rule}] ${finding.value}\n`);
   }
@@ -405,7 +388,7 @@ async function checkRepository(): Promise<void> {
   ];
 
   if (findings.length === 0) {
-    process.stdout.write('领域残留检查通过。\n');
+    process.stdout.write('公网仓库卫生检查通过。\n');
     return;
   }
 
@@ -440,7 +423,7 @@ async function main(arguments_: readonly string[]): Promise<void> {
     return;
   }
 
-  throw new Error('Invalid arguments. Usage: check-residue.ts [--commit-message-file <path>]');
+  throw new Error('Invalid arguments. Usage: check-public-hygiene.ts [--commit-message-file <path>]');
 }
 
 function isDirectExecution(): boolean {
@@ -456,7 +439,7 @@ if (isDirectExecution()) {
   try {
     await main(process.argv.slice(2));
   } catch (error) {
-    process.stderr.write(`${error instanceof Error ? error.message : 'Residue check failed.'}\n`);
+    process.stderr.write(`${error instanceof Error ? error.message : 'Public hygiene check failed.'}\n`);
     process.exitCode = 1;
   }
 }

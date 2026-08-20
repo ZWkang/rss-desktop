@@ -34,7 +34,6 @@
 - 新包使用 `@agent-collab/*` 命名空间；包名、二进制名和桌面 `productName` 继续使用 `Agent Collab` 工程标识。
 - 产品定义和阶段名称以根目录 `BLUEPRINT.md` 为准；代码级重命名必须作为独立任务处理。
 - 研究文档只提供证据和候选能力，不能覆盖蓝图或把规划能力写成当前事实。
-- 当前仓库不得重新引入原项目名称、原项目领域表名或业务文案；`bun run check:residue` 是强制检查。
 
 ### 设计源文件与实现规约边界
 
@@ -50,7 +49,7 @@
 
 - 源码、文档、任务记录、提交消息和 Git 元数据必须遵守[公网仓库隐私与历史卫生](./public-repository-hygiene.md)。
 - 真实个人/企业邮箱和用户目录绝对路径都是发布阻断项；不能用 `.mailmap`、删除当前文件或只改 Git 配置伪装成历史已清理。
-- 根 `bun run check:residue` 同时验证当前候选文件、仓库本地 Git identity 和全部可发布分支历史。
+- 根 `bun run check:public-hygiene` 同时验证当前候选文件、仓库本地 Git identity 和全部可发布分支历史。
 
 ## 质量门
 

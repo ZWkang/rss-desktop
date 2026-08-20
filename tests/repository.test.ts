@@ -112,8 +112,9 @@ describe('repository structure', () => {
       typecheck: "bun run --filter '*' typecheck",
       test: "bun run --cwd packages/server build:sidecar && bun run --filter '*' test:run && bun test ./tests",
       'format:check': 'prettier --check --ignore-unknown .',
-      'check:residue': 'bun scripts/check-residue.ts',
-      check: 'bun run lint && bun run typecheck && bun run test && bun run format:check && bun run check:residue',
+      'check:public-hygiene': 'bun scripts/check-public-hygiene.ts',
+      check:
+        'bun run lint && bun run typecheck && bun run test && bun run format:check && bun run check:public-hygiene',
     });
   });
 
@@ -170,8 +171,8 @@ describe('repository structure', () => {
     const rootManifest = await readManifest('package.json');
 
     expect(rootManifest['simple-git-hooks']).toEqual({
-      'pre-commit': 'bun run check:residue && bunx lint-staged --config lint-staged.config.mjs',
-      'commit-msg': 'bun scripts/check-residue.ts --commit-message-file "$1" && bunx commitlint --edit "$1"',
+      'pre-commit': 'bun run check:public-hygiene && bunx lint-staged --config lint-staged.config.mjs',
+      'commit-msg': 'bun scripts/check-public-hygiene.ts --commit-message-file "$1" && bunx commitlint --edit "$1"',
     });
   });
 
@@ -214,9 +215,9 @@ describe('repository structure', () => {
 
     expect(workflow).toContain(`Sub-agent mode: ensure both manifests contain \`${specPath}\` before start.`);
     expect(workflow).toContain(`Both manifests must contain \`${specPath}\``);
-    expect(workflow).toContain('The check agent must run `bun run check:residue`');
-    expect(workflow).toContain('提交前运行 `bun run check:residue`');
-    expect(workflow).toContain('提交后立即重新运行 `bun run check:residue`');
+    expect(workflow).toContain('The check agent must run `bun run check:public-hygiene`');
+    expect(workflow).toContain('提交前运行 `bun run check:public-hygiene`');
+    expect(workflow).toContain('提交后立即重新运行 `bun run check:public-hygiene`');
     expect(workflow).toContain('公网发布、push、历史重写、敏感信息、提交身份或本机路径');
     expect(workflow).toContain('`trellis-public-repository-hygiene`');
     expect(workflow).toContain('不得自动 push、force push 或 mirror push');
@@ -227,7 +228,7 @@ describe('repository structure', () => {
 
     expect(skill).toContain('name: trellis-public-repository-hygiene');
     expect(skill).toContain('.trellis/spec/shared/public-repository-hygiene.md');
-    expect(skill).toContain('bun run check:residue');
+    expect(skill).toContain('bun run check:public-hygiene');
     expect(skill).toContain('push');
     expect(skill).toContain('敏感信息');
     expect(skill).toContain('Git 历史');
@@ -236,7 +237,7 @@ describe('repository structure', () => {
     expect(skill).toContain('明确授权');
   });
 
-  test('requires every Trellis check agent entry point to run the blocking residue gate', async () => {
+  test('requires every Trellis check agent entry point to run the blocking public hygiene gate', async () => {
     const checkAgentPaths = [
       '.claude/agents/trellis-check.md',
       '.codebuddy/agents/trellis-check.md',
@@ -246,7 +247,7 @@ describe('repository structure', () => {
 
     for (const checkAgentPath of checkAgentPaths) {
       const checkAgent = await readText(checkAgentPath);
-      expect(checkAgent).toContain('bun run check:residue');
+      expect(checkAgent).toContain('bun run check:public-hygiene');
       expect(checkAgent).toMatch(/blocking|阻断/iu);
     }
   });

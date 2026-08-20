@@ -121,7 +121,7 @@ CLI 通过 `--endpoint`、`AGENT_COLLAB_MCP_URL`、默认 `http://127.0.0.1:4905
 | `bun run typecheck`                               | 全工作区 TypeScript 检查                   |
 | `bun run test`                                    | 构建 Server sidecar 并运行各包与仓库级测试 |
 | `bun run format:check`                            | Prettier 格式检查                          |
-| `bun run check:residue`                           | 旧项目领域、真实路径和敏感信息残留检查     |
+| `bun run check:public-hygiene`                    | 公网提交身份、真实路径和敏感信息检查       |
 | `bun run check`                                   | 完整基础质量门                             |
 | `bun run --filter @agent-collab/cli build`        | 构建 CLI JavaScript 与声明文件             |
 | `bun run --filter @agent-collab/mcp build`        | 构建 MCP sidecar 入口                      |
@@ -138,7 +138,7 @@ agent-collab/
 │   ├── desktop/      # Electron 桌面应用
 │   ├── cli/          # 命令核心与命令行入口
 │   └── mcp/          # Streamable HTTP MCP sidecar
-├── scripts/          # 仓库质量与残留检查脚本
+├── scripts/          # 仓库质量与公网卫生脚本
 ├── tests/            # 仓库级契约测试
 ├── docs/research/    # 调研证据，不代表当前实现
 ├── .trellis/         # 任务、规范与开发记录

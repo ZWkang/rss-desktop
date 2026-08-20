@@ -124,7 +124,7 @@ CLI、MCP tool 和首条 Skill 必须映射到这组公共能力，并能以同�
 - [x] MCP 生命周期与 tool 调用均产生可解析的结构化日志；成功、业务失败和非法 Origin 可通过 requestId 关联，且针对原始 payload、文章内容与数据库路径的负向泄漏测试通过。
 - [ ] 至少一个 Skill 用真实 CLI/MCP 原子能力完成端到端工作流，且没有占位能力或模拟成功路径。
 - [ ] Contracts、Server、CLI、Desktop 的最窄测试与类型检查通过；涉及打包生命周期的行为通过真实 package/E2E。
-- [ ] `bun run check`、`bun run check:residue` 和 `git diff --check` 通过。
+- [ ] `bun run check`、`bun run check:public-hygiene` 和 `git diff --check` 通过。
 
 ## 范围外
 

@@ -53,7 +53,7 @@
 - FeedRepository：create/refresh 新 Entry 原子 projection、Feed 标题同步覆盖数、projection INSERT/UPDATE 失败时 Feed metadata、旧 projection、reading state 与新 Entry 全回滚。
 - Search repository/route：六列各自命中、不跨字段、archived、createdAt/id 稳定分页、坏 cursor 优先 400、任一 Entry 完整性损坏阻断、network request count 为 0。
 - Desktop：IPC URL 编码与 action parse；label/Enter/button/blank/clear/loading/empty/error/retry/load-more；快速 query 旧响应；无自动选择；归档结果状态命令；search 不调用 position API。
-- 收尾：`bun run check`、P3 residue、desktop package、真实 `app.asar` 搜索 E2E、`git diff --check`，并确认无 Electron/sidecar 残留。
+- 收尾：`bun run check`、`bun run check:public-hygiene`、desktop package、真实 `app.asar` 搜索 E2E、`git diff --check`，并确认无 Electron/sidecar 残留。
 
 ## 7. Wrong vs Correct
 

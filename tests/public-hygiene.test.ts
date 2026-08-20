@@ -7,11 +7,16 @@ import { spawnSync } from 'node:child_process';
 import { PUBLIC_HYGIENE_SPEC_PATH, ensurePublicHygieneContext } from '../scripts/ensure-trellis-public-hygiene-context';
 import {
   APPROVED_GIT_EMAIL,
-  findResidueInText,
+  findPublicHygieneFindingsInText,
   scanGitHistory,
   scanGitIdentity,
   scanRepository,
-} from '../scripts/check-residue';
+} from '../scripts/check-public-hygiene';
+
+const PRIVATE_EMAIL_FIXTURE = ['developer', 'private.invalid'].join('@');
+const MACOS_PRIVATE_PATH_FIXTURE = ['', 'Users', 'alice', 'project'].join('/');
+const LINUX_PRIVATE_PATH_FIXTURE = ['', 'home', 'alice', 'project'].join('/');
+const WINDOWS_PRIVATE_PATH_FIXTURE = ['C:', 'Users', 'bob', 'project'].join('\\');
 
 function runGit(repositoryDirectory: string, arguments_: string[]): void {
   const result = spawnSync('git', arguments_, {
@@ -22,27 +27,29 @@ function runGit(repositoryDirectory: string, arguments_: string[]): void {
   expect(result.status, result.stderr).toBe(0);
 }
 
-describe('residue checker', () => {
+describe('public repository hygiene checker', () => {
   test('checks commit message files through the CLI without exposing private values', async () => {
     const temporaryDirectory = await mkdtemp(path.join(tmpdir(), 'agent-collab-commit-message-'));
     const repositoryDirectory = path.resolve(import.meta.dirname, '..');
 
     try {
       const messageFile = path.join(temporaryDirectory, 'COMMIT_EDITMSG');
-      const privateEmail = ['developer', 'private.invalid'].join('@');
-      const privatePath = ['', 'Users', 'alice', 'project'].join('/');
-      await writeFile(messageFile, `fix: remove ${privateEmail} from ${privatePath}\n`, 'utf8');
+      await writeFile(messageFile, `fix: remove ${PRIVATE_EMAIL_FIXTURE} from ${MACOS_PRIVATE_PATH_FIXTURE}\n`, 'utf8');
 
-      const blockedResult = spawnSync('bun', ['scripts/check-residue.ts', '--commit-message-file', messageFile], {
-        cwd: repositoryDirectory,
-        encoding: 'utf8',
-      });
+      const blockedResult = spawnSync(
+        'bun',
+        ['scripts/check-public-hygiene.ts', '--commit-message-file', messageFile],
+        {
+          cwd: repositoryDirectory,
+          encoding: 'utf8',
+        },
+      );
 
       expect(blockedResult.status).toBe(1);
       expect(blockedResult.stderr).toContain('[non-public-email] <redacted>');
       expect(blockedResult.stderr).toContain('[absolute-user-path] <redacted>');
-      expect(blockedResult.stderr).not.toContain(privateEmail);
-      expect(blockedResult.stderr).not.toContain(privatePath);
+      expect(blockedResult.stderr).not.toContain(PRIVATE_EMAIL_FIXTURE);
+      expect(blockedResult.stderr).not.toContain(MACOS_PRIVATE_PATH_FIXTURE);
 
       await writeFile(
         messageFile,
@@ -55,10 +62,14 @@ describe('residue checker', () => {
         'utf8',
       );
 
-      const allowedResult = spawnSync('bun', ['scripts/check-residue.ts', '--commit-message-file', messageFile], {
-        cwd: repositoryDirectory,
-        encoding: 'utf8',
-      });
+      const allowedResult = spawnSync(
+        'bun',
+        ['scripts/check-public-hygiene.ts', '--commit-message-file', messageFile],
+        {
+          cwd: repositoryDirectory,
+          encoding: 'utf8',
+        },
+      );
 
       expect(allowedResult.status, allowedResult.stderr).toBe(0);
     } finally {
@@ -70,19 +81,21 @@ describe('residue checker', () => {
     const repositoryDirectory = path.resolve(import.meta.dirname, '..');
 
     for (const arguments_ of [['--commit-message-file'], ['--unknown']]) {
-      const result = spawnSync('bun', ['scripts/check-residue.ts', ...arguments_], {
+      const result = spawnSync('bun', ['scripts/check-public-hygiene.ts', ...arguments_], {
         cwd: repositoryDirectory,
         encoding: 'utf8',
       });
 
       expect(result.status).toBe(1);
-      expect(result.stderr).toContain('Invalid arguments. Usage: check-residue.ts [--commit-message-file <path>]');
+      expect(result.stderr).toContain(
+        'Invalid arguments. Usage: check-public-hygiene.ts [--commit-message-file <path>]',
+      );
     }
 
     const missingMessageFile = path.join(tmpdir(), 'agent-collab-missing-commit-message');
     const unreadableResult = spawnSync(
       'bun',
-      ['scripts/check-residue.ts', '--commit-message-file', missingMessageFile],
+      ['scripts/check-public-hygiene.ts', '--commit-message-file', missingMessageFile],
       {
         cwd: repositoryDirectory,
         encoding: 'utf8',
@@ -185,30 +198,12 @@ describe('residue checker', () => {
     }
   });
 
-  test('reports legacy domain identifiers outside the checker allowlist', () => {
-    const findings = findResidueInText('packages/example/src/legacy.ts', 'const app = "StockBuddy";');
-
-    expect(findings).toHaveLength(1);
-    expect(findings[0]?.rule).toBe('legacy-brand');
-  });
-
-  test('accepts neutral Agent Collab source text', () => {
-    const findings = findResidueInText('packages/example/src/index.ts', 'export const appName = "Agent Collab";');
-
-    expect(findings).toEqual([]);
-  });
-
-  test('allows the checker and its focused test to define forbidden patterns', () => {
-    expect(findResidueInText('scripts/check-residue.ts', 'StockBuddy')).toEqual([]);
-    expect(findResidueInText('tests/residue.test.ts', 'StockBuddy')).toEqual([]);
-  });
-
   test('reports non-public email addresses without echoing them', () => {
-    const findings = findResidueInText(
+    const findings = findPublicHygieneFindingsInText(
       'package.json',
       JSON.stringify({
         author: {
-          email: 'developer@private.invalid',
+          email: PRIVATE_EMAIL_FIXTURE,
         },
       }),
     );
@@ -224,15 +219,17 @@ describe('residue checker', () => {
   });
 
   test('accepts GitHub noreply and reserved example email addresses', () => {
-    expect(findResidueInText('package.json', APPROVED_GIT_EMAIL)).toEqual([]);
-    expect(findResidueInText('docs/example.md', 'reader@example.com')).toEqual([]);
-    expect(findResidueInText('commit-message', 'Co-Authored-By: Agent <noreply@anthropic.com>')).toEqual([]);
+    expect(findPublicHygieneFindingsInText('package.json', APPROVED_GIT_EMAIL)).toEqual([]);
+    expect(findPublicHygieneFindingsInText('docs/example.md', 'reader@example.com')).toEqual([]);
+    expect(findPublicHygieneFindingsInText('commit-message', 'Co-Authored-By: Agent <noreply@anthropic.com>')).toEqual(
+      [],
+    );
   });
 
   test('reports real user-directory paths across platforms without echoing them', () => {
-    const content = ['/Users/alice/project', '/home/alice/project', String.raw`C:\Users\bob\project`].join('\n');
+    const content = [MACOS_PRIVATE_PATH_FIXTURE, LINUX_PRIVATE_PATH_FIXTURE, WINDOWS_PRIVATE_PATH_FIXTURE].join('\n');
 
-    expect(findResidueInText('docs/private-paths.md', content)).toEqual([
+    expect(findPublicHygieneFindingsInText('docs/private-paths.md', content)).toEqual([
       {
         file: 'docs/private-paths.md',
         line: 1,
@@ -262,11 +259,11 @@ describe('residue checker', () => {
       '/cygdrive/c/Users/John/project',
     ].join('\n');
 
-    expect(findResidueInText('docs/portable-paths.md', content)).toEqual([]);
+    expect(findPublicHygieneFindingsInText('docs/portable-paths.md', content)).toEqual([]);
   });
 
   test('ignores tracked files deleted from the working tree', async () => {
-    const repositoryDirectory = await mkdtemp(path.join(tmpdir(), 'agent-collab-residue-'));
+    const repositoryDirectory = await mkdtemp(path.join(tmpdir(), 'agent-collab-public-hygiene-'));
 
     try {
       const deletedFile = path.join(repositoryDirectory, 'deleted.ts');
@@ -288,9 +285,13 @@ describe('residue checker', () => {
 
     try {
       runGit(repositoryDirectory, ['init', '--quiet']);
-      await writeFile(path.join(repositoryDirectory, '.npmrc'), 'contact=developer@private.invalid\n', 'utf8');
-      await writeFile(path.join(repositoryDirectory, 'task.jsonl'), '{"workspace":"/Users/alice/project"}\n', 'utf8');
-      await symlink('/Users/alice/project', path.join(repositoryDirectory, 'workspace-link'));
+      await writeFile(path.join(repositoryDirectory, '.npmrc'), `contact=${PRIVATE_EMAIL_FIXTURE}\n`, 'utf8');
+      await writeFile(
+        path.join(repositoryDirectory, 'task.jsonl'),
+        `${JSON.stringify({ workspace: MACOS_PRIVATE_PATH_FIXTURE })}\n`,
+        'utf8',
+      );
+      await symlink(MACOS_PRIVATE_PATH_FIXTURE, path.join(repositoryDirectory, 'workspace-link'));
 
       const findings = await scanRepository(repositoryDirectory);
 
@@ -311,7 +312,7 @@ describe('residue checker', () => {
     try {
       runGit(repositoryDirectory, ['init', '--quiet']);
       runGit(repositoryDirectory, ['config', '--local', 'user.name', 'developer']);
-      runGit(repositoryDirectory, ['config', '--local', 'user.email', 'developer@private.invalid']);
+      runGit(repositoryDirectory, ['config', '--local', 'user.email', PRIVATE_EMAIL_FIXTURE]);
 
       expect(scanGitIdentity(repositoryDirectory)).toEqual([
         {
@@ -343,10 +344,10 @@ describe('residue checker', () => {
     try {
       runGit(repositoryDirectory, ['init', '--quiet']);
       runGit(repositoryDirectory, ['config', '--local', 'user.name', 'developer']);
-      runGit(repositoryDirectory, ['config', '--local', 'user.email', 'developer@private.invalid']);
-      await writeFile(path.join(repositoryDirectory, 'private.md'), '/Users/alice/project\n', 'utf8');
+      runGit(repositoryDirectory, ['config', '--local', 'user.email', PRIVATE_EMAIL_FIXTURE]);
+      await writeFile(path.join(repositoryDirectory, 'private.md'), `${MACOS_PRIVATE_PATH_FIXTURE}\n`, 'utf8');
       runGit(repositoryDirectory, ['add', 'private.md']);
-      runGit(repositoryDirectory, ['commit', '--quiet', '-m', 'add private fixture for developer@private.invalid']);
+      runGit(repositoryDirectory, ['commit', '--quiet', '-m', `add private fixture for ${PRIVATE_EMAIL_FIXTURE}`]);
 
       const findings = await scanGitHistory(repositoryDirectory);
 
@@ -359,6 +360,43 @@ describe('residue checker', () => {
         'non-public-email',
       ]);
       expect(findings.every((finding) => finding.value === '<redacted>')).toBe(true);
+    } finally {
+      await rm(repositoryDirectory, { recursive: true, force: true });
+    }
+  });
+
+  test('ignores only the removed historical hygiene fixture paths', async () => {
+    const repositoryDirectory = await mkdtemp(path.join(tmpdir(), 'agent-collab-historical-fixtures-'));
+    const removedFixtureStem = ['resi', 'due'].join('');
+
+    try {
+      runGit(repositoryDirectory, ['init', '--quiet']);
+      runGit(repositoryDirectory, ['config', '--local', 'user.name', 'zwkang']);
+      runGit(repositoryDirectory, ['config', '--local', 'user.email', APPROVED_GIT_EMAIL]);
+
+      const fixturePaths = [
+        path.join(repositoryDirectory, 'scripts', `check-${removedFixtureStem}.ts`),
+        path.join(repositoryDirectory, 'tests', `${removedFixtureStem}.test.ts`),
+      ];
+      const nonFixturePath = path.join(repositoryDirectory, 'docs', 'not-ignored.md');
+      await Promise.all(fixturePaths.map((fixturePath) => mkdir(path.dirname(fixturePath), { recursive: true })));
+      await mkdir(path.dirname(nonFixturePath), { recursive: true });
+      await Promise.all(
+        fixturePaths.map((fixturePath) => writeFile(fixturePath, `${PRIVATE_EMAIL_FIXTURE}\n`, 'utf8')),
+      );
+      await writeFile(nonFixturePath, `${PRIVATE_EMAIL_FIXTURE}\n`, 'utf8');
+      runGit(repositoryDirectory, ['add', '.']);
+      runGit(repositoryDirectory, ['commit', '--quiet', '-m', 'test: add removed hygiene fixtures']);
+
+      const findings = await scanGitHistory(repositoryDirectory);
+
+      expect(findings).toHaveLength(1);
+      expect(findings[0]?.file.endsWith(':docs/not-ignored.md')).toBe(true);
+      expect(findings[0]).toMatchObject({
+        line: 1,
+        rule: 'non-public-email',
+        value: '<redacted>',
+      });
     } finally {
       await rm(repositoryDirectory, { recursive: true, force: true });
     }

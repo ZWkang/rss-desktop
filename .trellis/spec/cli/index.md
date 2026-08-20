@@ -84,7 +84,7 @@ feed delete <feed-id> [--confirm <feed-id> --expected-entry-count <count>]
 - Runtime：五个命令、`--endpoint`/`--json` 精确位置、endpoint 优先级、registry-derived help 与风险提示、删除 preview/confirm、JSON/human、0/1/2/3/4、SDK cause 与 execute/close 单独及组合失败。
 - Remote executor：真实或可观测 client 必须证明 connect→tools/list→tools/call 顺序、缺失目标 tool 失败、structuredContent/`isError`/requestId 一致。
 - Built binary：先 build，再通过真实 MCP endpoint 跑五命令、Feed 重复/删除回读、业务 exit 4、停服 transport exit 3，并从 MCP 结构化日志确认 `tools_list` 早于 `tools_call`；CLI 子进程不携带业务 token/base URL。
-- 收尾：CLI test/typecheck/build、MCP adapter/full-chain、五包 dependency cycle、`bun run check`、`bun run check:residue`、`git diff --check`。
+- 收尾：CLI test/typecheck/build、MCP adapter/full-chain、五包 dependency cycle、`bun run check`、`bun run check:public-hygiene`、`git diff --check`。
 
 ### 7. Wrong vs Correct
 
