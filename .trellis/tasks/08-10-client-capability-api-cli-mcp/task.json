@@ -3,7 +3,7 @@
   "name": "client-capability-api-cli-mcp",
   "title": "客户端能力 API、CLI 与 MCP 接入",
   "description": "",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": "desktop",
@@ -25,6 +25,6 @@
   ],
   "parent": null,
   "relatedFiles": [],
-  "notes": "",
+  "notes": "已完成公共契约与 MCP core、本地业务事件同步、CLI command core 三个子任务；Desktop MCP 生命周期/设置入口与产品 Skill 仍未交付，父任务不能归档。",
   "meta": {}
 }

@@ -1,0 +1,9 @@
+{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"把 residue 作为阻断门禁并检查源码、任务和 Git 元数据。"}
+{"file":".trellis/spec/shared/index.md","reason":"检查跨包边界、显式失败、真实测试与全仓门禁。"}
+{"file":".trellis/spec/contracts/index.md","reason":"检查 error 联合、事件 identity 和 Agent 内容 schema。"}
+{"file":".trellis/spec/mcp/index.md","reason":"检查 MCP tool/protocol/正文/错误行为未漂移。"}
+{"file":".trellis/spec/mcp/backend/index.md","reason":"检查 MCP 包级测试、类型与构建规范。"}
+{"file":".trellis/spec/desktop/index.md","reason":"检查 Theme IPC 解码与 sidecar startup 生命周期。"}
+{"file":".trellis/spec/desktop/frontend/index.md","reason":"检查 Desktop action 和测试边界。"}
+{"file":".trellis/spec/desktop/frontend/theme-preferences.md","reason":"检查 Theme IPC 非法结果不污染 storage/DOM。"}
+{"file":".trellis/spec/shared/business-event-sync.md","reason":"检查 duplicate 幂等、identity 和单一 startup deadline。"}

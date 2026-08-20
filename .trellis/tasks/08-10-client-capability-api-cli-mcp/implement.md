@@ -2,25 +2,25 @@
 
 ## 1. 父任务规划门禁
 
-- [ ] 用户审阅并确认父级 `prd.md`、`design.md`、子任务图和跨子任务验收门。
-- [ ] 父任务不作为宽泛实现目标；每次只创建和 grill 即将执行的一个子任务。
-- [ ] 每个子任务都有自己的 PRD、observable slices、`design.md`、`implement.md`、依赖说明、实现/检查 manifests 和用户启动确认。
-- [ ] 每个 file-changing task 的两个 manifests 都包含 `.trellis/spec/shared/public-repository-hygiene.md`。
-- [ ] 子任务启动前读取 shared 与目标 package 规范，使用独立 `feat/` 分支/worktree，不在主 checkout 并行实现。
-- [ ] 根用户设计源文件 `design.md` 保持只读。
+- [x] 用户审阅并确认父级 `prd.md`、`design.md`、子任务图和跨子任务验收门。
+- [x] 父任务不作为宽泛实现目标；每次只创建和 grill 即将执行的一个子任务。
+- [x] 每个已完成子任务都有自己的 PRD、observable slices、`design.md`、`implement.md`、依赖说明、实现/检查 manifests 和用户启动确认。
+- [x] 每个 file-changing task 的两个 manifests 都包含 `.trellis/spec/shared/public-repository-hygiene.md`。
+- [x] 子任务启动前读取 shared 与目标 package 规范，使用独立 `feat/` 分支/worktree，不在主 checkout 并行实现。
+- [x] 根用户设计源文件 `design.md` 保持只读。
 
 ## 2. 子任务 1：公共 Agent 契约与 MCP tool 核心
 
 依赖：无。必须先完成并冻结本子任务的契约，子任务 2–4 才能消费。
 
-- [ ] Red：为 MCP 配置、状态、事件、能力 descriptor、三个 tool 的输入/结果、正文投影和关键非法结构增加严格契约测试。
-- [ ] Red：协议集成测试以临时 SQLite 启动真实、经过认证的业务应用，再断言 modern 与 legacy MCP client 都只列出顺序确定的三个 tool。
-- [ ] Red：通过真实 MCP HTTP 执行“未读 → 标记已读两次 → 回读/count → 标记未读两次 → 回读/count”，断言幂等且不存在伪造结果路径。
-- [ ] Red：覆盖默认省略正文、显式返回已持久化正文、如实返回正文不可用、正文详情错误，并证明从不触发抽取或联网。
-- [ ] 实现真实的新 `@agent-collab/mcp` 包，包含严格 env、官方 SDK v2/Hono handler、localhost Host/Origin 校验、类型化内部业务 client、从 registry 派生的 tool 与脱敏结构化日志。
-- [ ] 构建可执行 MCP sidecar 入口，只在真实监听成功后发送类型化 ready 事件，并显式发送配置/监听 failure 事件。
-- [ ] 验证 malformed tool 输入、非法 cursor、Entry 不存在、业务服务不可用、malformed 内部响应、错误 Host/Origin、端口占用、请求关联和日志泄漏负向用例。
-- [ ] 最窄验证：contracts test/typecheck、MCP test/typecheck/build，以及闭环所需的 server Reading 测试。
+- [x] Red：为 MCP 配置、状态、事件、能力 descriptor、三个 tool 的输入/结果、正文投影和关键非法结构增加严格契约测试。
+- [x] Red：协议集成测试以临时 SQLite 启动真实、经过认证的业务应用，再断言 modern 与 legacy MCP client 都只列出顺序确定的三个 tool。
+- [x] Red：通过真实 MCP HTTP 执行“未读 → 标记已读两次 → 回读/count → 标记未读两次 → 回读/count”，断言幂等且不存在伪造结果路径。
+- [x] Red：覆盖默认省略正文、显式返回已持久化正文、如实返回正文不可用、正文详情错误，并证明从不触发抽取或联网。
+- [x] 实现真实的新 `@agent-collab/mcp` 包，包含严格 env、官方 SDK v2/Hono handler、localhost Host/Origin 校验、从 registry 派生的 tool 与脱敏结构化日志。
+- [x] 构建可执行 MCP sidecar 入口，只在真实监听成功后发送类型化 ready 事件，并显式发送配置/监听 failure 事件。
+- [x] 验证 malformed tool 输入、非法 cursor、Entry 不存在、业务服务不可用、malformed 内部响应、错误 Host/Origin、端口占用、请求关联和日志泄漏负向用例。
+- [x] 最窄验证：contracts test/typecheck、MCP test/typecheck/build，以及闭环所需的 server Reading 测试。
 
 ## 3. 子任务 2：Desktop MCP sidecar 生命周期与配置
 
@@ -39,13 +39,13 @@
 
 依赖：子任务 1 的稳定 MCP tool registry/schema/真实协议服务，以及子任务 6 的业务事件回归。本子任务不依赖 MCP lifecycle UI。
 
-- [ ] Red：CLI command binding 与 contracts 三项 capability 1:1；Business client/Reading handlers 从 MCP 迁入 CLI 并先完成真实 API/SQLite 闭环。
-- [ ] Red：parser 测试覆盖 help/version、三个命令、严格 entry id、limit/cursor/include-content、endpoint 优先级、未知 option 和无 token 能力面。
-- [ ] Red：使用构建后的 CLI 连接真实 MCP server，覆盖 modern 自动协商、可选 legacy fallback fixture、tool/业务错误、endpoint 不可用与协议不兼容。
-- [ ] 冻结 stdout/stderr schema 与退出码 `0/1/2/3/4`；JSON 模式必须可被机器解析，人类模式必须从同一已校验结果派生。
-- [ ] 实现官方 SDK v2 client、endpoint 解析与 registry 映射调用；无论成功还是失败都关闭 client/transport。MCP 依赖 CLI command-core 并进程内调用 handler，删除 MCP 自有 business client/executor，禁止 shell spawn。
-- [ ] CLI README/help 只增加真实命令和 localhost 无认证警告，不加入未来或占位命令。
-- [ ] 最窄验证：CLI test/typecheck/build，以及直接运行 `bin/agent-collab.mjs` 的 smoke test。
+- [x] Red：CLI command binding 与 contracts 三项 capability 1:1；Business client/Reading handlers 从 MCP 迁入 CLI 并先完成真实 API/SQLite 闭环。
+- [x] Red：parser 测试覆盖 help/version、三个命令、严格 entry id、limit/cursor/include-content、endpoint 优先级、未知 option 和无 token 能力面。
+- [x] Red：使用构建后的 CLI 连接真实 MCP server，覆盖 modern 自动协商、可选 legacy fallback fixture、tool/业务错误、endpoint 不可用与协议不兼容。
+- [x] 冻结 stdout/stderr schema 与退出码 `0/1/2/3/4`；JSON 模式必须可被机器解析，人类模式必须从同一已校验结果派生。
+- [x] 实现官方 SDK v2 client、endpoint 解析与 registry 映射调用；无论成功还是失败都关闭 client/transport。MCP 依赖 CLI command-core 并进程内调用 handler，删除 MCP 自有 business client/executor，禁止 shell spawn。
+- [x] CLI README/help 只增加真实命令和 localhost 无认证警告，不加入未来或占位命令。
+- [x] 最窄验证：CLI test/typecheck/build，以及直接运行 `bin/agent-collab.mjs` 的 smoke test。
 
 ## 5. 子任务 4：MCP 设置与左栏状态
 
@@ -73,11 +73,11 @@
 
 依赖：子任务 1 的真实认证业务 API、request id 传播与 MCP Reading 写入闭环。
 
-- [ ] Red：strict contracts 与真实 SQLite 服务测试覆盖 ready、entries/scope change、事务成功后发布、失败零事件和 sequence。
-- [ ] 实现经过现有 Bearer auth 的 SSE endpoint；Electron main 独占连接/token，并把已验证事件通过固定 IPC 发送给 Renderer。
-- [ ] 将事件流纳入 LocalServiceManager ready/interrupted 生命周期；断流、畸形 payload 或 sequence gap 显式中断并清理 sidecar，不自动重连或退化轮询。
-- [ ] Renderer 静默协调外部单篇/批量/范围状态变更：更新 counts/list/topbar，后台重读当前范围，保持正文、滚动和焦点且无成功 toast/loading。
-- [ ] 真实 MCP→业务 API→SQLite→SSE→Desktop 闭环与事件/本地响应竞态、范围切换、订阅窗口测试通过。
+- [x] Red：strict contracts 与真实 SQLite 服务测试覆盖 ready、entries/scope change、事务成功后发布、失败零事件和 sequence。
+- [x] 实现经过现有 Bearer auth 的 SSE endpoint；Electron main 独占连接/token，并把已验证事件通过固定 IPC 发送给 Renderer。
+- [x] 将事件流纳入 LocalServiceManager ready/interrupted 生命周期；断流、畸形 payload 或 sequence gap 显式中断并清理 sidecar，不自动重连或退化轮询。
+- [x] Renderer 静默协调外部单篇/批量/范围状态变更：更新 counts/list/topbar，后台重读当前范围，保持正文、滚动和焦点且无成功 toast/loading。
+- [x] 真实 MCP→业务 API→SQLite→SSE→Desktop 闭环与事件/本地响应竞态、范围切换、订阅窗口测试通过。
 
 ## 8. 父任务集成门禁
 

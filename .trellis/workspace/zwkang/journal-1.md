@@ -1248,3 +1248,77 @@
 ### Next Steps
 
 - None - task complete
+
+
+## Session 34: 实现外观偏好与实时预览
+
+**Date**: 2026-08-19
+**Task**: 实现外观偏好与实时预览
+**Package**: desktop
+**Branch**: `feat/realtime-desktop-sync`
+
+### Summary
+
+接通强调色、高对比度、14-24px 正文字号 Slider 和阅读工作台密度，新增右侧实时预览、Renderer 持久化与失败回滚，并通过根质量门及真实打包 E2E。
+
+### Main Changes
+
+- 新增 version 1 Renderer 外观偏好，接通持久化、启动恢复、DOM 应用与失败回滚。
+- 接通五种强调色、高对比度、14-24px 正文字号 Slider 和三档阅读工作台密度。
+- 外观页增加 sticky 实时预览，字号 Slider 位于设置行右侧，并完善 radio 方向键、标题层级和密度控件对齐。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `b144a8c` | (see git log) |
+| `06e88d0` | (see git log) |
+
+### Testing
+
+- [OK] 聚焦测试、Desktop 全量单测、typecheck、lint、format 和 residue 通过。
+- [OK] 根 `bun run check` 与 `git diff --check` 通过。
+- [OK] 真实 arm64 `app.asar` 打包与独立外观 E2E 通过，覆盖 920px/1180px 布局、light/dark、高对比、字号、密度和重启恢复。
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
+
+
+## Session 35: 修复主干差异代码审查问题
+
+**Date**: 2026-08-19
+**Task**: 修复主干差异代码审查问题
+**Package**: desktop
+**Branch**: `feat/realtime-desktop-sync`
+
+### Summary
+
+修复 MCP 错误联合、正文投影和工具注册，补齐业务事件幂等与统一启动 deadline，并强化 Theme IPC 补偿边界。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `b9690bf` | (see git log) |
+| `1ef3f5f` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

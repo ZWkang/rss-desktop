@@ -1,0 +1,11 @@
+{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"遵循源码、任务、提交身份与路径的公网仓库卫生门禁。"}
+{"file":".trellis/spec/shared/index.md","reason":"遵循跨包边界、显式失败、真实测试和全仓质量门。"}
+{"file":".trellis/spec/contracts/index.md","reason":"修复 MCP error 联合、业务事件 identity 和 Agent 内容 schema。"}
+{"file":".trellis/spec/mcp/index.md","reason":"保持 MCP tool、正文、错误、日志和协议合同。"}
+{"file":".trellis/spec/mcp/backend/index.md","reason":"遵循 MCP backend 包级实现与验证入口。"}
+{"file":".trellis/spec/desktop/index.md","reason":"修复 Theme action IPC 解码和 LocalServiceManager 生命周期。"}
+{"file":".trellis/spec/desktop/frontend/index.md","reason":"遵循 Desktop action、组件与单测规范。"}
+{"file":".trellis/spec/desktop/frontend/theme-preferences.md","reason":"保持 nativeTheme、storage 和 DOM 的主题一致性。"}
+{"file":".trellis/spec/shared/business-event-sync.md","reason":"落实业务事件 identity、duplicate 幂等和单一 startup deadline。"}
+{"file":".trellis/spec/guides/code-reuse-thinking-guide.md","reason":"去除 protocol 注册重复且不引入 speculative abstraction。"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"检查 Contracts→MCP 与 Server→SSE→Desktop 的完整数据流。"}

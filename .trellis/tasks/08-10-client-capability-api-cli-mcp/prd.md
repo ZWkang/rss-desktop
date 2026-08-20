@@ -11,13 +11,19 @@
 - `packages/server` 已经提供运行在 loopback 上的本地 HTTP API，覆盖 Feed、Folder、Entry、阅读状态、搜索、标签、规则、重复内容和数据导入导出等真实业务能力。
 - 桌面应用启动时由 Electron main 创建随机 `LOCAL_API_TOKEN`，启动 Bun sidecar，并通过认证后的 `LocalServiceManager.request()` 调用本地 API；端口和 token 当前只保存在 Electron main 内存中。
 - Renderer 当前通过类型化 IPC 调用 Electron main，再由 main 访问本地 API。Renderer 不持有端口、token、数据库路径或 server 私有实现。
-- `packages/cli` 当前只有帮助、版本和未知参数的真实行为，没有应用连接、业务命令或 Agent 使用接口。
-- 仓库当前没有 MCP server、MCP transport、工具 registry、能力发现协议、外部客户端连接描述文件或 CLI/MCP 审计链路。
+- `packages/cli` 已交付三个 Reading 命令、机器可解析输出、稳定退出码和官方 MCP client；命令语义由 CLI command core 唯一拥有。
+- `packages/mcp` 已交付 Streamable HTTP server、三个 Reading tools、现代/legacy 协议兼容、Host/Origin 防护和脱敏结构化日志。
 - `packages/server` 已有按行输出 JSON 的结构化 logger 与 HTTP request logger；Electron 的本地 sidecar manager 在 ready 后会把子进程 stdout/stderr 转发到桌面主进程，因此 MCP 日志应沿用这条可观测性模型，而不是另建持久化审计系统。
 - 现有 `readingEntriesResponseSchema` 中的 `ReadingEntry` 会携带 feed 的 `summary`、`contentHtml` 与 `contentText`；同时 server 已有只读正文详情接口和会联网、落库的独立正文抽取接口。Agent 查询不能直接透传完整 ReadingEntry，必须按显式内容参数投影返回字段并保持“读取已有正文”与“触发正文抽取”的边界。
 - Desktop 当前没有通用 Settings 持久化层；首版 MCP 只需要持久化启用状态和端口，不引入凭证存储。
 - MCP 当前稳定协议版本为 `2026-07-28`，采用无会话的现代请求模型；官方 TypeScript SDK v2 的同一 server entry 还能以 stateless legacy 模式兼容 `2025-11-25` 客户端，client `versionNegotiation: auto` 会优先 `server/discover` 并在对端仅支持旧协议时回退 `initialize`。
 - 部分桌面动作属于 Electron 原生边界，例如文件选择、保存对话框、外链、窗口、主题和语言；它们不天然等同于可由无人值守 Agent 安全调用的业务 API。
+
+## 当前交付状态
+
+- 已完成并归档：公共 Agent 契约与 MCP core、本地业务事件与 Desktop 静默同步、CLI command core 与 MCP adapter。
+- 尚未交付：Electron 管理 MCP sidecar 的完整生命周期与配置事务、Settings/左栏 MCP 状态入口、组合三个原子能力的产品 Skill。
+- 因上述缺口仍直接阻断 R4、R9、R14、R17-R21、R28-R30 与对应验收项，父任务保持 `in_progress`，不能仅因已登记的三个子任务全部归档而标记完成。
 
 ## 需求
 
@@ -99,11 +105,11 @@ CLI、MCP tool 和首条 Skill 必须映射到这组公共能力，并能以同�
 
 ## 验收标准
 
-- [ ] 首版只发布经确认的最小闭环能力集；每项能力都有稳定公共契约、风险等级、真实执行入口和关键非法输入测试，其余能力不出现在任何公开入口。
-- [ ] 公共 registry 只包含三个已确认能力；MCP `tools/list` 与 CLI help 分别只映射 `reading_list_unread_entries`/`list-unread`、`reading_mark_entry_read`/`mark-read`、`reading_mark_entry_unread`/`mark-unread`，没有通用 set-state、正文抽取或占位命令。
-- [ ] 未读查询、标记已读、回读确认、标记回未读和最终回读恢复通过真实 HTTP 与临时 SQLite 验证；重复状态命令不重复改变计数。
-- [ ] 未读查询省略 `includeContent` 或设为 `false` 时不泄露 summary/HTML/text；设为 `true` 时只返回契约化的已有正文和来源状态，无正文时明确返回不可用且不发起网络请求、不写入快照、不用摘要伪装正文；CLI/MCP 的分页、计数与错误一致，正文从不进入 MCP 日志。
-- [ ] CLI 作为真实 MCP client 连接与外部客户端相同的 Streamable HTTP endpoint，并复用同一 tool schema、日志、成功结果、副作用和业务错误；不存在第二套外部 REST Agent API 或私有业务 sidecar 绕行路径。
+- [x] 首版只发布经确认的最小闭环能力集；每项能力都有稳定公共契约、风险等级、真实执行入口和关键非法输入测试，其余能力不出现在任何公开入口。
+- [x] 公共 registry 只包含三个已确认能力；MCP `tools/list` 与 CLI help 分别只映射 `reading_list_unread_entries`/`list-unread`、`reading_mark_entry_read`/`mark-read`、`reading_mark_entry_unread`/`mark-unread`，没有通用 set-state、正文抽取或占位命令。
+- [x] 未读查询、标记已读、回读确认、标记回未读和最终回读恢复通过真实 HTTP 与临时 SQLite 验证；重复状态命令不重复改变计数。
+- [x] 未读查询省略 `includeContent` 或设为 `false` 时不泄露 summary/HTML/text；设为 `true` 时只返回契约化的已有正文和来源状态，无正文时明确返回不可用且不发起网络请求、不写入快照、不用摘要伪装正文；CLI/MCP 的分页、计数与错误一致，正文从不进入 MCP 日志。
+- [x] CLI 作为真实 MCP client 连接与外部客户端相同的 Streamable HTTP endpoint，并复用同一 tool schema、日志、成功结果、副作用和业务错误；不存在第二套外部 REST Agent API 或私有业务 sidecar 绕行路径。
 - [ ] 桌面应用能真实管理本地 API 与 MCP server 的启动、ready、中断和关闭，不留下孤儿进程。
 - [ ] ready 的 MCP sidecar 意外退出后进入 `interrupted` 并保持不自动重启；退出原因可诊断，设置页显式重启形成 `restarting → ready|failed`，过程中不存在隐藏重试或额外子进程。
 - [ ] 默认 endpoint 为 `http://127.0.0.1:49051/mcp`；首版不校验客户端凭证，只能通过 `127.0.0.1` 访问并校验 `Origin`，数据库路径、内部 `LOCAL_API_TOKEN` 和 Electron 私有 IPC 均不可用；设置、CLI help 和连接信息明确提示本机其他进程可直接调用。
@@ -111,10 +117,10 @@ CLI、MCP tool 和首条 Skill 必须映射到这组公共能力，并能以同�
 - [ ] MCP 配置只在候选 sidecar 真实 ready 后原子提交；非法输入不停止当前服务，启动失败保持 failed、保留页面候选值、不自动恢复旧服务且不污染最后成功配置；候选 ready 后若配置写入失败，候选服务被停止并进入 `failed/MCP_CONFIG_WRITE_FAILED`，同样不恢复旧服务、不污染最后成功配置；重启应用加载最后成功配置，成功停用则持久化 disabled。
 - [ ] 左侧栏在现有本地业务服务状态之外持续展示同一 MCP 生命周期状态；`disabled/starting/ready/restarting/failed/interrupted` 均有可观察文案，只有服务端实际绑定 loopback 端口并监听后才显示“已就绪”，且不将 ready 表述为“已连接”；快速重启或迟到响应不能让旧状态覆盖新状态。
 - [ ] 点击左栏 MCP 状态入口会导航到 Settings“高级 / MCP 服务”，任一状态下行为一致；左栏没有启停、保存或重启按钮，设置页是唯一生命周期控制面。
-- [ ] `mark-read` / `mark-unread` 无需预览或确认即可执行，重复调用保持幂等，输入非法或执行失败时零副作用；其他写入能力没有借此进入首版。
-- [ ] CLI 提供机器可解析输出和稳定非零错误码；MCP 完成真实 `2026-07-28` `server/discover`/tools 路径与 `2025-11-25` legacy `initialize`/tools 兼容验证，两个时代的三个 tool schema、顺序、结果和错误一致。
-- [ ] CLI endpoint 按 `--endpoint` > `AGENT_COLLAB_MCP_URL` > 默认地址解析；CLI 不存在 MCP token 参数、环境变量读取或凭证配置路径。
-- [ ] MCP 生命周期与 tool 调用均产生可解析的结构化日志；成功、业务失败和非法 Origin 可通过 requestId 关联，且针对原始 payload、文章内容与数据库路径的负向泄漏测试通过。
+- [x] `mark-read` / `mark-unread` 无需预览或确认即可执行，重复调用保持幂等，输入非法或执行失败时零副作用；其他写入能力没有借此进入首版。
+- [x] CLI 提供机器可解析输出和稳定非零错误码；MCP 完成真实 `2026-07-28` `server/discover`/tools 路径与 `2025-11-25` legacy `initialize`/tools 兼容验证，两个时代的三个 tool schema、顺序、结果和错误一致。
+- [x] CLI endpoint 按 `--endpoint` > `AGENT_COLLAB_MCP_URL` > 默认地址解析；CLI 不存在 MCP token 参数、环境变量读取或凭证配置路径。
+- [x] MCP 生命周期与 tool 调用均产生可解析的结构化日志；成功、业务失败和非法 Origin 可通过 requestId 关联，且针对原始 payload、文章内容与数据库路径的负向泄漏测试通过。
 - [ ] 至少一个 Skill 用真实 CLI/MCP 原子能力完成端到端工作流，且没有占位能力或模拟成功路径。
 - [ ] Contracts、Server、CLI、Desktop 的最窄测试与类型检查通过；涉及打包生命周期的行为通过真实 package/E2E。
 - [ ] `bun run check`、`bun run check:residue` 和 `git diff --check` 通过。

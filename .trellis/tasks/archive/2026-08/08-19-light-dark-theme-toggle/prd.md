@@ -33,7 +33,7 @@
 - [x] AC5：现有首页“切换主题”快捷按钮继续可用，且不会引入第二套持久化键或主题类型。
 - [x] AC6：选择“系统”后模拟系统明暗变化，根元素 `.dark` 随实际系统外观更新，localStorage 仍保存 `system`。
 - [x] AC7：设置控件的真实成功/失败状态不显示固定时间或与 action 结论矛盾的保存提示。
-- [ ] AC8：Desktop 主题相关单测、包级 typecheck 和项目质量门通过。主题回归、typecheck、lint、format、residue 与 diff check 已通过；完整测试、package 和 E2E 被当前 sidecar runtime 签名失败阻断。
+- [x] AC8：Desktop 主题相关单测、包级 typecheck、完整项目质量门、真实 package 与 packaged Electron E2E 全部通过。
 
 ## Behavior Slices
 

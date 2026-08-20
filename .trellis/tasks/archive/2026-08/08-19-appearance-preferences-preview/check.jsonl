@@ -1,0 +1,8 @@
+{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"检查公网发布、提交身份、本机路径与 Git 历史卫生。"}
+{"file":".trellis/spec/shared/index.md","reason":"检查未信任数据校验、显式失败、真实测试、bun run check 与 git diff --check。"}
+{"file":".trellis/spec/desktop/index.md","reason":"检查新外观偏好未越过 Renderer 边界，且真实打包产物的计算样式与恢复行为受验证。"}
+{"file":".trellis/spec/desktop/frontend/index.md","reason":"检查可访问性、键盘、错误恢复、组件测试、视觉验收和 Desktop 完整验证顺序。"}
+{"file":".trellis/spec/desktop/frontend/theme-preferences.md","reason":"检查 accent/high-contrast token 与 light/dark 主题组合后不破坏 nativeTheme、DOM 和持久化一致性。"}
+{"file":".trellis/spec/desktop/frontend/skill-routing.md","reason":"核对 shadcn、React 最佳实践和 web 界面审查 Skill 已在正确阶段实际运行。"}
+{"file":".trellis/spec/guides/code-reuse-thinking-guide.md","reason":"检查预览与真实应用域共用同一 token，不存在平行样式映射或重复状态。"}
+{"file":".trellis/spec/desktop/frontend/appearance-preferences.md","reason":"检查严格 storage/DOM 回滚、CSS selector 顺序与作用域、已确认状态流和真实打包外观验收。"}

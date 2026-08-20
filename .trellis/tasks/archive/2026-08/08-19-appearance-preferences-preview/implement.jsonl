@@ -1,0 +1,8 @@
+{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"检查公网发布、提交身份、本机路径与 Git 历史卫生。"}
+{"file":".trellis/spec/shared/index.md","reason":"遵循未信任边界校验、显式失败、真实测试与全仓质量门。"}
+{"file":".trellis/spec/desktop/index.md","reason":"保持 Desktop Renderer、Electron 进程边界、视觉合同与真实打包 E2E 要求。"}
+{"file":".trellis/spec/desktop/frontend/index.md","reason":"遵循 Desktop 前端可访问性、错误反馈、组件测试、打包与可见性验证规则。"}
+{"file":".trellis/spec/desktop/frontend/theme-preferences.md","reason":"新外观 token 与既有 light/dark、localStorage 和 DOM 状态叠加，需保持主题链路一致与显式回滚。"}
+{"file":".trellis/spec/desktop/frontend/skill-routing.md","reason":"按 Slider primitive、非平凡 React 状态、实质 UI 改动加载匹配 Skill，排除 Next.js 或营销页不适用规则。"}
+{"file":".trellis/spec/guides/code-reuse-thinking-guide.md","reason":"复用现有语义 token、Settings primitive、theme 启动模式与工作台挂点，避免平行视觉系统。"}
+{"file":".trellis/spec/desktop/frontend/appearance-preferences.md","reason":"遵循 Renderer 外观偏好的严格 storage、DOM 回滚、CSS token 作用域、预览和真实打包验收合同。"}
