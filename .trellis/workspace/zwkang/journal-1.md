@@ -1322,3 +1322,38 @@
 ### Next Steps
 
 - None - task complete
+
+
+## Session 36: 实现信源增删 CLI
+
+**Date**: 2026-08-20
+**Task**: 实现信源增删 CLI
+**Package**: desktop
+**Branch**: `main`
+
+### Summary
+
+删除暂停的 P4 连接任务；新增 Feed add/delete 公共能力、Server 预览确认与幂等删除事务、CLI/MCP 映射、日志脱敏、完整回归测试和执行规范。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `37d2bfc` | (see git log) |
+| `877bae1` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

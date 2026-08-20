@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 35
+- **Total Sessions**: 36
 - **Last Active**: 2026-08-20
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~1320 | Active |
+| `journal-1.md` | ~1359 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 36 | 2026-08-20 | 实现信源增删 CLI | `37d2bfc`, `877bae1` | `main` |
 | 35 | 2026-08-19 | 修复主干差异代码审查问题 | `b9690bf`, `1ef3f5f` | `feat/realtime-desktop-sync` |
 | 34 | 2026-08-19 | 实现外观偏好与实时预览 | `b144a8c`, `06e88d0` | `feat/realtime-desktop-sync` |
 | 33 | 2026-08-20 | 完成 CLI 命令核心与 MCP 适配重构 | `72014b4`, `5eae68d`, `e87acb7`, `4349311`, `84d694d`, `54172db` | `feat/cli-command-core` |
