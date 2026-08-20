@@ -171,7 +171,7 @@ import { SelectionActionBar } from '@/components/selection-action-bar';
 import { SourcesHeader } from '@/components/sources-header';
 import ToggleTheme from '@/components/toggle-theme';
 import WindowControls from '@/components/window-controls';
-import { sanitizeEntryContent } from '@/lib/entry-content';
+import { sanitizeEntryContent, summaryToPlainText } from '@/lib/entry-content';
 import { cn } from '@/utils/tailwind';
 
 type FeedWorkspaceProps = {
@@ -3198,6 +3198,25 @@ type EntryListPaneProps = {
 function EntryListPane(props: EntryListPaneProps): ReactElement {
   const retrieval = searchRetrievalForSelection(props.selection);
   const searchCapability = retrieval === null || props.searchStatus === null ? null : props.searchStatus[retrieval];
+  const summaryCacheRef = useRef(new Map<string, { rawSummary: string | null; plainText: string | null }>());
+  const summaryProjection = useMemo(() => {
+    const nextCache = new Map<string, { rawSummary: string | null; plainText: string | null }>();
+    const summariesByEntryId = new Map<string, string | null>();
+    for (const { entry } of props.entries) {
+      const cached = summaryCacheRef.current.get(entry.id);
+      const plainText =
+        cached !== undefined && cached.rawSummary === entry.summary
+          ? cached.plainText
+          : summaryToPlainText(entry.summary);
+      nextCache.set(entry.id, { rawSummary: entry.summary, plainText });
+      summariesByEntryId.set(entry.id, plainText);
+    }
+    return { nextCache, summariesByEntryId };
+  }, [props.entries]);
+  useEffect(() => {
+    summaryCacheRef.current = summaryProjection.nextCache;
+  }, [summaryProjection.nextCache]);
+  const summariesByEntryId = summaryProjection.summariesByEntryId;
   const title =
     props.selection.kind === 'search'
       ? `搜索：${props.selection.query}`
@@ -3219,11 +3238,13 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
 
   return (
     <section className="relative flex min-h-0 min-w-0 flex-col border-r bg-background" data-testid="entries-pane">
-      <header className="flex min-h-[66px] items-start gap-3 border-b px-5 py-3.5">
-        <div className="min-w-0 flex-1">
+      <header className="flex min-h-[66px] flex-wrap items-start gap-x-3 gap-y-2 border-b px-5 py-3.5">
+        <div className="min-w-40 flex-1">
           <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Reading</div>
-          <div className="flex min-w-0 items-center gap-2">
-            <h1 className="truncate font-serif text-xl font-semibold tracking-[-0.02em]">{title}</h1>
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <h1 className="min-w-0 break-words text-pretty font-serif text-xl font-semibold tracking-[-0.02em]">
+              {title}
+            </h1>
             {props.selection.kind === 'search' ? (
               <Badge variant="outline">{searchModeLabel(props.selection.retrieval)}</Badge>
             ) : props.selection.kind === 'saved-search' ? (
@@ -3235,7 +3256,7 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
             {props.activeTagCount === 0 ? null : <Badge variant="secondary">标签 × {props.activeTagCount}</Badge>}
           </div>
         </div>
-        <div className="flex shrink-0 gap-1">
+        <div className="flex max-w-full shrink-0 flex-wrap gap-1">
           {props.timelineHasNewerEntries ? (
             <Button onClick={props.onReturnToLatest} size="sm" variant="outline">
               回到最新
@@ -3371,6 +3392,7 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
           <ol>
             {props.entries.map((item) => {
               const { entry, state } = item;
+              const summary = summariesByEntryId.get(entry.id) ?? null;
               const source = props.feedsById.get(entry.feedId);
               const isSelected = entry.id === props.selectedEntryId;
               const isChecked = props.selectedEntryIds.has(entry.id);
@@ -3402,11 +3424,13 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
                     <div className="truncate font-mono text-[10px] uppercase tracking-[0.08em] text-primary">
                       {source?.title ?? domainForNullable(entry.url) ?? '未知来源'}
                     </div>
-                    <h2 className="mt-1.5 line-clamp-2 font-serif text-[17px] font-semibold leading-[1.22] tracking-[-0.015em]">
+                    <h2 className="mt-1.5 break-words text-pretty font-serif text-[17px] font-semibold leading-[1.22] tracking-[-0.015em]">
                       {entry.title}
                     </h2>
-                    {entry.summary === null ? null : (
-                      <p className="mt-1.5 line-clamp-2 text-xs leading-5 text-muted-foreground">{entry.summary}</p>
+                    {summary === null ? null : (
+                      <p className="mt-1.5 whitespace-normal break-words text-xs leading-5 text-muted-foreground">
+                        {summary}
+                      </p>
                     )}
                     {props.selection.kind !== 'search' && props.selection.kind !== 'saved-search' ? null : (
                       <SearchHitExplanation hit={props.searchHits.get(entry.id) ?? null} />
@@ -3642,19 +3666,27 @@ function ArticlePane(props: ArticlePaneProps): ReactElement {
   const content = useMemo(() => {
     if (article === null) return null;
     const effectiveContent = contentDetail?.effectiveContent;
+    const effectiveText = effectiveContent?.contentText ?? '';
+    const effectivePlainText =
+      effectiveContent?.source === 'feed-summary' ||
+      (effectiveContent?.source === 'feed-text' && article.summary !== null && effectiveText === article.summary)
+        ? (summaryToPlainText(effectiveText) ?? '')
+        : effectiveText;
+    const fallbackText =
+      article.contentText !== null && (article.summary === null || article.contentText !== article.summary)
+        ? article.contentText
+        : (summaryToPlainText(article.summary) ?? '');
     const effectiveHtml =
       effectiveContent === undefined || effectiveContent.source === 'none'
         ? null
-        : (effectiveContent.contentHtml ?? textAsHtml(effectiveContent.contentText ?? ''));
+        : (effectiveContent.contentHtml ?? textAsHtml(effectivePlainText));
     return sanitizeEntryContent({
-      html:
-        contentDetail === null
-          ? (article.contentHtml ?? textAsHtml(article.contentText ?? article.summary ?? ''))
-          : (effectiveHtml ?? ''),
+      html: contentDetail === null ? (article.contentHtml ?? textAsHtml(fallbackText)) : (effectiveHtml ?? ''),
       baseUrl: contentDetail?.sourceUrl ?? article.url,
       imageMode: 'automatic',
     });
   }, [article, contentDetail]);
+  const summary = useMemo(() => summaryToPlainText(article?.summary ?? null), [article?.summary]);
   const sanitizedHtml = useMemo(() => ({ __html: content?.html ?? '' }), [content?.html]);
 
   useEffect(() => {
@@ -3975,9 +4007,9 @@ function ArticlePane(props: ArticlePaneProps): ReactElement {
                   </Button>
                 </div>
               )}
-              {article.summary === null ? null : (
+              {summary === null ? null : (
                 <p className="mt-8 border-l-2 border-primary pl-5 font-serif text-xl leading-8 text-muted-foreground">
-                  {article.summary}
+                  {summary}
                 </p>
               )}
               {linkError === null ? null : (

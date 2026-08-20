@@ -856,6 +856,102 @@ describe('FeedWorkspace', () => {
     expect(screen.getByRole('textbox', { name: '网站或 Feed URL' })).toHaveFocus();
   });
 
+  test('shows complete source and article titles with plain-text summaries in the list and article header', async () => {
+    const user = userEvent.setup();
+    const longFeed = {
+      ...FEED,
+      title: 'Blog - Hackaday：A Very Long Source Title That Must Stay Fully Readable',
+    };
+    const longTitle =
+      'A deliberately long article title that must wrap naturally without a hidden two-line display limit';
+    const readableSummary = 'Build logs & field notes… Read more';
+    const rawSummary = `
+      <div><img src="https://cdn.example.com/cover.jpg" srcset="https://cdn.example.com/cover-2x.jpg 2x" data-lazy-src="https://tracker.example.com/lazy.jpg"></div>
+      <p>Build logs &amp; field notes&#8230; <a href="https://example.com/read-more">Read more</a></p>
+      <script>window.summaryScriptExecuted = true</script>
+    `;
+    const displayEntry: Entry = {
+      ...ENTRY,
+      feedId: longFeed.id,
+      title: longTitle,
+      summary: rawSummary,
+      contentHtml: null,
+      contentText: rawSummary,
+    };
+    readingActions.listReadingEntries.mockResolvedValue({ entries: [readingEntry(displayEntry)], nextCursor: null });
+    contentActions.getEntryContent.mockResolvedValue(feedContentDetail(displayEntry));
+    render(<FeedWorkspace initialFeeds={[longFeed]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    await user.click(screen.getByRole('button', { name: `阅读来源 ${longFeed.title}` }));
+
+    const entriesPane = screen.getByTestId('entries-pane');
+    expect(await within(entriesPane).findByRole('heading', { level: 1, name: longFeed.title })).toBeInTheDocument();
+    const selectionButton = within(entriesPane).getByRole('button', { name: '选择' });
+    expect(selectionButton).toBeEnabled();
+    expect(within(entriesPane).getByRole('button', { name: '刷新来源' })).toBeEnabled();
+
+    const entryButton = within(entriesPane).getByRole('button', { name: `阅读条目 ${longTitle}` });
+    expect(within(entryButton).getByRole('heading', { level: 2, name: longTitle })).toBeInTheDocument();
+    expect(within(entryButton).getByText(readableSummary, { exact: true })).toBeInTheDocument();
+    expect(entryButton).not.toHaveTextContent(/<img|srcset|data-lazy-src|https:\/\/cdn\.example\.com/);
+    expect(entryButton.querySelector('iframe, img, script, style, svg')).toBeNull();
+
+    await user.click(entryButton);
+
+    const articlePane = screen.getByTestId('article-pane');
+    expect(within(articlePane).getByRole('heading', { level: 1, name: longTitle })).toBeInTheDocument();
+    const articleSummaries = within(articlePane).getAllByText(readableSummary, { exact: true });
+    expect(articleSummaries).toHaveLength(2);
+    expect(articlePane).not.toHaveTextContent(/<img|srcset|data-lazy-src|https:\/\/cdn\.example\.com/);
+    expect(articleSummaries.every((summary) => summary.querySelector('iframe, img, script, style, svg') === null)).toBe(
+      true,
+    );
+    expect('summaryScriptExecuted' in window).toBe(false);
+  });
+
+  test('does not reparse unchanged summaries when selection or Reading state arrays change', async () => {
+    const user = userEvent.setup();
+    const parser = vi.spyOn(DOMParser.prototype, 'parseFromString');
+    const entries = Array.from({ length: 100 }, (_, index) => {
+      const entry: Entry = {
+        ...ENTRY,
+        id: `cache-entry-${index}`,
+        sourceKey: `cache-entry-${index}`,
+        title: `Cache entry ${index}`,
+        summary: `<p>Summary ${index} &amp; details</p>`,
+      };
+      return readingEntry(entry);
+    });
+    const firstEntry = entries[0]!;
+    readingActions.listReadingEntries.mockResolvedValue({ entries, nextCursor: null });
+    readingActions.commandReadingBatch.mockResolvedValue({
+      items: [readingState(firstEntry.entry.id, { isRead: true, readAtMs: 700 })],
+      affectedCount: 1,
+      counts: readingCounts({ inbox: 100, unread: 99 }),
+    });
+
+    try {
+      render(<FeedWorkspace initialFeeds={[FEED]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+      await screen.findByRole('button', { name: '阅读条目 Cache entry 99' });
+      expect(parser).toHaveBeenCalledTimes(100);
+
+      await user.click(screen.getByRole('button', { name: '选择' }));
+      await user.click(screen.getByRole('checkbox', { name: '选择 Cache entry 0' }));
+      expect(parser).toHaveBeenCalledTimes(100);
+
+      await user.click(screen.getByRole('button', { name: '标记已读' }));
+      await waitFor(() =>
+        expect(
+          within(screen.getByRole('button', { name: '阅读条目 Cache entry 0' })).getByText('已读'),
+        ).toBeInTheDocument(),
+      );
+      expect(parser).toHaveBeenCalledTimes(100);
+    } finally {
+      parser.mockRestore();
+    }
+  });
+
   test('exposes an accessible tooltip for the theme action', async () => {
     const user = userEvent.setup();
     render(<FeedWorkspace initialFeeds={[]} initialStatus={{ status: 'ready' }} metadata={metadata} />);

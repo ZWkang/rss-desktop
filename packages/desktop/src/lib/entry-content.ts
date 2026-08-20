@@ -54,6 +54,108 @@ const ALLOWED_TAGS = [
 
 const ALLOWED_ATTR = ['alt', 'colspan', 'height', 'href', 'rowspan', 'src', 'title', 'width'];
 
+const SUMMARY_BLOCK_TAGS = new Set([
+  'address',
+  'article',
+  'aside',
+  'blockquote',
+  'dd',
+  'div',
+  'dl',
+  'dt',
+  'figcaption',
+  'figure',
+  'footer',
+  'form',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'header',
+  'hgroup',
+  'hr',
+  'li',
+  'main',
+  'nav',
+  'ol',
+  'p',
+  'pre',
+  'section',
+  'table',
+  'tbody',
+  'td',
+  'tfoot',
+  'th',
+  'thead',
+  'tr',
+  'ul',
+]);
+const SUMMARY_IGNORED_TAGS = new Set(['noscript', 'script', 'style', 'template']);
+const SUMMARY_TAG_PATTERN = /<\s*\/?\s*([a-z][a-z0-9:-]*)\b[^>]*>/giu;
+
+export function summaryToPlainText(value: string | null): string | null {
+  if (value === null || value.length === 0) return null;
+
+  if (!containsStandardSummaryMarkup(value)) return normalizeSummaryText(decodeSummaryEntities(value));
+
+  const sourceDocument = new DOMParser().parseFromString(value, 'text/html');
+  // Fragment parsing preserves <noscript> as a node instead of promoting its fallback text into the body.
+  const range = sourceDocument.createRange();
+  range.selectNodeContents(sourceDocument.body);
+  const sourceFragment = range.createContextualFragment(value);
+  const fragments: string[] = [];
+  appendSummaryText(sourceFragment, fragments);
+  return normalizeSummaryText(fragments.join(''));
+}
+
+function containsStandardSummaryMarkup(value: string): boolean {
+  for (const match of value.matchAll(SUMMARY_TAG_PATTERN)) {
+    const localName = match[1]?.toLowerCase();
+    if (localName === undefined) continue;
+    if (localName === 'svg') return true;
+    if (localName.includes('-') || localName.includes(':')) continue;
+    if (!(document.createElement(localName) instanceof HTMLUnknownElement)) return true;
+  }
+  return false;
+}
+
+function decodeSummaryEntities(value: string): string {
+  const textarea = document.createElement('textarea');
+  textarea.innerHTML = value;
+  return textarea.value;
+}
+
+function normalizeSummaryText(value: string): string | null {
+  const summary = value.replace(/\s+/gu, ' ').trim();
+  return summary.length === 0 ? null : summary;
+}
+
+function appendSummaryText(node: Node, fragments: string[]): void {
+  if (node.nodeType === Node.TEXT_NODE) {
+    fragments.push(node.nodeValue ?? '');
+    return;
+  }
+
+  if (node instanceof Element) {
+    const localName = node.localName.toLowerCase();
+    if (SUMMARY_IGNORED_TAGS.has(localName)) return;
+    if (localName === 'br') {
+      fragments.push(' ');
+      return;
+    }
+
+    const isBlock = SUMMARY_BLOCK_TAGS.has(localName);
+    if (isBlock) fragments.push(' ');
+    for (const child of node.childNodes) appendSummaryText(child, fragments);
+    if (isBlock) fragments.push(' ');
+    return;
+  }
+
+  for (const child of node.childNodes) appendSummaryText(child, fragments);
+}
+
 export function sanitizeEntryContent(options: SanitizeEntryContentOptions): SanitizedEntryContent {
   const sourceDocument = new DOMParser().parseFromString(options.html, 'text/html');
   for (const anchor of sourceDocument.querySelectorAll('a[href]')) {
