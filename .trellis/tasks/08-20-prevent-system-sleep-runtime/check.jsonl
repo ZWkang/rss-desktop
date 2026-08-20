@@ -1,0 +1,9 @@
+{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"检查公网发布、提交身份、本机路径与 Git 历史卫生。"}
+{"file":".trellis/spec/shared/index.md","reason":"检查跨包边界、显式错误、全仓 check 与 diff 门禁。"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"检查设置值从存储到 blocker、IPC、action、UI 的完整一致性。"}
+{"file":".trellis/spec/contracts/backend/index.md","reason":"检查共享 schema 的严格性、推导类型与测试。"}
+{"file":".trellis/spec/contracts/frontend/index.md","reason":"检查 Renderer action 对 IPC unknown 的再解析。"}
+{"file":".trellis/spec/desktop/index.md","reason":"检查 Electron 生命周期、安全选项、真实 package 与重启 E2E。"}
+{"file":".trellis/spec/desktop/frontend/index.md","reason":"检查设置交互、错误可见性、可访问性与质量命令。"}
+{"file":".trellis/spec/desktop/frontend/skill-routing.md","reason":"确认适用 Skill 已执行并记录不适用项。"}
+{"file":".trellis/tasks/08-20-prevent-system-sleep-runtime/research/electron-power-save-blocker.md","reason":"核对实现使用 prevent-app-suspension 且只在 Main process 持有 ID。"}

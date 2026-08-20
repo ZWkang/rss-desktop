@@ -21,6 +21,7 @@
 - Feed handler 只通过 `ipcContext.localService` 请求 loopback HTTP；端口、token、数据库路径和 server 私有实现不能进入 Renderer。
 - 业务事件只经 `agent-collab:business-event` 从 main 单向进入 preload；bridge 只暴露 subscribe/unsubscribe，action 必须再次 parse schema。断流进入现有 failed/interrupted 生命周期，不自动重连或退化轮询。完整约束见[本地业务事件与桌面静默同步闭环](../shared/business-event-sync.md)。
 - OPML 与阅读数据各自拥有类型隔离的 main-process pending session。Renderer 只接收 `fileName`、`sessionId` 和已解析 preview/result，不接收路径或文件原文；阅读数据确认必须使用 main 保存的原文重新请求 server restore，失败保留 session，成功或取消才清理。
+- Main-only 运行时设置的持久化、单 `powerSaveBlocker` 生命周期、oRPC/action 确认值与 Switch pending/error 合同见[桌面运行时设置与系统唤醒](./runtime-settings.md)。这类设置必须在窗口创建前恢复，不能放入 Renderer `localStorage` 后再回传主进程。
 
 参考：`src/preload.ts`、`src/ipc/manager.ts`、`src/ipc/context.ts`、`src/actions/app.ts`。
 

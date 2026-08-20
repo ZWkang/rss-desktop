@@ -64,6 +64,14 @@ export const appMetadataSchema = z.object({
   ]),
 });
 
+export const desktopRuntimeSettingsSchema = z
+  .object({
+    preventSystemSleep: z.boolean(),
+  })
+  .strict();
+
+export const updateDesktopRuntimeSettingsSchema = desktopRuntimeSettingsSchema;
+
 export const sidecarReadyEventSchema = z.object({
   type: z.literal('sidecar-ready'),
   protocolVersion: z.literal(1),
@@ -3708,6 +3716,8 @@ export const mediaCacheActionResultSchema = z.union([mediaCacheResponseSchema, a
 
 export type ApiErrorResponse = z.infer<typeof apiErrorResponseSchema>;
 export type AppMetadata = z.infer<typeof appMetadataSchema>;
+export type DesktopRuntimeSettings = z.infer<typeof desktopRuntimeSettingsSchema>;
+export type UpdateDesktopRuntimeSettings = z.infer<typeof updateDesktopRuntimeSettingsSchema>;
 export type CreateFeedRequest = z.infer<typeof createFeedRequestSchema>;
 export type CreateFeedActionResult = z.infer<typeof createFeedActionResultSchema>;
 export type CreateFeedResponse = z.infer<typeof createFeedResponseSchema>;

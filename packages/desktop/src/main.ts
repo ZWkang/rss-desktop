@@ -2,7 +2,16 @@ import { createRequire } from 'node:module';
 import { promises as fileSystem } from 'node:fs';
 import path from 'node:path';
 
-import { app, BrowserWindow, dialog, Menu, protocol, shell, type MenuItemConstructorOptions } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  Menu,
+  powerSaveBlocker,
+  protocol,
+  shell,
+  type MenuItemConstructorOptions,
+} from 'electron';
 import { ipcMain } from 'electron/main';
 import { installExtension, REACT_DEVELOPER_TOOLS } from 'electron-devtools-installer';
 
@@ -15,6 +24,8 @@ import { resolveLocalSidecarPaths } from './local-service/path';
 import { createMediaProtocolHandler, MEDIA_PROTOCOL_SCHEME } from './media/protocol';
 import { createOpmlFileCoordinator } from './opml/file-coordinator';
 import { createReadingDataFileCoordinator } from './reading-data/file-coordinator';
+import { createRuntimeSettingsManager, type RuntimeSettingsManager } from './runtime-settings/manager';
+import { createRuntimeSettingsStore } from './runtime-settings/store';
 import { getBasePath } from './utils/path';
 
 const requireFromMain = createRequire(path.join(getBasePath(), 'main.js'));
@@ -31,6 +42,7 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 let localServiceManager: LocalServiceManager | undefined;
+let runtimeSettingsManager: RuntimeSettingsManager | undefined;
 let shutdownStarted = false;
 
 function createWindow(): BrowserWindow {
@@ -164,6 +176,23 @@ function setupORPC(): void {
   });
 }
 
+async function disposeRuntimeOwners(): Promise<void> {
+  const failures: unknown[] = [];
+  try {
+    await runtimeSettingsManager?.dispose();
+  } catch (error) {
+    failures.push(error);
+  }
+  try {
+    await localServiceManager?.stop();
+  } catch (error) {
+    failures.push(error);
+  }
+  if (failures.length > 0) {
+    throw new AggregateError(failures, '应用运行时资源关闭失败');
+  }
+}
+
 void app.whenReady().then(async () => {
   try {
     setupORPC();
@@ -171,6 +200,20 @@ void app.whenReady().then(async () => {
     if (inDevelopment) {
       await installDevelopmentExtensions();
     }
+    runtimeSettingsManager = createRuntimeSettingsManager({
+      store: createRuntimeSettingsStore({
+        filePath: path.join(app.getPath('userData'), 'runtime-settings.json'),
+        fileSystem: {
+          open: (filePath, flags) => fileSystem.open(filePath, flags),
+          readFile: (filePath, encoding) => fileSystem.readFile(filePath, encoding),
+          rename: (oldPath, newPath) => fileSystem.rename(oldPath, newPath),
+          unlink: (filePath) => fileSystem.unlink(filePath),
+        },
+      }),
+      powerSaveBlocker,
+    });
+    await runtimeSettingsManager.initialize();
+    ipcContext.setRuntimeSettingsManager(runtimeSettingsManager);
     localServiceManager = createLocalServiceManager({
       ...resolveLocalSidecarPaths({
         isPackaged: app.isPackaged,
@@ -223,24 +266,29 @@ void app.whenReady().then(async () => {
     void localServiceManager.start().catch((error: unknown) => {
       console.error('本地服务启动失败：', error);
     });
-  } catch (error) {
-    console.error('应用初始化失败：', error);
+  } catch (initializationError) {
+    let reportedError: unknown = initializationError;
+    try {
+      await disposeRuntimeOwners();
+    } catch (cleanupError) {
+      reportedError = new AggregateError([initializationError, cleanupError], '应用初始化与资源清理均失败');
+    }
+    console.error('应用初始化失败：', reportedError);
     app.exit(1);
   }
 });
 
 app.on('before-quit', (event) => {
-  if (localServiceManager === undefined || shutdownStarted) {
+  if ((localServiceManager === undefined && runtimeSettingsManager === undefined) || shutdownStarted) {
     return;
   }
 
   event.preventDefault();
   shutdownStarted = true;
-  void localServiceManager
-    .stop()
+  void disposeRuntimeOwners()
     .then(() => app.quit())
     .catch((error: unknown) => {
-      console.error('本地服务关闭失败：', error);
+      console.error('应用运行时资源关闭失败：', error);
       app.exit(1);
     });
 });

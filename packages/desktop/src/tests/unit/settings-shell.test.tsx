@@ -19,6 +19,10 @@ const appearanceActions = vi.hoisted(() => ({
   getAppearancePreferences: vi.fn(),
   setAppearancePreferences: vi.fn(),
 }));
+const runtimeSettingsActions = vi.hoisted(() => ({
+  getRuntimeSettings: vi.fn(),
+  setRuntimeSettings: vi.fn(),
+}));
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => <a {...props}>{children}</a>,
@@ -40,6 +44,7 @@ vi.mock('@/actions/appearance', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/actions/appearance')>()),
   ...appearanceActions,
 }));
+vi.mock('@/actions/runtime-settings', () => runtimeSettingsActions);
 
 import SettingsShell from '@/components/settings/settings-shell';
 
@@ -61,6 +66,8 @@ beforeEach(() => {
   } as const;
   appearanceActions.getAppearancePreferences.mockReset().mockReturnValue(appearance);
   appearanceActions.setAppearancePreferences.mockReset().mockImplementation((next) => next);
+  runtimeSettingsActions.getRuntimeSettings.mockReset().mockResolvedValue({ preventSystemSleep: false });
+  runtimeSettingsActions.setRuntimeSettings.mockReset().mockImplementation(async (next) => next);
 });
 
 test('does not present a fixed timestamp as the settings save result', async () => {
@@ -119,4 +126,17 @@ test('widens only the Appearance content for the responsive preview column', asy
 
   expect(content).toHaveClass('max-w-3xl');
   expect(content).not.toHaveClass('max-w-5xl');
+});
+
+test('mounts the real General runtime section only when selected', async () => {
+  const user = userEvent.setup();
+  render(<SettingsShell />);
+
+  expect(runtimeSettingsActions.getRuntimeSettings).not.toHaveBeenCalled();
+  await user.click(within(screen.getByRole('navigation')).getByRole('button', { name: '通用' }));
+
+  expect(await screen.findByRole('heading', { level: 1, name: '通用' })).toBeVisible();
+  expect(screen.getByRole('heading', { level: 2, name: '运行时' })).toBeVisible();
+  expect(screen.getByRole('switch', { name: '运行时防止系统休眠' })).toBeEnabled();
+  expect(runtimeSettingsActions.getRuntimeSettings).toHaveBeenCalledOnce();
 });

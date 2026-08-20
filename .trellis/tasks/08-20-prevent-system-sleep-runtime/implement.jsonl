@@ -1,0 +1,10 @@
+{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"检查公网发布、提交身份、本机路径与 Git 历史卫生。"}
+{"file":".trellis/spec/shared/index.md","reason":"遵守跨包契约、显式错误与全仓质量门。"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"规划 Contracts、Electron Main、oRPC、action 与设置 UI 的唯一数据流。"}
+{"file":".trellis/spec/guides/code-reuse-thinking-guide.md","reason":"复用现有 atomic write、settings primitives 与 IPC 模式。"}
+{"file":".trellis/spec/contracts/backend/index.md","reason":"新增跨 Electron 进程运行时设置 schema 与类型。"}
+{"file":".trellis/spec/contracts/frontend/index.md","reason":"Renderer action 在 IPC 返回边界重新解析共享 schema。"}
+{"file":".trellis/spec/desktop/index.md","reason":"遵守 Electron Main、preload、oRPC、Renderer 与打包 E2E 边界。"}
+{"file":".trellis/spec/desktop/frontend/index.md","reason":"实现设置 UI、错误反馈、可访问性与桌面质量门。"}
+{"file":".trellis/spec/desktop/frontend/skill-routing.md","reason":"按条件加载 React、shadcn 与 UI 审查技能。"}
+{"file":".trellis/tasks/08-20-prevent-system-sleep-runtime/research/electron-power-save-blocker.md","reason":"使用官方 Electron powerSaveBlocker 模式与生命周期证据。"}

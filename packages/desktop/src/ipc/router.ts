@@ -9,6 +9,7 @@ import { reading } from './reading';
 import { readingData } from './reading-data';
 import { revision } from './revision';
 import { rule } from './rule';
+import { runtimeSettings } from './runtime-settings';
 import { savedSearch } from './saved-search';
 import { shell } from './shell';
 import { tag } from './tag';
@@ -27,6 +28,7 @@ export const router = {
   readingData,
   revision,
   rule,
+  runtimeSettings,
   savedSearch,
   shell,
   tag,

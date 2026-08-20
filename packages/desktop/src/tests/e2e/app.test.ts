@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { constants, existsSync, mkdtempSync, rmSync, accessSync } from 'node:fs';
+import { accessSync, constants, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -22,6 +22,12 @@ const controlledRevisionSeedSchema = z
     entryTitle: z.string(),
     feedTitle: z.string(),
     sequenceNumbers: z.array(z.number().int().positive()),
+  })
+  .strict();
+const runtimeSettingsDocumentSchema = z
+  .object({
+    version: z.literal(1),
+    preventSystemSleep: z.boolean(),
   })
   .strict();
 const userDataDirectory = mkdtempSync(path.join(tmpdir(), 'agent-collab-packaged-e2e-'));
@@ -462,7 +468,93 @@ test.describe.serial('packaged appearance preferences', () => {
   });
 });
 
+test.describe.serial('packaged runtime settings', () => {
+  const runtimePageErrors: string[] = [];
+  let runtimeBrowser: Browser;
+  let runtimeApp: ChildProcess;
+  let runtimePage: Page;
+  let runtimeUserDataDirectory: string;
+
+  test.beforeAll(async () => {
+    runtimeUserDataDirectory = mkdtempSync(path.join(tmpdir(), 'agent-collab-runtime-settings-e2e-'));
+    ({
+      browser: runtimeBrowser,
+      packagedApp: runtimeApp,
+      page: runtimePage,
+    } = await launchPackagedApp(runtimeUserDataDirectory));
+    runtimePage.on('pageerror', (error) => runtimePageErrors.push(error.message));
+  });
+
+  test.afterAll(async () => {
+    await closePackagedApp(runtimeBrowser, runtimeApp);
+    rmSync(runtimeUserDataDirectory, { recursive: true, force: true });
+  });
+
+  test('defaults off, persists an enabled preference, and restores both states across full restarts', async () => {
+    test.setTimeout(120_000);
+    const settingsPath = path.join(runtimeUserDataDirectory, 'runtime-settings.json');
+    expect(existsSync(settingsPath)).toBe(false);
+
+    await openGeneralSettings(runtimePage);
+    let runtimeSwitch = runtimePage.getByRole('switch', { name: '运行时防止系统休眠' });
+    await expect(runtimeSwitch).toBeEnabled();
+    await expect(runtimeSwitch).toHaveAttribute('aria-checked', 'false');
+
+    const enabledToast = runtimePage.locator('[data-sonner-toast]', { hasText: '已开启运行时防止系统休眠' });
+    await runtimeSwitch.click();
+    await expect(enabledToast).toBeVisible();
+    await expect(runtimeSwitch).toHaveAttribute('aria-checked', 'true');
+    await expect
+      .poll(() => (existsSync(settingsPath) ? readRuntimeSettingsDocument(settingsPath) : null))
+      .toEqual({ version: 1, preventSystemSleep: true });
+
+    await closePackagedApp(runtimeBrowser, runtimeApp);
+    ({
+      browser: runtimeBrowser,
+      packagedApp: runtimeApp,
+      page: runtimePage,
+    } = await launchPackagedApp(runtimeUserDataDirectory));
+    runtimePage.on('pageerror', (error) => runtimePageErrors.push(error.message));
+    await openGeneralSettings(runtimePage);
+    runtimeSwitch = runtimePage.getByRole('switch', { name: '运行时防止系统休眠' });
+    await expect(runtimeSwitch).toBeEnabled();
+    await expect(runtimeSwitch).toHaveAttribute('aria-checked', 'true');
+
+    const disabledToast = runtimePage.locator('[data-sonner-toast]', { hasText: '已关闭运行时防止系统休眠' });
+    await runtimeSwitch.click();
+    await expect(disabledToast).toBeVisible();
+    await expect(runtimeSwitch).toHaveAttribute('aria-checked', 'false');
+    await expect
+      .poll(() => (existsSync(settingsPath) ? readRuntimeSettingsDocument(settingsPath) : null))
+      .toEqual({ version: 1, preventSystemSleep: false });
+
+    await closePackagedApp(runtimeBrowser, runtimeApp);
+    ({
+      browser: runtimeBrowser,
+      packagedApp: runtimeApp,
+      page: runtimePage,
+    } = await launchPackagedApp(runtimeUserDataDirectory));
+    runtimePage.on('pageerror', (error) => runtimePageErrors.push(error.message));
+    await openGeneralSettings(runtimePage);
+    await expect(runtimePage.getByRole('switch', { name: '运行时防止系统休眠' })).toHaveAttribute(
+      'aria-checked',
+      'false',
+    );
+    expect(runtimePageErrors).toEqual([]);
+  });
+});
+
 type ControlledRevisionSeed = z.infer<typeof controlledRevisionSeedSchema>;
+
+async function openGeneralSettings(targetPage: Page): Promise<void> {
+  await targetPage.getByRole('button', { name: '设置' }).click();
+  await targetPage.getByRole('button', { name: '通用' }).click();
+  await expect(targetPage.getByRole('heading', { level: 1, name: '通用' })).toBeVisible();
+}
+
+function readRuntimeSettingsDocument(filePath: string): z.infer<typeof runtimeSettingsDocumentSchema> {
+  return runtimeSettingsDocumentSchema.parse(JSON.parse(readFileSync(filePath, 'utf8')));
+}
 
 async function seedControlledRevisionHistory(databasePath: string): Promise<ControlledRevisionSeed> {
   const repositoryRoot = path.resolve(process.cwd(), '../..');
