@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
@@ -7,20 +7,40 @@ const themeActions = vi.hoisted(() => ({
   setTheme: vi.fn(),
 }));
 
+const appearanceActions = vi.hoisted(() => ({
+  getAppearancePreferences: vi.fn(),
+  setAppearancePreferences: vi.fn(),
+}));
+
 const toastActions = vi.hoisted(() => ({
   error: vi.fn(),
   success: vi.fn(),
 }));
 
 vi.mock('@/actions/theme', () => themeActions);
+vi.mock('@/actions/appearance', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/actions/appearance')>()),
+  ...appearanceActions,
+}));
 vi.mock('sonner', () => ({ toast: toastActions }));
 
 import AppearanceSection from '@/components/settings/sections/appearance';
+
+const DEFAULT_APPEARANCE = {
+  version: 1 as const,
+  accent: 'terracotta' as const,
+  highContrast: false,
+  bodyFontSizePx: 17,
+  density: 'default' as const,
+};
+const PREFERENCE_SUCCESS_TOAST_OPTIONS = { id: 'desktop-preference-success' };
 
 beforeEach(() => {
   vi.clearAllMocks();
   themeActions.getCurrentTheme.mockResolvedValue({ local: null, system: 'system' });
   themeActions.setTheme.mockResolvedValue(undefined);
+  appearanceActions.getAppearancePreferences.mockReturnValue(DEFAULT_APPEARANCE);
+  appearanceActions.setAppearancePreferences.mockImplementation((next) => next);
 });
 
 describe('AppearanceSection theme mode', () => {
@@ -69,8 +89,8 @@ describe('AppearanceSection theme mode', () => {
     });
 
     await waitFor(() => expect(lightButton).toHaveAttribute('aria-pressed', 'true'));
-    expect(screen.getByText('主题偏好已保存')).toBeInTheDocument();
-    expect(toastActions.success).toHaveBeenCalledWith('已切换为浅色主题');
+    expect(screen.queryByText('主题偏好已保存')).not.toBeInTheDocument();
+    expect(toastActions.success).toHaveBeenCalledWith('已切换为浅色主题', PREFERENCE_SUCCESS_TOAST_OPTIONS);
     expect(toastActions.error).not.toHaveBeenCalled();
   });
 
@@ -131,6 +151,9 @@ describe('AppearanceSection theme mode', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: '深色' })).toHaveAttribute('aria-pressed', 'true'));
     expect(themeActions.setTheme).toHaveBeenNthCalledWith(1, 'dark');
     expect(themeActions.setTheme).toHaveBeenNthCalledWith(2, 'dark');
+    expect(toastActions.success).toHaveBeenCalledTimes(1);
+    expect(toastActions.success).toHaveBeenCalledWith('已切换为深色主题', PREFERENCE_SUCCESS_TOAST_OPTIONS);
+    expect(screen.queryByText('主题偏好已保存')).not.toBeInTheDocument();
   });
 
   test('exposes a preference read failure instead of reporting a saved state', async () => {
@@ -156,7 +179,8 @@ describe('AppearanceSection theme mode', () => {
 
     await waitFor(() => expect(themeActions.setTheme).toHaveBeenCalledWith('system'));
     expect(screen.getByRole('button', { name: '系统' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByText('主题偏好已保存')).toBeInTheDocument();
+    expect(screen.queryByText('主题偏好已保存')).not.toBeInTheDocument();
+    expect(toastActions.success).toHaveBeenCalledWith('已切换为系统主题', PREFERENCE_SUCCESS_TOAST_OPTIONS);
   });
 
   test('does not publish a late theme result after unmount', async () => {
@@ -183,6 +207,191 @@ describe('AppearanceSection theme mode', () => {
 
     await waitFor(() => expect(themeActions.getCurrentTheme).toHaveBeenCalledTimes(1));
     expect(screen.queryByText('已保存 12:04')).not.toBeInTheDocument();
+  });
+});
+
+describe('AppearanceSection renderer appearance preferences', () => {
+  test('shows saved controls and a unified live preview from one confirmed preference', async () => {
+    appearanceActions.getAppearancePreferences.mockReturnValue({
+      version: 1,
+      accent: 'cool-blue',
+      highContrast: true,
+      bodyFontSizePx: 20,
+      density: 'compact',
+    });
+
+    render(<AppearanceSection />);
+
+    await waitFor(() => expect(appearanceActions.getAppearancePreferences).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole('radio', { name: '冷蓝' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('switch', { name: '高对比度' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('slider', { name: '正文字号' })).toHaveAttribute('aria-valuenow', '20');
+    expect(screen.getByRole('radio', { name: '紧凑' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByText('14px')).toBeInTheDocument();
+    expect(screen.getByText('24px')).toBeInTheDocument();
+
+    const preview = screen.getByRole('region', { name: '实时预览' });
+    expect(within(preview).getByText('实时预览')).toBeInTheDocument();
+    expect(within(preview).getByText(/当前为/)).toHaveTextContent('20px 正文');
+    expect(within(preview).queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  test('keeps the complete font-size control in the standard right-side settings column', async () => {
+    appearanceActions.getAppearancePreferences.mockReturnValue({
+      ...DEFAULT_APPEARANCE,
+      bodyFontSizePx: 20,
+    });
+    render(<AppearanceSection />);
+    await waitFor(() => expect(appearanceActions.getAppearancePreferences).toHaveBeenCalledTimes(1));
+
+    const description = screen.getByText('只调整文章阅读正文的基准字号。');
+    const row = description.parentElement?.parentElement;
+    expect(row).not.toBeNull();
+    expect(row).toHaveClass('grid-cols-[minmax(0,1fr)_auto]');
+    expect(row).not.toHaveClass('grid-cols-1');
+
+    const labelColumn = row?.firstElementChild;
+    expect(labelColumn).not.toBeNull();
+    expect(within(labelColumn as HTMLElement).getByText('正文字号')).toBeInTheDocument();
+    expect(within(labelColumn as HTMLElement).getByText('只调整文章阅读正文的基准字号。')).toBeInTheDocument();
+    expect(within(labelColumn as HTMLElement).queryByRole('slider')).not.toBeInTheDocument();
+
+    const sliderRoot = screen.getByRole('slider', { name: '正文字号' }).closest('[data-slot="slider"]');
+    const controlGroup = sliderRoot?.parentElement;
+    expect(controlGroup).not.toBeNull();
+    expect(controlGroup).toHaveClass('w-56');
+    expect(row?.lastElementChild).toContainElement(controlGroup as HTMLElement);
+    expect(within(controlGroup as HTMLElement).getByText('14px')).toBeInTheDocument();
+    expect(within(controlGroup as HTMLElement).getByText('20px')).toBeInTheDocument();
+    expect(within(controlGroup as HTMLElement).getByText('24px')).toBeInTheDocument();
+  });
+
+  test('saves complete confirmed objects for accent, contrast, density and keyboard font changes', async () => {
+    const user = userEvent.setup();
+    render(<AppearanceSection />);
+    await waitFor(() => expect(appearanceActions.getAppearancePreferences).toHaveBeenCalledTimes(1));
+
+    await user.click(screen.getByRole('radio', { name: '玫红' }));
+    expect(appearanceActions.setAppearancePreferences).toHaveBeenLastCalledWith({
+      ...DEFAULT_APPEARANCE,
+      accent: 'rose',
+    });
+    expect(toastActions.success).toHaveBeenNthCalledWith(1, '强调色已保存', PREFERENCE_SUCCESS_TOAST_OPTIONS);
+
+    await user.click(screen.getByRole('switch', { name: '高对比度' }));
+    expect(appearanceActions.setAppearancePreferences).toHaveBeenLastCalledWith({
+      ...DEFAULT_APPEARANCE,
+      accent: 'rose',
+      highContrast: true,
+    });
+    expect(toastActions.success).toHaveBeenNthCalledWith(2, '高对比度已保存', PREFERENCE_SUCCESS_TOAST_OPTIONS);
+
+    await user.click(screen.getByRole('radio', { name: '宽松' }));
+    expect(appearanceActions.setAppearancePreferences).toHaveBeenLastCalledWith({
+      ...DEFAULT_APPEARANCE,
+      accent: 'rose',
+      highContrast: true,
+      density: 'relaxed',
+    });
+    expect(toastActions.success).toHaveBeenNthCalledWith(3, '界面密度已保存', PREFERENCE_SUCCESS_TOAST_OPTIONS);
+
+    const slider = screen.getByRole('slider', { name: '正文字号' });
+    slider.focus();
+    await user.keyboard('{ArrowRight}');
+    expect(appearanceActions.setAppearancePreferences).toHaveBeenLastCalledWith({
+      ...DEFAULT_APPEARANCE,
+      accent: 'rose',
+      highContrast: true,
+      bodyFontSizePx: 18,
+      density: 'relaxed',
+    });
+    expect(slider).toHaveAttribute('aria-valuenow', '18');
+    expect(toastActions.success).toHaveBeenNthCalledWith(4, '正文字号已保存', PREFERENCE_SUCCESS_TOAST_OPTIONS);
+    expect(screen.queryByText('外观偏好已保存')).not.toBeInTheDocument();
+  });
+
+  test('uses radio arrow-key navigation for accent and density choices', async () => {
+    const user = userEvent.setup();
+    render(<AppearanceSection />);
+    await waitFor(() => expect(appearanceActions.getAppearancePreferences).toHaveBeenCalledTimes(1));
+
+    const terracotta = screen.getByRole('radio', { name: '陶土' });
+    terracotta.focus();
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('radio', { name: '冷蓝' })).toHaveFocus();
+    expect(appearanceActions.setAppearancePreferences).toHaveBeenLastCalledWith({
+      ...DEFAULT_APPEARANCE,
+      accent: 'cool-blue',
+    });
+
+    const defaultDensity = screen.getByRole('radio', { name: '默认' });
+    defaultDensity.focus();
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('radio', { name: '宽松' })).toHaveFocus();
+    expect(appearanceActions.setAppearancePreferences).toHaveBeenLastCalledWith({
+      ...DEFAULT_APPEARANCE,
+      accent: 'cool-blue',
+      density: 'relaxed',
+    });
+  });
+
+  test('keeps the last confirmed appearance and retries the exact failed update', async () => {
+    const user = userEvent.setup();
+    appearanceActions.setAppearancePreferences
+      .mockImplementationOnce(() => {
+        throw new Error('localStorage write denied');
+      })
+      .mockImplementationOnce((next) => next);
+    render(<AppearanceSection />);
+    await waitFor(() => expect(appearanceActions.getAppearancePreferences).toHaveBeenCalledTimes(1));
+
+    await user.click(screen.getByRole('radio', { name: '玫红' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('强调色保存失败');
+    expect(screen.getByRole('alert')).toHaveTextContent('localStorage write denied');
+    expect(screen.getByRole('radio', { name: '陶土' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('radio', { name: '玫红' })).toHaveAttribute('aria-checked', 'false');
+    expect(toastActions.success).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: '重试保存强调色' }));
+
+    expect(appearanceActions.setAppearancePreferences).toHaveBeenNthCalledWith(1, {
+      ...DEFAULT_APPEARANCE,
+      accent: 'rose',
+    });
+    expect(appearanceActions.setAppearancePreferences).toHaveBeenNthCalledWith(2, {
+      ...DEFAULT_APPEARANCE,
+      accent: 'rose',
+    });
+    expect(screen.getByRole('radio', { name: '玫红' })).toHaveAttribute('aria-checked', 'true');
+    expect(toastActions.success).toHaveBeenCalledTimes(1);
+    expect(toastActions.success).toHaveBeenCalledWith('强调色已保存', PREFERENCE_SUCCESS_TOAST_OPTIONS);
+    expect(screen.queryByText('外观偏好已保存')).not.toBeInTheDocument();
+  });
+
+  test('offers an explicit default restore when the saved appearance cannot be read', async () => {
+    const user = userEvent.setup();
+    appearanceActions.getAppearancePreferences.mockImplementation(() => {
+      throw new Error('invalid saved appearance');
+    });
+    render(<AppearanceSection />);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('外观偏好读取失败');
+    expect(alert).toHaveTextContent('invalid saved appearance');
+    expect(screen.getByRole('slider', { name: '正文字号' })).toHaveAttribute('aria-disabled', 'true');
+    const unavailablePreview = screen.getByRole('region', { name: '实时预览' });
+    expect(unavailablePreview).toHaveTextContent('预览暂不可用');
+    expect(unavailablePreview).not.toHaveTextContent('17px 正文');
+
+    await user.click(screen.getByRole('button', { name: '恢复默认外观' }));
+
+    expect(appearanceActions.setAppearancePreferences).toHaveBeenCalledWith(DEFAULT_APPEARANCE);
+    expect(screen.getByRole('slider', { name: '正文字号' })).toHaveAttribute('aria-disabled', 'false');
+    expect(screen.getByRole('radio', { name: '陶土' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('region', { name: '实时预览' })).not.toHaveTextContent('预览暂不可用');
+    expect(toastActions.success).toHaveBeenCalledWith('默认外观已保存', PREFERENCE_SUCCESS_TOAST_OPTIONS);
+    expect(screen.queryByText('外观偏好已保存')).not.toBeInTheDocument();
   });
 });
 

@@ -15,6 +15,10 @@ const themeActions = vi.hoisted(() => ({
   getCurrentTheme: vi.fn(),
   setTheme: vi.fn(),
 }));
+const appearanceActions = vi.hoisted(() => ({
+  getAppearancePreferences: vi.fn(),
+  setAppearancePreferences: vi.fn(),
+}));
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => <a {...props}>{children}</a>,
@@ -32,6 +36,10 @@ vi.mock('@/actions/rule', async (importOriginal) => ({
   ...ruleActions,
 }));
 vi.mock('@/actions/theme', () => themeActions);
+vi.mock('@/actions/appearance', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/actions/appearance')>()),
+  ...appearanceActions,
+}));
 
 import SettingsShell from '@/components/settings/settings-shell';
 
@@ -44,6 +52,15 @@ beforeEach(() => {
   });
   themeActions.getCurrentTheme.mockReset().mockResolvedValue({ local: 'system', system: 'system' });
   themeActions.setTheme.mockReset().mockResolvedValue(undefined);
+  const appearance = {
+    version: 1,
+    accent: 'terracotta',
+    highContrast: false,
+    bodyFontSizePx: 17,
+    density: 'default',
+  } as const;
+  appearanceActions.getAppearancePreferences.mockReset().mockReturnValue(appearance);
+  appearanceActions.setAppearancePreferences.mockReset().mockImplementation((next) => next);
 });
 
 test('does not present a fixed timestamp as the settings save result', async () => {
@@ -61,7 +78,7 @@ test('keeps Reading navigation visible without mounting information management',
   const appearanceButton = within(settingsNavigation).getByRole('button', { name: '外观' });
   const readingButton = within(settingsNavigation).getByRole('button', { name: '阅读' });
   expect(within(settingsNavigation).getAllByRole('button')).toHaveLength(9);
-  expect(screen.queryByRole('heading', { level: 3, name: '阅读' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('heading', { level: 2, name: '阅读' })).not.toBeInTheDocument();
   expect(savedSearchActions.listSavedSearches).not.toHaveBeenCalled();
   expect(tagActions.listTags).not.toHaveBeenCalled();
   expect(ruleActions.listRules).not.toHaveBeenCalled();
@@ -69,7 +86,7 @@ test('keeps Reading navigation visible without mounting information management',
   await user.click(readingButton);
 
   expect(readingButton).toHaveAttribute('aria-current', 'page');
-  const readingCard = screen.getByRole('heading', { level: 3, name: '阅读' }).closest('article');
+  const readingCard = screen.getByRole('heading', { level: 2, name: '阅读' }).closest('article');
   expect(readingCard).not.toBeNull();
   expect(within(readingCard as HTMLElement).getByText('正在设计中')).toBeInTheDocument();
   expect(within(readingCard as HTMLElement).getByText('即将上线')).toBeInTheDocument();
@@ -82,10 +99,24 @@ test('keeps Reading navigation visible without mounting information management',
   expect(screen.queryByRole('button', { hidden: true, name: '评估历史' })).not.toBeInTheDocument();
 
   await user.click(appearanceButton);
-  expect(screen.queryByRole('heading', { level: 3, name: '阅读' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('heading', { level: 2, name: '阅读' })).not.toBeInTheDocument();
   await user.click(readingButton);
-  expect(screen.getByRole('heading', { level: 3, name: '阅读' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { level: 2, name: '阅读' })).toBeInTheDocument();
   expect(savedSearchActions.listSavedSearches).not.toHaveBeenCalled();
   expect(tagActions.listTags).not.toHaveBeenCalled();
   expect(ruleActions.listRules).not.toHaveBeenCalled();
+});
+
+test('widens only the Appearance content for the responsive preview column', async () => {
+  const user = userEvent.setup();
+  render(<SettingsShell />);
+
+  await screen.findByRole('slider', { name: '正文字号' });
+  const content = screen.getByTestId('settings-content-body');
+  expect(content).toHaveClass('max-w-5xl');
+
+  await user.click(within(screen.getByRole('navigation')).getByRole('button', { name: '阅读' }));
+
+  expect(content).toHaveClass('max-w-3xl');
+  expect(content).not.toHaveClass('max-w-5xl');
 });

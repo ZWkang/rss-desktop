@@ -177,6 +177,7 @@ import { OpmlActionError } from '@/actions/opml';
 import { ReadingActionError } from '@/actions/reading';
 import { ReadingDataActionError } from '@/actions/reading-data';
 import FeedWorkspaceView, { readingProgress } from '@/components/feed-workspace';
+import { TooltipProvider } from '@/components/ui/tooltip';
 
 const defaultOpenSettings = vi.fn();
 
@@ -185,7 +186,11 @@ function FeedWorkspace(
     onOpenSettings?: () => void;
   },
 ): ReactElement {
-  return <FeedWorkspaceView {...props} onOpenSettings={props.onOpenSettings ?? defaultOpenSettings} />;
+  return (
+    <TooltipProvider>
+      <FeedWorkspaceView {...props} onOpenSettings={props.onOpenSettings ?? defaultOpenSettings} />
+    </TooltipProvider>
+  );
 }
 
 const FEED: Feed = {
@@ -849,6 +854,19 @@ describe('FeedWorkspace', () => {
     await user.click(screen.getByTestId('empty-add-feed'));
     expect(screen.getByRole('dialog', { name: '添加订阅' })).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: '网站或 Feed URL' })).toHaveFocus();
+  });
+
+  test('exposes an accessible tooltip for the theme action', async () => {
+    const user = userEvent.setup();
+    render(<FeedWorkspace initialFeeds={[]} initialStatus={{ status: 'ready' }} metadata={metadata} />);
+
+    const themeButton = screen.getByRole('button', { name: '切换主题' });
+    expect(themeButton.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    await user.hover(themeButton);
+
+    const tooltip = await screen.findByRole('tooltip');
+    expect(tooltip).toHaveTextContent('切换主题');
+    expect(themeButton).toHaveAttribute('aria-describedby', tooltip.id);
   });
 
   test('mounts near duplicates in the existing workspace and keeps member reading facts independent', async () => {

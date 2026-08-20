@@ -68,6 +68,36 @@ describe('theme actions', () => {
     expect(document.documentElement).toHaveClass('dark');
   });
 
+  test('rejects an invalid apply result without changing the last-confirmed theme', async () => {
+    localStorage.setItem(LOCAL_STORAGE_KEYS.THEME, 'light');
+    document.documentElement.style.colorScheme = 'light';
+    themeIpc.getCurrentThemeMode.mockResolvedValue('light');
+    themeIpc.setThemeMode.mockResolvedValueOnce('yes').mockResolvedValueOnce(false);
+
+    await expect(setTheme('dark')).rejects.toThrow('主题 IPC 返回无效结果，已恢复原主题');
+
+    expect(themeIpc.setThemeMode).toHaveBeenNthCalledWith(1, 'dark');
+    expect(themeIpc.setThemeMode).toHaveBeenNthCalledWith(2, 'light');
+    expect(localStorage.getItem(LOCAL_STORAGE_KEYS.THEME)).toBe('light');
+    expect(document.documentElement).not.toHaveClass('dark');
+    expect(document.documentElement.style.colorScheme).toBe('light');
+  });
+
+  test('reports both malformed apply and malformed compensation results', async () => {
+    localStorage.setItem(LOCAL_STORAGE_KEYS.THEME, 'light');
+    document.documentElement.style.colorScheme = 'light';
+    themeIpc.getCurrentThemeMode.mockResolvedValue('light');
+    themeIpc.setThemeMode.mockResolvedValueOnce('yes').mockResolvedValueOnce({ restored: false });
+
+    await expect(setTheme('dark')).rejects.toThrow('主题 IPC 返回无效结果，且无法恢复原主题');
+
+    expect(themeIpc.setThemeMode).toHaveBeenNthCalledWith(1, 'dark');
+    expect(themeIpc.setThemeMode).toHaveBeenNthCalledWith(2, 'light');
+    expect(localStorage.getItem(LOCAL_STORAGE_KEYS.THEME)).toBe('light');
+    expect(document.documentElement).not.toHaveClass('dark');
+    expect(document.documentElement.style.colorScheme).toBe('light');
+  });
+
   test('restores nativeTheme and the document when persistence fails after Electron applies the change', async () => {
     localStorage.setItem(LOCAL_STORAGE_KEYS.THEME, 'light');
     document.documentElement.style.colorScheme = 'light';
@@ -111,6 +141,28 @@ describe('theme actions', () => {
     expect(localStorage.getItem(LOCAL_STORAGE_KEYS.THEME)).toBe('light');
   });
 
+  test('reports an invalid compensation result without changing the last-confirmed theme', async () => {
+    localStorage.setItem(LOCAL_STORAGE_KEYS.THEME, 'light');
+    document.documentElement.style.colorScheme = 'light';
+    themeIpc.getCurrentThemeMode.mockResolvedValue('light');
+    themeIpc.setThemeMode.mockResolvedValueOnce(true).mockResolvedValueOnce('restored');
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('quota exceeded');
+    });
+
+    try {
+      await expect(setTheme('dark')).rejects.toThrow('保存主题偏好失败，且无法恢复原主题：quota exceeded；恢复失败：');
+    } finally {
+      setItem.mockRestore();
+    }
+
+    expect(themeIpc.setThemeMode).toHaveBeenNthCalledWith(1, 'dark');
+    expect(themeIpc.setThemeMode).toHaveBeenNthCalledWith(2, 'light');
+    expect(localStorage.getItem(LOCAL_STORAGE_KEYS.THEME)).toBe('light');
+    expect(document.documentElement).not.toHaveClass('dark');
+    expect(document.documentElement.style.colorScheme).toBe('light');
+  });
+
   test('restores system mode when no preference exists', async () => {
     themeIpc.setThemeMode.mockResolvedValue(true);
 
@@ -128,6 +180,22 @@ describe('theme actions', () => {
 
     await toggleTheme();
 
+    expect(localStorage.getItem(LOCAL_STORAGE_KEYS.THEME)).toBe('light');
+    expect(document.documentElement).not.toHaveClass('dark');
+    expect(document.documentElement.style.colorScheme).toBe('light');
+  });
+
+  test('rejects an invalid toggle result without changing the last-confirmed theme', async () => {
+    localStorage.setItem(LOCAL_STORAGE_KEYS.THEME, 'light');
+    document.documentElement.style.colorScheme = 'light';
+    themeIpc.getCurrentThemeMode.mockResolvedValue('light');
+    themeIpc.toggleThemeMode.mockResolvedValue({ isDark: true });
+    themeIpc.setThemeMode.mockResolvedValue(false);
+
+    await expect(toggleTheme()).rejects.toThrow('主题 IPC 返回无效结果，已恢复原主题');
+
+    expect(themeIpc.toggleThemeMode).toHaveBeenCalledTimes(1);
+    expect(themeIpc.setThemeMode).toHaveBeenCalledWith('light');
     expect(localStorage.getItem(LOCAL_STORAGE_KEYS.THEME)).toBe('light');
     expect(document.documentElement).not.toHaveClass('dark');
     expect(document.documentElement.style.colorScheme).toBe('light');

@@ -3388,7 +3388,7 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
                     <Checkbox
                       aria-label={`选择 ${entry.title}`}
                       checked={isChecked}
-                      className="ml-4 mt-4 size-4 border-foreground/45 bg-background shadow-sm"
+                      className="entry-list-item-selection-control ml-4 size-4 border-foreground/45 bg-background shadow-sm"
                       onCheckedChange={() => props.onToggleEntrySelection(entry.id)}
                     />
                   ) : null}
@@ -3428,7 +3428,7 @@ function EntryListPane(props: EntryListPaneProps): ReactElement {
                       <Button
                         aria-busy={isPending || undefined}
                         aria-label={`条目 ${entry.title} 操作`}
-                        className="mr-2 mt-3"
+                        className="entry-list-item-action mr-2"
                         disabled={isPending}
                         size="icon-sm"
                         variant="ghost"

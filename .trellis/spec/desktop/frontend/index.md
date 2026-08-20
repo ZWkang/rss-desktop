@@ -10,7 +10,7 @@
 - [ ] 新数据在 action 或 loader 边界完成 schema 解析。
 - [ ] 页面没有不可用按钮或模拟结果。
 - [ ] `routeTree.gen.ts` 由插件生成，不手工修改。
-- [ ] 成功和信息类操作反馈使用右上角短暂 toast，支持手动关闭且不能长期占据内容区；错误反馈保持可见并保留请求上下文。
+- [ ] 成功和信息类操作反馈使用右上角短暂 toast，支持手动关闭且不能长期占据内容区；同一设置域的连续成功反馈复用稳定 toast ID 来替换上一条，不能堆叠到互相遮挡；错误反馈保持可见并保留请求上下文。
 
 ## 参考模式
 
@@ -19,6 +19,10 @@
 ## 主题偏好
 
 修改 Electron `nativeTheme`、Renderer 主题 action、设置页外观模式或 `.dark` token 前，读取[主题偏好一致性合同](./theme-preferences.md)。主题选择同时跨越 nativeTheme、localStorage 和根元素 DOM 状态，任一写入失败都必须显式暴露并保持三方尽可能一致。
+
+## Renderer 外观偏好
+
+修改强调色、高对比度、阅读正文字号、工作台密度或实时预览前，读取[Renderer 外观偏好一致性合同](./appearance-preferences.md)。四项偏好只属于 Renderer，但 storage、根 DOM、React 已确认状态、真实工作台与预览必须保持一致；写失败必须完整回滚 DOM。
 
 ## Dialog 生命周期与可访问性
 

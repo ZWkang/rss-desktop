@@ -109,7 +109,7 @@ test.describe.serial('packaged local application', () => {
     await page.getByRole('button', { name: '阅读' }).click();
     await expect(page.getByRole('heading', { level: 1, name: '阅读' })).toBeVisible();
     const readingCard = page.getByRole('article').filter({
-      has: page.getByRole('heading', { level: 3, name: '阅读' }),
+      has: page.getByRole('heading', { level: 2, name: '阅读' }),
     });
     await expect(readingCard).toBeVisible();
     await expect(readingCard.getByText('正在设计中')).toBeVisible();
@@ -235,7 +235,7 @@ test.describe.serial('packaged local application', () => {
     await page.getByRole('button', { name: '阅读' }).click();
     await expect(page.getByRole('heading', { level: 1, name: '阅读' })).toBeVisible();
     const readingCard = page.getByRole('article').filter({
-      has: page.getByRole('heading', { level: 3, name: '阅读' }),
+      has: page.getByRole('heading', { level: 2, name: '阅读' }),
     });
     await expect(readingCard).toBeVisible();
     await expect(readingCard.getByText('正在设计中')).toBeVisible();
@@ -285,6 +285,180 @@ test.describe.serial('packaged local application', () => {
     await assertControlledRevisionHistory();
     await assertControlledDuplicateGroups({ expectedReadCount: 2, expectedUnreadCount: 0 });
     expect(pageErrors).toEqual([]);
+  });
+});
+
+test.describe.serial('packaged appearance preferences', () => {
+  const appearancePageErrors: string[] = [];
+  let appearanceBrowser: Browser;
+  let appearanceApp: ChildProcess;
+  let appearancePage: Page;
+  let appearanceUserDataDirectory: string;
+
+  test.beforeAll(async () => {
+    appearanceUserDataDirectory = mkdtempSync(path.join(tmpdir(), 'agent-collab-appearance-e2e-'));
+    await seedControlledRevisionHistory(path.join(appearanceUserDataDirectory, 'agent-collab.sqlite'));
+    ({
+      browser: appearanceBrowser,
+      packagedApp: appearanceApp,
+      page: appearancePage,
+    } = await launchPackagedApp(appearanceUserDataDirectory));
+    appearancePage.on('pageerror', (error) => appearancePageErrors.push(error.message));
+  });
+
+  test.afterAll(async () => {
+    await closePackagedApp(appearanceBrowser, appearanceApp);
+    rmSync(appearanceUserDataDirectory, { recursive: true, force: true });
+  });
+
+  test('applies and restores confirmed values across preview and real workspace', async ({ browserName }, testInfo) => {
+    test.setTimeout(120_000);
+    expect(browserName).toBe('chromium');
+    await appearancePage.getByRole('button', { name: '设置' }).click();
+    await expect(appearancePage.getByRole('heading', { level: 1, name: '外观' })).toBeVisible();
+    const root = appearancePage.locator('html');
+    const preview = appearancePage.getByRole('region', { name: '实时预览' });
+    const slider = appearancePage.getByRole('slider', { name: '正文字号' });
+    const fontSizeRow = appearancePage.getByText('只调整文章阅读正文的基准字号。').locator('..').locator('..');
+    const fontSizeControl = appearancePage.locator('[data-slot="slider"]').locator('..');
+    await expect(preview).toHaveCSS('position', 'sticky');
+    await expect(fontSizeControl).toHaveCSS('width', '224px');
+
+    const originalViewport = await appearancePage.evaluate(() => ({ height: innerHeight, width: innerWidth }));
+    await appearancePage.setViewportSize({ height: Math.max(600, originalViewport.height), width: 920 });
+    await expect(preview).toHaveCSS('position', 'static');
+    const narrowRowBox = await fontSizeRow.boundingBox();
+    const narrowLabelBox = await fontSizeRow.locator(':scope > div').first().boundingBox();
+    const narrowControlBox = await fontSizeControl.boundingBox();
+    if (narrowRowBox === null || narrowLabelBox === null || narrowControlBox === null) {
+      throw new Error('Narrow appearance layout did not expose the font-size row geometry');
+    }
+    expect(narrowControlBox.width).toBe(224);
+    expect(narrowControlBox.x).toBeGreaterThan(narrowLabelBox.x + narrowLabelBox.width);
+    expect(narrowControlBox.x + narrowControlBox.width).toBeLessThanOrEqual(narrowRowBox.x + narrowRowBox.width);
+    await appearancePage.screenshot({
+      path: testInfo.outputPath('appearance-narrow-font-size-control.png'),
+      fullPage: true,
+    });
+    await appearancePage.setViewportSize(originalViewport);
+    await expect(preview).toHaveCSS('position', 'sticky');
+
+    await appearancePage.getByRole('button', { name: '浅色' }).click();
+    await appearancePage.getByRole('radio', { name: '冷蓝' }).click();
+    await expect(root).toHaveAttribute('data-accent', 'cool-blue');
+    expect(await rootAppearanceTokens(appearancePage)).toMatchObject({
+      primary: '#365e91',
+      primaryForeground: '#fff',
+      ring: '#365e91',
+    });
+    await expect(preview.getByText('强调链接')).toHaveCSS('color', 'rgb(54, 94, 145)');
+    await dismissToasts(appearancePage);
+    await appearancePage.screenshot({
+      path: testInfo.outputPath('appearance-light-normal-17-default.png'),
+      fullPage: true,
+    });
+
+    await appearancePage.getByRole('switch', { name: '高对比度' }).click();
+    await expect(root).toHaveAttribute('data-high-contrast', 'true');
+    expect(await rootAppearanceTokens(appearancePage)).toMatchObject({
+      border: '#8a857d',
+      card: '#e8e1d6',
+      input: '#8a857d',
+      mutedForeground: '#4f4d48',
+      primary: '#365e91',
+    });
+
+    await slider.focus();
+    await slider.press('Home');
+    await expect(slider).toHaveAttribute('aria-valuenow', '14');
+    await appearancePage.getByRole('radio', { name: '紧凑' }).click();
+    await expect(root).toHaveAttribute('data-density', 'compact');
+    await expect(preview.locator('.appearance-preview-body')).toHaveCSS('font-size', '14px');
+    await expect(preview.locator('.appearance-preview-list-row').first()).toHaveCSS('padding-top', '12px');
+    await appearancePage.screenshot({
+      path: testInfo.outputPath('appearance-light-high-14-compact.png'),
+      fullPage: true,
+    });
+
+    const sliderRoot = appearancePage.locator('[data-slot="slider"]');
+    const sliderBox = await sliderRoot.boundingBox();
+    const thumbBox = await slider.boundingBox();
+    if (sliderBox === null || thumbBox === null) throw new Error('Appearance slider did not expose draggable geometry');
+    await appearancePage.mouse.move(thumbBox.x + thumbBox.width / 2, thumbBox.y + thumbBox.height / 2);
+    await appearancePage.mouse.down();
+    await appearancePage.mouse.move(sliderBox.x + sliderBox.width - 1, sliderBox.y + sliderBox.height / 2);
+    await appearancePage.mouse.up();
+    await expect(slider).toHaveAttribute('aria-valuenow', '24');
+    await appearancePage.getByRole('radio', { name: '默认' }).click();
+    await expect(preview.locator('.appearance-preview-body')).toHaveCSS('font-size', '24px');
+    await expect(preview.locator('.appearance-preview-list-row').first()).toHaveCSS('padding-top', '16px');
+    await appearancePage.screenshot({
+      path: testInfo.outputPath('appearance-light-high-24-default.png'),
+      fullPage: true,
+    });
+
+    await appearancePage.getByRole('radio', { name: '宽松' }).click();
+    await expect(preview.locator('.appearance-preview-list-row').first()).toHaveCSS('padding-top', '20px');
+    await appearancePage.getByRole('button', { name: '深色' }).click();
+    await expect(root).toHaveClass(/dark/);
+    expect(await rootAppearanceTokens(appearancePage)).toMatchObject({
+      border: '#777066',
+      card: '#2c2925',
+      input: '#777066',
+      mutedForeground: '#cfc8bc',
+      primary: '#84a9d8',
+      primaryForeground: '#101820',
+      ring: '#84a9d8',
+    });
+    await dismissToasts(appearancePage);
+    await appearancePage.screenshot({
+      path: testInfo.outputPath('appearance-dark-high-24-relaxed.png'),
+      fullPage: true,
+    });
+
+    await appearancePage.getByRole('link', { name: '返回主页' }).click();
+    const entry = appearancePage
+      .getByTestId('entries-pane')
+      .getByRole('button', { name: /^阅读条目 / })
+      .first();
+    await expect(entry).toBeVisible({ timeout: 15_000 });
+    await entry.click();
+    await expect(appearancePage.locator('.entry-article')).toBeVisible({ timeout: 30_000 });
+    await expect(appearancePage.locator('.entry-article')).toHaveCSS('font-size', '24px');
+    await expect(entry).toHaveCSS('padding-top', '20px');
+    await expect(appearancePage.locator('.reader-content-card')).toHaveCSS('padding-top', '60px');
+    await expect(appearancePage.locator('.reader-content-card')).toHaveCSS('padding-bottom', '120px');
+    const workspaceColumns = await Promise.all([
+      appearancePage.getByTestId('app-sidebar').boundingBox(),
+      appearancePage.getByTestId('entries-pane').boundingBox(),
+      appearancePage.getByTestId('article-pane').boundingBox(),
+    ]);
+    expect(workspaceColumns.map((box) => box?.width)).toEqual([260, 400, 520]);
+
+    await closePackagedApp(appearanceBrowser, appearanceApp);
+    ({
+      browser: appearanceBrowser,
+      packagedApp: appearanceApp,
+      page: appearancePage,
+    } = await launchPackagedApp(appearanceUserDataDirectory));
+    appearancePage.on('pageerror', (error) => appearancePageErrors.push(error.message));
+    const restoredRoot = appearancePage.locator('html');
+    await expect(restoredRoot).toHaveAttribute('data-accent', 'cool-blue');
+    await expect(restoredRoot).toHaveAttribute('data-high-contrast', 'true');
+    await expect(restoredRoot).toHaveAttribute('data-density', 'relaxed');
+    await expect(restoredRoot).toHaveClass(/dark/);
+    expect(await restoredRoot.evaluate((element) => element.style.getPropertyValue('--reader-font-size'))).toBe('24px');
+    expect(await rootAppearanceTokens(appearancePage)).toMatchObject({
+      border: '#777066',
+      primary: '#84a9d8',
+      primaryForeground: '#101820',
+      ring: '#84a9d8',
+    });
+    await appearancePage.getByRole('button', { name: /^全部来源 \d+$/ }).click();
+    const sourceRow = appearancePage.locator('.source-list-item').first();
+    await expect(sourceRow).toBeVisible();
+    await expect(sourceRow).toHaveCSS('padding-top', '20px');
+    expect(appearancePageErrors).toEqual([]);
   });
 });
 
@@ -358,6 +532,36 @@ async function assertControlledDuplicateGroups(options: {
   await expect(members.getByText(CONTROLLED_DUPLICATE_FEED_TITLE, { exact: false }).first()).toBeVisible();
   await expect(members.getByText(/^正文摘要 /)).toHaveCount(2);
   await expect(members.getByText('匹配分数 100%', { exact: false })).toHaveCount(2);
+}
+
+async function rootAppearanceTokens(targetPage: Page): Promise<{
+  border: string;
+  card: string;
+  input: string;
+  mutedForeground: string;
+  primary: string;
+  primaryForeground: string;
+  ring: string;
+}> {
+  return targetPage.locator('html').evaluate((element) => {
+    const style = getComputedStyle(element);
+    return {
+      border: style.getPropertyValue('--border').trim(),
+      card: style.getPropertyValue('--card').trim(),
+      input: style.getPropertyValue('--input').trim(),
+      mutedForeground: style.getPropertyValue('--muted-foreground').trim(),
+      primary: style.getPropertyValue('--primary').trim(),
+      primaryForeground: style.getPropertyValue('--primary-foreground').trim(),
+      ring: style.getPropertyValue('--ring').trim(),
+    };
+  });
+}
+
+async function dismissToasts(targetPage: Page): Promise<void> {
+  const closeButtons = targetPage.locator('[data-sonner-toast]').getByRole('button', { name: '关闭提醒' });
+  const count = await closeButtons.count();
+  for (let index = count - 1; index >= 0; index -= 1) await closeButtons.nth(index).click();
+  await expect(targetPage.locator('[data-sonner-toast]')).toHaveCount(0);
 }
 
 async function launchPackagedApp(userDataPath: string): Promise<{

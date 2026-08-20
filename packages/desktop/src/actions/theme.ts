@@ -1,6 +1,6 @@
 import { LOCAL_STORAGE_KEYS } from '@/constants';
 import { ipc } from '@/ipc/manager';
-import { themeModeSchema } from '@/ipc/theme/schemas';
+import { themeBooleanResultSchema, themeModeSchema } from '@/ipc/theme/schemas';
 import type { ThemeMode } from '@/types/theme-mode';
 
 export type ThemePreferences = {
@@ -27,7 +27,7 @@ export async function setTheme(newTheme: ThemeMode): Promise<void> {
 
 export async function toggleTheme(): Promise<void> {
   const previousTheme = themeModeSchema.parse(await ipc.client.theme.getCurrentThemeMode());
-  const isDarkMode = await ipc.client.theme.toggleThemeMode();
+  const isDarkMode = await parseAppliedThemeResult(await ipc.client.theme.toggleThemeMode(), previousTheme);
   await persistAppliedTheme(isDarkMode ? 'dark' : 'light', previousTheme, isDarkMode);
 }
 
@@ -52,30 +52,42 @@ export function subscribeToSystemTheme(): () => void {
 async function applyAndPersistTheme(
   newTheme: ThemeMode,
   previousTheme: ThemeMode,
-  applyTheme: () => Promise<boolean>,
+  applyTheme: () => Promise<unknown>,
 ): Promise<void> {
-  const isDarkMode = await applyTheme();
+  const isDarkMode = await parseAppliedThemeResult(await applyTheme(), previousTheme);
   await persistAppliedTheme(newTheme, previousTheme, isDarkMode);
+}
+
+async function parseAppliedThemeResult(result: unknown, previousTheme: ThemeMode): Promise<boolean> {
+  try {
+    return themeBooleanResultSchema.parse(result);
+  } catch (resultError: unknown) {
+    return restoreThemeAndThrow(previousTheme, resultError, '主题 IPC 返回无效结果');
+  }
 }
 
 async function persistAppliedTheme(newTheme: ThemeMode, previousTheme: ThemeMode, isDarkMode: boolean): Promise<void> {
   try {
     localStorage.setItem(LOCAL_STORAGE_KEYS.THEME, newTheme);
   } catch (storageError: unknown) {
-    try {
-      const restoredIsDarkMode = await ipc.client.theme.setThemeMode(previousTheme);
-      updateDocumentTheme(restoredIsDarkMode);
-    } catch (restoreError: unknown) {
-      throw new Error(
-        `保存主题偏好失败，且无法恢复原主题：${formatError(storageError)}；恢复失败：${formatError(restoreError)}`,
-        { cause: storageError },
-      );
-    }
-
-    throw new Error(`保存主题偏好失败，已恢复原主题：${formatError(storageError)}`, { cause: storageError });
+    return restoreThemeAndThrow(previousTheme, storageError, '保存主题偏好失败');
   }
 
   updateDocumentTheme(isDarkMode);
+}
+
+async function restoreThemeAndThrow(previousTheme: ThemeMode, primaryError: unknown, context: string): Promise<never> {
+  try {
+    const restoredIsDarkMode = themeBooleanResultSchema.parse(await ipc.client.theme.setThemeMode(previousTheme));
+    updateDocumentTheme(restoredIsDarkMode);
+  } catch (restoreError: unknown) {
+    throw new Error(
+      `${context}，且无法恢复原主题：${formatError(primaryError)}；恢复失败：${formatError(restoreError)}`,
+      { cause: primaryError },
+    );
+  }
+
+  throw new Error(`${context}，已恢复原主题：${formatError(primaryError)}`, { cause: primaryError });
 }
 
 function updateDocumentTheme(isDarkMode: boolean): void {

@@ -2,16 +2,18 @@ import { CheckCircle2Icon } from 'lucide-react';
 import type { ReactElement, ReactNode } from 'react';
 
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { cn } from '@/utils/tailwind';
 
 import type { SectionMeta } from './sections';
 
 export type SettingsContentProps = {
   meta: SectionMeta;
   savedAt?: string;
+  wide?: boolean;
   children: ReactNode;
 };
 
-export default function SettingsContent({ meta, savedAt, children }: SettingsContentProps): ReactElement {
+export default function SettingsContent({ meta, savedAt, wide = false, children }: SettingsContentProps): ReactElement {
   return (
     <section className="flex h-full flex-1 flex-col overflow-hidden bg-background">
       <header className="flex items-end gap-6 border-b border-border px-10 pt-9 pb-6">
@@ -19,7 +21,9 @@ export default function SettingsContent({ meta, savedAt, children }: SettingsCon
           <div className="font-mono text-[10.5px] tracking-[0.18em] text-muted-foreground uppercase">
             {meta.breadcrumb}
           </div>
-          <h1 className="mt-2 text-3xl leading-[1.05] font-semibold tracking-tight text-foreground">{meta.title}</h1>
+          <h1 className="mt-2 text-balance text-3xl leading-[1.05] font-semibold tracking-tight text-foreground">
+            {meta.title}
+          </h1>
           <p className="mt-2 max-w-[58ch] text-[13.5px] leading-relaxed text-muted-foreground">{meta.description}</p>
         </div>
         {savedAt ? (
@@ -37,7 +41,12 @@ export default function SettingsContent({ meta, savedAt, children }: SettingsCon
       </header>
 
       <ScrollArea className="min-h-0 flex-1" type="auto">
-        <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-10 py-8">{children}</div>
+        <div
+          className={cn('mx-auto flex w-full flex-col gap-6 px-10 py-8', wide ? 'max-w-5xl' : 'max-w-3xl')}
+          data-testid="settings-content-body"
+        >
+          {children}
+        </div>
       </ScrollArea>
     </section>
   );
