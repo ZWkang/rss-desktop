@@ -1,0 +1,7 @@
+{"file":".trellis/spec/shared/index.md","reason":"遵循共享包边界、失败显式暴露、质量门和跨层 Feed 闭环。"}
+{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"遵循公网仓库、提交身份、本机路径与任务文件卫生门禁。"}
+{"file":".trellis/spec/desktop/index.md","reason":"遵循 Desktop Renderer、三栏阅读工作台、摘要安全与真实打包边界。"}
+{"file":".trellis/spec/desktop/frontend/index.md","reason":"遵循 Desktop 前端开发入口、滚动容器、技能路由和质量检查。"}
+{"file":".trellis/spec/desktop/frontend/appearance-preferences.md","reason":"保持工作台密度 token 的既有所有权和消费者集合。"}
+{"file":".trellis/spec/guides/code-reuse-thinking-guide.md","reason":"复用现有 entry-content 边界，避免平行摘要清洗实现。"}
+{"file":".trellis/tasks/08-20-reading-entry-summary-display/research/repository-evidence.md","reason":"使用当前源码、运行数据与 Git 历史证据约束最小修复。"}

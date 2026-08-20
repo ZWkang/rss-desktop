@@ -1,0 +1,6 @@
+{"file":".trellis/spec/shared/index.md","reason":"检查共享质量门、错误策略和包边界。"}
+{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"检查任务文件、源码、提交身份和历史卫生。"}
+{"file":".trellis/spec/desktop/index.md","reason":"检查三栏阅读布局、Renderer 安全、密度与真实 E2E。"}
+{"file":".trellis/spec/desktop/frontend/index.md","reason":"检查前端技能路由、可访问性、滚动与包级质量门。"}
+{"file":".trellis/spec/desktop/frontend/appearance-preferences.md","reason":"检查工作台密度变量没有扩散或破坏既有消费者合同。"}
+{"file":".trellis/tasks/08-20-reading-entry-summary-display/research/repository-evidence.md","reason":"对照真实 HTML summary、截断来源与 Git 历史检查实现。"}
