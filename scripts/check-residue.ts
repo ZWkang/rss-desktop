@@ -58,14 +58,18 @@ const residueRules: readonly ResidueRule[] = [
   },
 ] as const;
 
-export function findResidueInText(relativePath: string, content: string): ResidueFinding[] {
+const privacyResidueRules = residueRules.filter(
+  (rule) => rule.name === 'non-public-email' || rule.name === 'absolute-user-path',
+);
+
+function findResidueWithRules(relativePath: string, content: string, rules: readonly ResidueRule[]): ResidueFinding[] {
   if (allowedDefinitionFiles.has(relativePath)) {
     return [];
   }
 
   const findings: ResidueFinding[] = [];
 
-  for (const rule of residueRules) {
+  for (const rule of rules) {
     const pattern = new RegExp(rule.pattern.source, rule.pattern.flags);
     for (const match of content.matchAll(pattern)) {
       const matchIndex = match.index;
@@ -89,6 +93,10 @@ export function findResidueInText(relativePath: string, content: string): Residu
   }
 
   return findings;
+}
+
+export function findResidueInText(relativePath: string, content: string): ResidueFinding[] {
+  return findResidueWithRules(relativePath, content, residueRules);
 }
 
 function runGit(rootDirectory: string, arguments_: string[], allowedStatuses: readonly number[] = [0]): string {
@@ -272,7 +280,27 @@ function scanGitCommitMetadata(rootDirectory: string): ResidueFinding[] {
   return findings;
 }
 
-function scanGitCommitContent(rootDirectory: string): ResidueFinding[] {
+function appendGitHistoryContentFindings(outputLine: string, findings: ResidueFinding[]): void {
+  const match = outputLine.match(/^([0-9a-f]{40,64}):(.+?):([0-9]+):(.*)$/u);
+  if (match === null) {
+    return;
+  }
+
+  const [, commit, relativePath, lineText, content] = match;
+  if (commit === undefined || relativePath === undefined || lineText === undefined || content === undefined) {
+    throw new Error('Unable to parse Git history content while checking public repository hygiene.');
+  }
+
+  for (const finding of findPrivacyResidueInText(relativePath, content)) {
+    findings.push({
+      ...finding,
+      file: `${commit}:${relativePath}`,
+      line: Number(lineText),
+    });
+  }
+}
+
+async function scanGitCommitContent(rootDirectory: string): Promise<ResidueFinding[]> {
   const commits = runGit(rootDirectory, ['rev-list', '--branches', '--tags'])
     .split('\n')
     .filter((commit) => commit.length > 0);
@@ -281,58 +309,74 @@ function scanGitCommitContent(rootDirectory: string): ResidueFinding[] {
     return [];
   }
 
-  const grepOutput = runGit(
-    rootDirectory,
-    [
-      'grep',
-      '-n',
-      '-I',
-      '-E',
-      '-e',
-      '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}',
-      '-e',
-      '/Users/|/home/|[A-Za-z]:[\\\\/]+Users[\\\\/]',
-      ...commits,
-    ],
-    [0, 1],
-  );
+  let child: ReturnType<typeof Bun.spawn>;
+  try {
+    child = Bun.spawn(
+      [
+        'git',
+        'grep',
+        '-n',
+        '-I',
+        '-E',
+        '-e',
+        '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}',
+        '-e',
+        '/Users/|/home/|[A-Za-z]:[\\\\/]+Users[\\\\/]',
+        ...commits,
+      ],
+      {
+        cwd: rootDirectory,
+        stdin: 'ignore',
+        stdout: 'pipe',
+        stderr: 'pipe',
+      },
+    );
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'git grep failed to start';
+    throw new Error(`Unable to inspect repository: ${message}`);
+  }
+
   const findings: ResidueFinding[] = [];
+  const decoder = new TextDecoder();
+  const stderrPromise = new Response(child.stderr).text();
+  let pendingOutput = '';
 
-  for (const outputLine of grepOutput.split('\n')) {
-    const match = outputLine.match(/^([0-9a-f]{40,64}):(.+?):([0-9]+):(.*)$/u);
-    if (match === null) {
-      continue;
-    }
+  try {
+    for await (const chunk of child.stdout) {
+      pendingOutput += decoder.decode(chunk, { stream: true });
+      const lines = pendingOutput.split('\n');
+      pendingOutput = lines.pop() ?? '';
 
-    const [, commit, relativePath, lineText, content] = match;
-    if (commit === undefined || relativePath === undefined || lineText === undefined || content === undefined) {
-      throw new Error('Unable to parse Git history content while checking public repository hygiene.');
-    }
-
-    for (const finding of findResidueInText(relativePath, content)) {
-      if (finding.rule !== 'non-public-email' && finding.rule !== 'absolute-user-path') {
-        continue;
+      for (const outputLine of lines) {
+        appendGitHistoryContentFindings(outputLine, findings);
       }
-
-      findings.push({
-        ...finding,
-        file: `${commit}:${relativePath}`,
-        line: Number(lineText),
-      });
     }
+    pendingOutput += decoder.decode();
+  } catch (error) {
+    child.kill();
+    await child.exited;
+    throw error instanceof Error ? error : new Error('Unable to parse Git history content.');
+  }
+
+  const [status, stderr] = await Promise.all([child.exited, stderrPromise]);
+  if (status !== 0 && status !== 1) {
+    const message = stderr.trim() || 'git grep failed without stderr output';
+    throw new Error(`Unable to inspect repository: ${message}`);
+  }
+
+  if (pendingOutput.length > 0) {
+    appendGitHistoryContentFindings(pendingOutput, findings);
   }
 
   return findings;
 }
 
-export function scanGitHistory(rootDirectory: string): ResidueFinding[] {
-  return [...scanGitCommitMetadata(rootDirectory), ...scanGitCommitContent(rootDirectory)];
+export async function scanGitHistory(rootDirectory: string): Promise<ResidueFinding[]> {
+  return [...scanGitCommitMetadata(rootDirectory), ...(await scanGitCommitContent(rootDirectory))];
 }
 
 function findPrivacyResidueInText(relativePath: string, content: string): ResidueFinding[] {
-  return findResidueInText(relativePath, content).filter(
-    (finding) => finding.rule === 'non-public-email' || finding.rule === 'absolute-user-path',
-  );
+  return findResidueWithRules(relativePath, content, privacyResidueRules);
 }
 
 async function scanCommitMessageFile(messageFile: string): Promise<ResidueFinding[]> {
@@ -357,7 +401,7 @@ async function checkRepository(): Promise<void> {
   const findings = [
     ...(await scanRepository(rootDirectory)),
     ...scanGitIdentity(rootDirectory),
-    ...scanGitHistory(rootDirectory),
+    ...(await scanGitHistory(rootDirectory)),
   ];
 
   if (findings.length === 0) {

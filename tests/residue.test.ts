@@ -348,7 +348,7 @@ describe('residue checker', () => {
       runGit(repositoryDirectory, ['add', 'private.md']);
       runGit(repositoryDirectory, ['commit', '--quiet', '-m', 'add private fixture for developer@private.invalid']);
 
-      const findings = scanGitHistory(repositoryDirectory);
+      const findings = await scanGitHistory(repositoryDirectory);
 
       expect(findings.map((finding) => finding.rule).sort()).toEqual([
         'absolute-user-path',
@@ -359,6 +359,27 @@ describe('residue checker', () => {
         'non-public-email',
       ]);
       expect(findings.every((finding) => finding.value === '<redacted>')).toBe(true);
+    } finally {
+      await rm(repositoryDirectory, { recursive: true, force: true });
+    }
+  });
+
+  test('streams Git history matches beyond the child-process buffer limit', async () => {
+    const repositoryDirectory = await mkdtemp(path.join(tmpdir(), 'agent-collab-large-git-history-'));
+
+    try {
+      runGit(repositoryDirectory, ['init', '--quiet']);
+      runGit(repositoryDirectory, ['config', '--local', 'user.name', 'zwkang']);
+      runGit(repositoryDirectory, ['config', '--local', 'user.email', APPROVED_GIT_EMAIL]);
+      await writeFile(
+        path.join(repositoryDirectory, 'allowed-emails.txt'),
+        `${'a'.repeat(1_100_000)}@example.com\n`,
+        'utf8',
+      );
+      runGit(repositoryDirectory, ['add', 'allowed-emails.txt']);
+      runGit(repositoryDirectory, ['commit', '--quiet', '-m', 'test: add large allowed history fixture']);
+
+      await expect(scanGitHistory(repositoryDirectory)).resolves.toEqual([]);
     } finally {
       await rm(repositoryDirectory, { recursive: true, force: true });
     }

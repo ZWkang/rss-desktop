@@ -12,7 +12,7 @@
 findResidueInText(relativePath: string, content: string): ResidueFinding[];
 scanRepository(rootDirectory: string): Promise<ResidueFinding[]>;
 scanGitIdentity(rootDirectory: string): ResidueFinding[];
-scanGitHistory(rootDirectory: string): ResidueFinding[];
+scanGitHistory(rootDirectory: string): Promise<ResidueFinding[]>;
 ```
 
 ```bash
@@ -32,6 +32,7 @@ bun scripts/ensure-trellis-public-hygiene-context.ts
 - Git identity：仓库本地 `user.name` / `user.email` 必须精确等于项目批准身份，不能依赖可能泄漏企业邮箱的全局配置。
 - 历史元数据：所有本地 branches/tags 的 author/committer name 与 email 必须精确等于项目批准身份。
 - 提交消息：与当前文件使用同一邮箱和用户目录规则；命中时只输出 commit、行号、规则名与 `<redacted>`。
+- 历史内容：`git grep` 输出必须被流式消费和逐行解析，不能受 child process 默认 stdout 缓冲上限影响；输出超过该阈值时仍要完成全部 branches/tags 扫描。
 - 路径：禁止 macOS、Linux、Windows 的真实用户目录绝对路径；使用 `<repo-root>`、`<ui-worktree-root>`、`<home>` 或运行时派生路径。
 - 输出：邮箱与用户目录命中只能输出文件/commit、行号、规则名和 `<redacted>`，禁止把原值复制到 CI、Trellis 记录或聊天。
 - `.mailmap` 只改变显示，不改变 commit object，不能作为隐私清理完成证据。
@@ -50,6 +51,7 @@ bun scripts/ensure-trellis-public-hygiene-context.ts
 | 历史 author/committer name 或 email 不符合批准身份 | `git-author-name` / `git-author-email` / `git-committer-name` / `git-committer-email` |
 | 历史提交消息包含非允许邮箱或真实用户目录 | 以 `commit:<hash>:message` 定位并脱敏失败 |
 | 历史文件包含非允许邮箱或真实用户目录 | 以 `commit:path:line` 定位并脱敏失败 |
+| 历史 grep 输出超过 child process 默认缓冲 | 流式完成扫描并按实际命中结果返回，不得以 `ENOBUFS` 中断 |
 | Git 枚举、配置或历史解析失败 | 抛出带操作上下文的错误，禁止按“无命中”通过 |
 | commit message 参数缺失、文件不可读或命中规则 | `commit-msg` 非零退出；原始路径和命中值不回显 |
 | `TASK_JSON_PATH` 越界、manifest 缺失或 JSONL 非法 | hook 非零退出且不部分写入另一个 manifest |
@@ -72,6 +74,7 @@ bun scripts/ensure-trellis-public-hygiene-context.ts
 - Unit：macOS/Linux/Windows 用户目录命中且脱敏；三个批准占位符通过。
 - Integration：临时 Git 仓库的非批准 local identity 失败，改为批准身份后通过。
 - Integration：临时 commit 的非批准 author/committer、隐私提交消息和用户目录内容分别产生稳定规则名。
+- Integration：临时 commit 产生超过 child process 默认缓冲的历史 grep 输出时仍完整扫描，允许值不形成误报。
 - Integration：无扩展名配置与 Trellis `.jsonl` 中的隐私值不能绕过扫描。
 - Integration：commit message CLI 覆盖允许消息、隐私命中、参数缺失和文件不可读；失败输出不得包含原始敏感值或消息文件路径。
 - Integration：task context 注入覆盖 exact-once、重复调用幂等、保留其他条目顺序、越界拒绝和非法 JSONL 不部分写入。
