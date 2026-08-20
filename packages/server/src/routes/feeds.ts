@@ -1,9 +1,14 @@
 import {
   createFeedRequestSchema,
   createFeedResponseSchema,
+  deleteFeedRequestSchema,
+  deleteFeedResponseSchema,
   feedEntriesQuerySchema,
+  feedDeletePreviewResponseSchema,
   refreshFeedResponseSchema,
   type CreateFeedResponse,
+  type DeleteFeedResponse,
+  type FeedDeletePreviewResponse,
   type FeedAlreadyExistsErrorResponse,
   type FeedEntriesResponse,
   type FeedListResponse,
@@ -46,6 +51,40 @@ export function createFeedRoutes(service: FeedService): Hono<AppBindings> {
   routes.get('/', (context) => {
     const response: FeedListResponse = { success: true, data: { feeds: service.listFeeds() } };
     return context.json(response);
+  });
+
+  routes.get('/:feedId/delete-preview', (context) => {
+    try {
+      const response: FeedDeletePreviewResponse = feedDeletePreviewResponseSchema.parse({
+        success: true,
+        data: service.previewFeedDeletion(context.req.param('feedId')),
+      });
+      return context.json(response);
+    } catch (error) {
+      return handleServiceError(context, error);
+    }
+  });
+
+  routes.delete('/:feedId', async (context) => {
+    let body: unknown;
+    try {
+      body = await context.req.json();
+    } catch {
+      return invalidRequest(context, 'Request body must be valid JSON');
+    }
+    const request = deleteFeedRequestSchema.safeParse(body);
+    if (!request.success) {
+      return invalidRequest(context, request.error.issues[0]?.message ?? 'Invalid Feed deletion request');
+    }
+    try {
+      const response: DeleteFeedResponse = deleteFeedResponseSchema.parse({
+        success: true,
+        data: service.deleteFeed(context.req.param('feedId'), request.data, { requestId: context.get('requestId') }),
+      });
+      return context.json(response);
+    } catch (error) {
+      return handleServiceError(context, error);
+    }
   });
 
   routes.post('/:feedId/refresh', async (context) => {
@@ -129,6 +168,9 @@ function statusFor(code: FeedServiceErrorCode): ContentfulStatusCode {
     case 'FEED_REDIRECT_BLOCKED':
       return 403;
     case 'FEED_ALREADY_EXISTS':
+    case 'FEED_DELETE_CONFIRMATION_MISMATCH':
+    case 'FEED_DELETE_PREVIEW_STALE':
+    case 'FEED_DELETE_IDEMPOTENCY_CONFLICT':
       return 409;
     case 'FEED_NOT_FOUND':
       return 404;

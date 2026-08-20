@@ -10,7 +10,7 @@ export function createRequestLogger(logger: Logger): MiddlewareHandler<AppBindin
     logger.info('request_completed', {
       requestId: context.get('requestId'),
       method: context.req.method,
-      path: new URL(context.req.url).pathname,
+      path: context.req.routePath,
       status: context.res.status,
       durationMs: Math.round(performance.now() - startedAt),
     });

@@ -6,18 +6,18 @@ import {
   agentMarkEntryUnreadInputSchema,
   agentMarkEntryUnreadResultSchema,
   agentRequestIdSchema,
-  agentToolErrorEnvelopeSchema,
   entryContentDetailResponseSchema,
   readingCountsResponseSchema,
   readingEntriesResponseSchema,
   readingEntryCommandResponseSchema,
-  type AgentToolErrorEnvelope,
   type EntryContentDetailResponse,
   type ReadingEntryCommandResponse,
 } from '@agent-collab/contracts';
 import { z } from 'zod';
 
 import { BusinessApiError, createBusinessApiClient, type BusinessApiClient } from './business-api-client';
+import { createFeed, deleteFeed } from './feed-handlers';
+import { invalidBusinessResponse, invalidInput, toolFailure } from './command-errors';
 import type { AgentCapabilityId, AgentCommandResultById, CommandExecutionContext, CommandExecutor } from './index';
 
 type AnyCommandResult = AgentCommandResultById[AgentCapabilityId];
@@ -65,6 +65,10 @@ export function createCommandExecutor(options: CommandExecutorOptions): CommandE
           resultSchema: agentMarkEntryUnreadResultSchema,
           requestId,
         });
+      case 'feed.create':
+        return createFeed(options.client, input, requestId);
+      case 'feed.delete':
+        return deleteFeed(options.client, input, requestId);
       default:
         return assertNever(id);
     }
@@ -207,38 +211,8 @@ function projectContent(detail: EntryContentDetailResponse['data']): unknown {
   };
 }
 
-function invalidInput(requestId: string): AgentToolErrorEnvelope {
-  return agentToolErrorEnvelopeSchema.parse({
-    success: false,
-    error: { version: 1, code: 'INVALID_REQUEST', message: 'The tool input is invalid', requestId },
-  });
-}
-
-function toolFailure(error: unknown, requestId: string): AgentToolErrorEnvelope {
-  if (error instanceof BusinessApiError) {
-    const correlatedError = error.requestId === requestId ? error : invalidResponse(requestId);
-    return agentToolErrorEnvelopeSchema.parse({
-      success: false,
-      error: {
-        version: 1,
-        code: correlatedError.code,
-        message: correlatedError.message,
-        requestId: correlatedError.requestId,
-      },
-    });
-  }
-  return agentToolErrorEnvelopeSchema.parse({
-    success: false,
-    error: { version: 1, code: 'INTERNAL_ERROR', message: 'The tool execution failed', requestId },
-  });
-}
-
 function invalidResponse(requestId: string): BusinessApiError {
-  return new BusinessApiError(
-    'BUSINESS_API_INVALID_RESPONSE',
-    requestId,
-    'The local business service returned an invalid response',
-  );
+  return invalidBusinessResponse(requestId);
 }
 
 function assertNever(value: never): never {

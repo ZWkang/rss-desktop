@@ -63,6 +63,7 @@
 - 每个 position/anchor HTTP success 都在生产路由边界解析共享 response schema；服务索引同步公开三个位置端点。
 - 新 Entry、默认 reading state 与 search projection 共用 FeedRepository transaction；Feed 标题变化时更新全部既有 projection，并校验更新行数等于该 Feed 的 Entry 数。projection insert/update/覆盖不一致必须整笔回滚，不能提交部分 Feed facts。
 - P3 `FeedRepository` 在构造边界接收有序的同步 transaction consumers；它们只在 Entry 分类、revision/current Entry、reading state 与 search projection 全部确认后、transaction commit 前运行，并获得同一 `Database`、`feedId` 和冻结的 `EntryChangeSet`。返回 Promise 或任一 consumer 失败都必须显式拒绝，并让 Feed metadata、validators 与全部 Entry 事实整笔回滚；后续任务不得改成 post-commit repair 或平行侵入 Entry insert/update。
+- `016_feed_deletion_receipts` 只持久化 request ID、Feed ID、删除文章数和时间。Feed 删除必须在同一 transaction 内校验 preview count、清理 `reading_scope_positions` 的 Feed scope、无外键搜索副本和相关 duplicate generation，再删除 Feed 并写回执；任一步失败全部回滚。
 - 搜索只对六个独立规范化列执行 `instr` 包含，包含 archived，并按 Entry createdAt/id 稳定分页。查询前严格验证全库 projection 与 reading state，坏 cursor 要先映射为 400；任何完整性错误返回 500，而不是 partial/empty success。搜索路径不得调用 fetch 或其他网络边界。
 - 阅读数据 export/preview/restore 不读取或写入搜索 projection，且不得调用网络。Entry 以生产 Feed URL normalization + sourceKey 匹配，Folder scope 以 path key 匹配；preview 只建立计划，restore 在一个真实 SQLite transaction 内重新建立计划并应用。文档中的 `false/null` 是权威清除值，文档外本地事实不变，无法匹配项显式报告但不创建 Feed/Folder/Entry。
 

@@ -103,11 +103,49 @@ export type FeedRepositoryOptions = {
   transactionConsumers?: readonly FeedWriteTransactionConsumer[];
 };
 
+export type FeedDeletionPreview = {
+  feed: Pick<Feed, 'id' | 'title' | 'url'>;
+  entryCount: number;
+};
+
+export type FeedDeletionReceipt = {
+  feedId: string;
+  deletedEntryCount: number;
+  deletedAtMs: number;
+};
+
+export type DeleteFeedInput = {
+  feedId: string;
+  confirmFeedId: string;
+  expectedEntryCount: number;
+  requestId: string;
+  deletedAtMs: number;
+};
+
+export type FeedDeletionRepositoryErrorCode =
+  | 'FEED_NOT_FOUND'
+  | 'FEED_DELETE_CONFIRMATION_MISMATCH'
+  | 'FEED_DELETE_PREVIEW_STALE'
+  | 'FEED_DELETE_IDEMPOTENCY_CONFLICT';
+
+export class FeedDeletionRepositoryError extends Error {
+  constructor(
+    readonly code: FeedDeletionRepositoryErrorCode,
+    message: string,
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
+    this.name = 'FeedDeletionRepositoryError';
+  }
+}
+
 export type FeedRepository = {
   createFeed: (feed: Feed, entries: Entry[], options: CreateFeedOptions) => FeedWriteResult;
   getFeed: (id: string) => Feed | null;
   getFeedFetchState: (id: string) => FeedFetchState | null;
   getFeedByUrl: (url: string) => Feed | null;
+  previewFeedDeletion: (feedId: string) => FeedDeletionPreview | null;
+  deleteFeed: (input: DeleteFeedInput) => FeedDeletionReceipt;
   listFeeds: () => Feed[];
   listAllEntries: (options: { limit: number; cursor?: string }) => EntryPage;
   listEntries: (feedId: string, options: { limit: number; cursor?: string }) => EntryPage;
@@ -340,6 +378,107 @@ export function createFeedRepository(
     },
   );
 
+  const deleteFeedTransaction = connection.transaction((input: DeleteFeedInput): FeedDeletionReceipt => {
+    const receipt = connection
+      .query<FeedDeletionReceiptRow, string>(
+        `SELECT feed_id, deleted_entry_count, deleted_at_ms
+         FROM feed_deletion_receipts WHERE request_id = ?`,
+      )
+      .get(input.requestId);
+    if (receipt !== null) {
+      if (receipt.feed_id !== input.feedId) {
+        throw new FeedDeletionRepositoryError(
+          'FEED_DELETE_IDEMPOTENCY_CONFLICT',
+          'The deletion request ID is already bound to a different Feed',
+        );
+      }
+      return mapFeedDeletionReceipt(receipt);
+    }
+    if (input.confirmFeedId !== input.feedId) {
+      throw new FeedDeletionRepositoryError(
+        'FEED_DELETE_CONFIRMATION_MISMATCH',
+        'The confirmed Feed ID does not match the deletion target',
+      );
+    }
+
+    const preview = selectFeedDeletionPreview(connection, input.feedId);
+    if (preview === null) {
+      throw new FeedDeletionRepositoryError('FEED_NOT_FOUND', 'The requested Feed does not exist');
+    }
+    if (preview.entryCount !== input.expectedEntryCount) {
+      throw new FeedDeletionRepositoryError(
+        'FEED_DELETE_PREVIEW_STALE',
+        'The Feed entry count changed after the deletion preview',
+      );
+    }
+
+    const entryIds = connection
+      .query<{ id: string }, string>('SELECT id FROM entries WHERE feed_id = ? ORDER BY id')
+      .all(input.feedId)
+      .map((row) => row.id);
+    const revisionIds = connection
+      .query<{ id: string }, string>(
+        `SELECT revisions.id
+         FROM entry_revisions AS revisions
+         JOIN entries ON entries.id = revisions.entry_id
+         WHERE entries.feed_id = ?
+         ORDER BY revisions.id`,
+      )
+      .all(input.feedId)
+      .map((row) => row.id);
+
+    connection
+      .query("DELETE FROM reading_scope_positions WHERE scope_kind = 'feed' AND scope_ref_id = ?")
+      .run(input.feedId);
+
+    const relatedGenerationIds = findRelatedDuplicateGenerationIds(connection, entryIds, revisionIds);
+    for (const generationId of relatedGenerationIds) {
+      connection
+        .query(
+          `UPDATE duplicate_group_state
+           SET active_generation_id = CASE WHEN active_generation_id = ? THEN NULL ELSE active_generation_id END,
+               last_failure_generation_id = CASE
+                 WHEN last_failure_generation_id = ? THEN NULL ELSE last_failure_generation_id
+               END
+           WHERE singleton_id = 1`,
+        )
+        .run(generationId, generationId);
+    }
+    const duplicateState = connection
+      .query(
+        `UPDATE duplicate_group_state
+         SET dirty = 1, dirty_at_ms = ?
+         WHERE singleton_id = 1`,
+      )
+      .run(input.deletedAtMs);
+    if (duplicateState.changes !== 1) throw new Error('Duplicate group state is missing');
+    for (const generationId of relatedGenerationIds) {
+      connection.query('DELETE FROM duplicate_group_generations WHERE id = ?').run(generationId);
+    }
+
+    for (const entryId of entryIds) {
+      connection.query('DELETE FROM entry_search_lexical_fts WHERE entry_id = ?').run(entryId);
+      connection.query('DELETE FROM entry_search_embedding_chunks WHERE entry_id = ?').run(entryId);
+      connection.query('DELETE FROM entry_search_index_documents WHERE entry_id = ?').run(entryId);
+    }
+    for (const revisionId of revisionIds) {
+      connection.query('DELETE FROM entry_duplicate_feature_bands WHERE entry_revision_id = ?').run(revisionId);
+    }
+
+    const deleted = connection.query('DELETE FROM feeds WHERE id = ?').run(input.feedId);
+    if (deleted.changes < 1) {
+      throw new FeedDeletionRepositoryError('FEED_NOT_FOUND', 'The requested Feed does not exist');
+    }
+    connection
+      .query(
+        `INSERT INTO feed_deletion_receipts (
+           request_id, feed_id, deleted_entry_count, deleted_at_ms
+         ) VALUES (?, ?, ?, ?)`,
+      )
+      .run(input.requestId, input.feedId, preview.entryCount, input.deletedAtMs);
+    return { feedId: input.feedId, deletedEntryCount: preview.entryCount, deletedAtMs: input.deletedAtMs };
+  });
+
   return {
     createFeed: (feed, entries, options) => createFeedTransaction(feed, entries, options),
     getFeed: (id) => selectFeed(connection, 'feeds.id = $value', id),
@@ -350,6 +489,8 @@ export function createFeedRepository(
         : { feed: mapFeedRow(row), validators: { etag: row.etag, lastModified: row.last_modified } };
     },
     getFeedByUrl: (url) => selectFeed(connection, 'feeds.url = $value', url),
+    previewFeedDeletion: (feedId) => selectFeedDeletionPreview(connection, feedId),
+    deleteFeed: (input) => deleteFeedTransaction(input),
     listFeeds: () =>
       connection
         .query<FeedRow, []>(`${FEED_SELECT} GROUP BY feeds.id ORDER BY feeds.created_at_ms DESC, feeds.id ASC`)
@@ -415,6 +556,98 @@ export function createFeedRepository(
       return requireFeed(connection, feedId);
     },
   };
+}
+
+type FeedDeletionReceiptRow = {
+  feed_id: string;
+  deleted_entry_count: number;
+  deleted_at_ms: number;
+};
+
+function mapFeedDeletionReceipt(row: FeedDeletionReceiptRow): FeedDeletionReceipt {
+  return {
+    feedId: row.feed_id,
+    deletedEntryCount: row.deleted_entry_count,
+    deletedAtMs: row.deleted_at_ms,
+  };
+}
+
+function selectFeedDeletionPreview(connection: Database, feedId: string): FeedDeletionPreview | null {
+  const row = connection
+    .query<{ id: string; title: string; url: string; entry_count: number }, string>(
+      `SELECT feeds.id, feeds.title, feeds.url, COUNT(entries.id) AS entry_count
+       FROM feeds
+       LEFT JOIN entries ON entries.feed_id = feeds.id
+       WHERE feeds.id = ?
+       GROUP BY feeds.id`,
+    )
+    .get(feedId);
+  return row === null
+    ? null
+    : {
+        feed: { id: row.id, title: row.title, url: row.url },
+        entryCount: row.entry_count,
+      };
+}
+
+function findRelatedDuplicateGenerationIds(
+  connection: Database,
+  entryIds: readonly string[],
+  revisionIds: readonly string[],
+): string[] {
+  if (entryIds.length === 0 && revisionIds.length === 0) return [];
+  const targetEntryIds = new Set(entryIds);
+  const targetRevisionIds = new Set(revisionIds);
+  const generations = connection
+    .query<{ id: string; input_manifest_json: string | null }, []>(
+      'SELECT id, input_manifest_json FROM duplicate_group_generations ORDER BY id',
+    )
+    .all();
+  const related = new Set<string>();
+  for (const generation of generations) {
+    if (generation.input_manifest_json !== null) {
+      const manifest = JSON.parse(generation.input_manifest_json) as unknown;
+      if (manifestReferencesTarget(manifest, targetEntryIds, targetRevisionIds)) related.add(generation.id);
+    }
+  }
+  for (const row of connection
+    .query<{ generation_id: string; entry_id: string; entry_revision_id: string }, []>(
+      'SELECT generation_id, entry_id, entry_revision_id FROM duplicate_group_members',
+    )
+    .all()) {
+    if (targetEntryIds.has(row.entry_id) || targetRevisionIds.has(row.entry_revision_id)) {
+      related.add(row.generation_id);
+    }
+  }
+  for (const row of connection
+    .query<{ generation_id: string; representative_revision_id: string }, []>(
+      'SELECT generation_id, representative_revision_id FROM duplicate_groups',
+    )
+    .all()) {
+    if (targetRevisionIds.has(row.representative_revision_id)) related.add(row.generation_id);
+  }
+  return [...related].sort(compareCodeUnits);
+}
+
+function manifestReferencesTarget(
+  manifest: unknown,
+  entryIds: ReadonlySet<string>,
+  revisionIds: ReadonlySet<string>,
+): boolean {
+  if (typeof manifest !== 'object' || manifest === null || !('features' in manifest)) return false;
+  const features = (manifest as { features?: unknown }).features;
+  if (!Array.isArray(features)) return false;
+  return features.some(
+    (feature) =>
+      typeof feature === 'object' &&
+      feature !== null &&
+      (('entryId' in feature && typeof feature.entryId === 'string' && entryIds.has(feature.entryId)) ||
+        ('revisionId' in feature && typeof feature.revisionId === 'string' && revisionIds.has(feature.revisionId))),
+  );
+}
+
+function compareCodeUnits(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
 }
 
 type MutableEntryChangeSet = {

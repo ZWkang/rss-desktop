@@ -91,9 +91,9 @@ bun run --filter @agent-collab/desktop test:e2e
 
 ### 2. Signatures
 
-- HTTP：`POST /api/feeds`、`GET /api/feeds`、`GET /api/feeds/:feedId`、`GET /api/feeds/:feedId/entries?limit=&cursor=`、`GET /api/entries?limit=&cursor=`、`POST /api/feeds/:feedId/refresh`、`GET /api/reading/entries`、`GET /api/reading/counts`、`GET /api/reading/scope-unread-count`、`POST /api/reading/entries/:entryId/commands`、`POST /api/reading/entries/batch-commands`、`POST /api/reading/scope-commands/preview`、`POST /api/reading/scope-commands`、`GET|PUT /api/reading/entries/:entryId/position`、`GET|PUT /api/reading/scope-position`、`GET /api/reading/anchor-window`、`GET /api/reading/search`。
+- HTTP：`POST /api/feeds`、`GET /api/feeds`、`GET /api/feeds/:feedId`、`GET /api/feeds/:feedId/delete-preview`、`DELETE /api/feeds/:feedId`、`GET /api/feeds/:feedId/entries?limit=&cursor=`、`GET /api/entries?limit=&cursor=`、`POST /api/feeds/:feedId/refresh`、`GET /api/reading/entries`、`GET /api/reading/counts`、`GET /api/reading/scope-unread-count`、`POST /api/reading/entries/:entryId/commands`、`POST /api/reading/entries/batch-commands`、`POST /api/reading/scope-commands/preview`、`POST /api/reading/scope-commands`、`GET|PUT /api/reading/entries/:entryId/position`、`GET|PUT /api/reading/scope-position`、`GET /api/reading/anchor-window`、`GET /api/reading/search`。
 - Desktop IPC：`feed.getLocalServiceStatus`、`feed.createFeed`、`feed.listFeeds`、`feed.getFeed`、`feed.listEntries`、`feed.listAllEntries`、`feed.refreshFeed`、`reading.listEntries`、`reading.searchEntries`、`reading.getCounts`、`reading.getScopeUnreadCount`、`reading.commandEntry`、`reading.commandBatch`、`reading.previewScopeCommand`、`reading.commandScope`、`reading.getEntryPosition`、`reading.saveEntryPosition`、`reading.getScopePosition`、`reading.saveScopePosition`、`reading.getAnchorWindow`。
-- SQLite：`feeds.url` 唯一，`entries(feed_id, source_key)` 唯一，`entries.feed_id` 外键指向 `feeds.id`；`entry_reading_states.entry_id` 与 Entry 一对一并级联删除。
+- SQLite：`feeds.url` 唯一，`entries(feed_id, source_key)` 唯一，`entries.feed_id` 外键指向 `feeds.id`；`entry_reading_states.entry_id` 与 Entry 一对一并级联删除。Feed 永久删除还要显式清理无 Feed 外键的范围位置、搜索副本与 duplicate generation，并以最小 `feed_deletion_receipts` 回执绑定 request ID。
 - Sidecar：`agent-collab-bun agent-collab-server.js`，以结构化 `sidecar-ready` 或 `sidecar-failure` stdout 事件报告生命周期。
 
 ### 3. Contracts
@@ -112,6 +112,7 @@ bun run --filter @agent-collab/desktop test:e2e
 | 初始目标或重定向目标受限 | `403 FEED_URL_BLOCKED` / `FEED_REDIRECT_BLOCKED` |
 | 已存在的规范化 Feed URL | `409 FEED_ALREADY_EXISTS`，包含 `existingFeedId` |
 | Feed 不存在 | `404 FEED_NOT_FOUND` |
+| Feed 删除确认 ID 不匹配、preview 文章数过期或 request ID 已绑定其他 Feed | `409 FEED_DELETE_CONFIRMATION_MISMATCH` / `FEED_DELETE_PREVIEW_STALE` / `FEED_DELETE_IDEMPOTENCY_CONFLICT`，事务零部分删除 |
 | 阅读范围、命令或游标非法 | `400 INVALID_REQUEST` |
 | 阅读命令目标 Entry 不存在 | `404 ENTRY_NOT_FOUND` |
 | Entry 缺少阅读状态行 | `500 INTERNAL_SERVER_ERROR`，保留 request id，不返回空页 |
@@ -130,8 +131,9 @@ bun run --filter @agent-collab/desktop test:e2e
 
 ### 6. Tests Required
 
-- Contracts：合法 Feed/Entry/生命周期/错误通过；非法 URL、枚举、时间戳和响应被拒绝。
-- Server：真实 HTTP fixture 覆盖重定向、超时、HTTP 状态、体积限制和地址策略；真实临时 SQLite 覆盖迁移幂等、事务回滚、唯一约束与重开查询。
+- Contracts：合法 Feed/Entry/生命周期/错误通过；非法 URL、枚举、时间戳和响应被拒绝；五项 Agent capability 的顺序、annotations、Feed add 与 delete preview/commit 判别输入保持严格。
+- Server：真实 HTTP fixture 覆盖重定向、超时、HTTP 状态、体积限制和地址策略；真实临时 SQLite 覆盖迁移幂等、事务回滚、唯一约束与重开查询。Feed 删除额外断言无外键搜索副本、Feed scope position、duplicate generation、receipt replay/conflict 和其他 Feed 隔离。
+- CLI/MCP：构建后 CLI 经 modern/legacy MCP 调用同一 command core；覆盖 Feed add、重复订阅、delete preview、精确 ID/count 确认、半套确认拒绝、同 request 回执与新 request not-found，并断言日志不出现 URL query、Feed ID 或 payload。
 - Desktop unit：action 再解析 IPC 数据；manager 覆盖缺失资源、启动超时、迁移失败和 ready 后异常退出；组件覆盖 Enter 提交、重复、无更新、上游失败、生命周期失败、无自动选中、命令失败重试及范围切换并发。
 - Package E2E：先 `package`，再从真实 `.app` / `app.asar` 启动，断言 resources 权限、无 Bun/Node PATH、真实公网 Feed、重复/刷新、完整关闭重开和无 renderer error。
 - 收尾：`bun run check`、`git diff --check`，并确认没有残留 Electron 或 sidecar 进程。
@@ -146,6 +148,9 @@ await fetch('http://127.0.0.1:8787/api/feeds');
 
 // 缺少随包 runtime 时静默改用用户环境。
 spawn('bun', ['agent-collab-server.js']);
+
+// 裸删 Feed 会被 duplicate RESTRICT 阻断，也会遗留无外键派生副本。
+connection.query('DELETE FROM feeds WHERE id = ?').run(feedId);
 ```
 
 #### Correct
@@ -156,6 +161,9 @@ const result = feedListActionResultSchema.parse(await ipc.client.feed.listFeeds(
 
 // 主进程只执行已验证的应用资源，并显式暴露缺失/退出状态。
 spawn(runtimePath, [entrypointPath], { env: productionSidecarEnv });
+
+// 永久删除只经 repository transaction：先核对 preview，再清理派生副本/引用并写幂等回执。
+feedRepository.deleteFeed({ feedId, expectedEntryCount, requestId, deletedAtMs });
 ```
 
 ## 场景：桌面文章正文与远程图片闭环

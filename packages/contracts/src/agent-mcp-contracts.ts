@@ -215,7 +215,34 @@ export const mcpSidecarFailureEventSchema = z
 
 export const mcpSidecarEventSchema = z.union([mcpSidecarReadyEventSchema, mcpSidecarFailureEventSchema]);
 
-export const agentCapabilityRiskSchema = z.enum(['read', 'reversible-write']);
+export const agentCapabilityRiskSchema = z.enum(['read', 'reversible-write', 'network-write', 'destructive-write']);
+
+export const agentCapabilityAnnotationsSchema = z
+  .object({
+    readOnlyHint: z.boolean(),
+    destructiveHint: z.boolean(),
+    idempotentHint: z.boolean(),
+    openWorldHint: z.boolean(),
+  })
+  .strict();
+
+const readAnnotationsSchema = z
+  .object({
+    readOnlyHint: z.literal(true),
+    destructiveHint: z.literal(false),
+    idempotentHint: z.literal(true),
+    openWorldHint: z.literal(false),
+  })
+  .strict();
+
+const reversibleWriteAnnotationsSchema = z
+  .object({
+    readOnlyHint: z.literal(false),
+    destructiveHint: z.literal(false),
+    idempotentHint: z.literal(true),
+    openWorldHint: z.literal(false),
+  })
+  .strict();
 
 const listUnreadDescriptorSchema = z
   .object({
@@ -225,6 +252,7 @@ const listUnreadDescriptorSchema = z
     title: z.string().trim().min(1),
     description: z.string().trim().min(1),
     risk: z.literal('read'),
+    annotations: readAnnotationsSchema,
     inputSchema: z.literal('agentListUnreadEntriesInputV1'),
     outputSchema: z.literal('agentListUnreadEntriesResultV1'),
   })
@@ -238,6 +266,7 @@ const markReadDescriptorSchema = z
     title: z.string().trim().min(1),
     description: z.string().trim().min(1),
     risk: z.literal('reversible-write'),
+    annotations: reversibleWriteAnnotationsSchema,
     inputSchema: z.literal('agentMarkEntryReadInputV1'),
     outputSchema: z.literal('agentMarkEntryReadResultV1'),
   })
@@ -251,8 +280,51 @@ const markUnreadDescriptorSchema = z
     title: z.string().trim().min(1),
     description: z.string().trim().min(1),
     risk: z.literal('reversible-write'),
+    annotations: reversibleWriteAnnotationsSchema,
     inputSchema: z.literal('agentMarkEntryUnreadInputV1'),
     outputSchema: z.literal('agentMarkEntryUnreadResultV1'),
+  })
+  .strict();
+
+const createFeedDescriptorSchema = z
+  .object({
+    version: z.literal(1),
+    id: z.literal('feed.create'),
+    toolName: z.literal('feed_create'),
+    title: z.string().trim().min(1),
+    description: z.string().trim().min(1),
+    risk: z.literal('network-write'),
+    annotations: z
+      .object({
+        readOnlyHint: z.literal(false),
+        destructiveHint: z.literal(false),
+        idempotentHint: z.literal(true),
+        openWorldHint: z.literal(true),
+      })
+      .strict(),
+    inputSchema: z.literal('agentCreateFeedInputV1'),
+    outputSchema: z.literal('agentCreateFeedResultV1'),
+  })
+  .strict();
+
+const deleteFeedDescriptorSchema = z
+  .object({
+    version: z.literal(1),
+    id: z.literal('feed.delete'),
+    toolName: z.literal('feed_delete'),
+    title: z.string().trim().min(1),
+    description: z.string().trim().min(1),
+    risk: z.literal('destructive-write'),
+    annotations: z
+      .object({
+        readOnlyHint: z.literal(false),
+        destructiveHint: z.literal(true),
+        idempotentHint: z.literal(true),
+        openWorldHint: z.literal(false),
+      })
+      .strict(),
+    inputSchema: z.literal('agentDeleteFeedInputV1'),
+    outputSchema: z.literal('agentDeleteFeedResultV1'),
   })
   .strict();
 
@@ -260,12 +332,16 @@ export const agentCapabilityDescriptorSchema = z.discriminatedUnion('id', [
   listUnreadDescriptorSchema,
   markReadDescriptorSchema,
   markUnreadDescriptorSchema,
+  createFeedDescriptorSchema,
+  deleteFeedDescriptorSchema,
 ]);
 
 export const agentCapabilityRegistrySchema = z.tuple([
   listUnreadDescriptorSchema,
   markReadDescriptorSchema,
   markUnreadDescriptorSchema,
+  createFeedDescriptorSchema,
+  deleteFeedDescriptorSchema,
 ]);
 
 export const AGENT_CAPABILITY_REGISTRY = Object.freeze(
@@ -277,6 +353,12 @@ export const AGENT_CAPABILITY_REGISTRY = Object.freeze(
       title: '列出未读条目',
       description: '按稳定游标列出未读 Entry，可选择读取已经持久化的当前正文。',
       risk: 'read',
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
       inputSchema: 'agentListUnreadEntriesInputV1',
       outputSchema: 'agentListUnreadEntriesResultV1',
     },
@@ -287,6 +369,12 @@ export const AGENT_CAPABILITY_REGISTRY = Object.freeze(
       title: '标记为已读',
       description: '把一个 Entry 标记为已读；重复调用保持幂等，可用未读操作撤销。',
       risk: 'reversible-write',
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
       inputSchema: 'agentMarkEntryReadInputV1',
       outputSchema: 'agentMarkEntryReadResultV1',
     },
@@ -297,8 +385,46 @@ export const AGENT_CAPABILITY_REGISTRY = Object.freeze(
       title: '标记为未读',
       description: '把一个 Entry 标记为未读；重复调用保持幂等，可用已读操作撤销。',
       risk: 'reversible-write',
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
       inputSchema: 'agentMarkEntryUnreadInputV1',
       outputSchema: 'agentMarkEntryUnreadResultV1',
+    },
+    {
+      version: 1,
+      id: 'feed.create',
+      toolName: 'feed_create',
+      title: '增加信源',
+      description: '抓取并订阅一个公开 HTTP(S) Feed，将真实 Feed 与 Entry 写入本地数据库。',
+      risk: 'network-write',
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: true,
+      },
+      inputSchema: 'agentCreateFeedInputV1',
+      outputSchema: 'agentCreateFeedResultV1',
+    },
+    {
+      version: 1,
+      id: 'feed.delete',
+      toolName: 'feed_delete',
+      title: '删除信源',
+      description: '预览或永久删除一个 Feed，以及它拥有的文章、阅读状态、正文、修订和派生数据。',
+      risk: 'destructive-write',
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+      inputSchema: 'agentDeleteFeedInputV1',
+      outputSchema: 'agentDeleteFeedResultV1',
     },
   ]),
 );
@@ -319,6 +445,17 @@ export const agentMarkEntryUnreadInputSchema = agentMarkEntryReadInputSchema;
 export const agentToolErrorCodeSchema = z.enum([
   'INVALID_REQUEST',
   'ENTRY_NOT_FOUND',
+  'FEED_ALREADY_EXISTS',
+  'FEED_URL_BLOCKED',
+  'FEED_REDIRECT_BLOCKED',
+  'FEED_FETCH_FAILED',
+  'FEED_HTTP_ERROR',
+  'FEED_FORMAT_UNSUPPORTED',
+  'FEED_PARSE_FAILED',
+  'FEED_NOT_FOUND',
+  'FEED_DELETE_CONFIRMATION_MISMATCH',
+  'FEED_DELETE_PREVIEW_STALE',
+  'FEED_DELETE_IDEMPOTENCY_CONFLICT',
   'BUSINESS_API_UNAVAILABLE',
   'BUSINESS_API_ERROR',
   'BUSINESS_API_INVALID_RESPONSE',
@@ -348,6 +485,7 @@ export type McpSidecarReadyEvent = z.infer<typeof mcpSidecarReadyEventSchema>;
 export type McpSidecarFailureEvent = z.infer<typeof mcpSidecarFailureEventSchema>;
 export type McpSidecarEvent = z.infer<typeof mcpSidecarEventSchema>;
 export type AgentCapabilityRisk = z.infer<typeof agentCapabilityRiskSchema>;
+export type AgentCapabilityAnnotations = z.infer<typeof agentCapabilityAnnotationsSchema>;
 export type AgentCapabilityDescriptor = z.infer<typeof agentCapabilityDescriptorSchema>;
 export type AgentListUnreadEntriesInput = z.infer<typeof agentListUnreadEntriesInputSchema>;
 export type AgentMarkEntryReadInput = z.infer<typeof agentMarkEntryReadInputSchema>;

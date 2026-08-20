@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import {
+  agentCreateFeedResultSchema,
+  agentDeleteFeedResultSchema,
   agentListUnreadEntriesResultSchema,
   agentMarkEntryReadResultSchema,
   agentRequestIdSchema,
@@ -30,6 +32,43 @@ describe('MCP command adapter', () => {
     const executor: CommandExecutor = {
       execute: async (id, input, context) => {
         calls.push({ id, input, requestId: context.requestId });
+        if (id === 'feed.create') {
+          return agentCreateFeedResultSchema.parse({
+            success: true,
+            data: {
+              feedId: 'feed-1',
+              url: 'https://example.com/feed.xml',
+              title: 'Example feed',
+              format: 'rss',
+              entryCount: 1,
+              status: 'updated',
+              insertedEntryCount: 1,
+              ruleEvaluationStatus: 'pending',
+            },
+          }) as AgentCommandResultById[typeof id];
+        }
+        if (id === 'feed.delete') {
+          const parsedInput = input as { mode?: string; feedId?: string };
+          return agentDeleteFeedResultSchema.parse(
+            parsedInput.mode === 'preview'
+              ? {
+                  success: true,
+                  data: {
+                    mode: 'preview',
+                    feed: {
+                      id: parsedInput.feedId,
+                      title: 'Example feed',
+                      url: 'https://example.com/feed.xml',
+                    },
+                    entryCount: 1,
+                  },
+                }
+              : {
+                  success: true,
+                  data: { mode: 'deleted', feedId: parsedInput.feedId, deletedEntryCount: 1, deletedAtMs: 100 },
+                },
+          ) as AgentCommandResultById[typeof id];
+        }
         if (id === 'reading.list_unread_entries') {
           return agentListUnreadEntriesResultSchema.parse({
             success: true,
@@ -126,6 +165,25 @@ describe('MCP command adapter', () => {
       expect(modernResult.content).toEqual([{ type: 'text', text: JSON.stringify(modernResult.structuredContent) }]);
       expect(legacyResult.content).toEqual([{ type: 'text', text: JSON.stringify(legacyResult.structuredContent) }]);
 
+      const modernCreate = await modern.callTool({
+        name: 'feed_create',
+        arguments: { url: 'https://example.com/feed.xml' },
+      });
+      const legacyCreate = await legacy.callTool({
+        name: 'feed_create',
+        arguments: { url: 'https://example.com/feed.xml' },
+      });
+      expect(modernCreate.structuredContent).toEqual(legacyCreate.structuredContent);
+      const modernPreview = await modern.callTool({
+        name: 'feed_delete',
+        arguments: { mode: 'preview', feedId: 'feed-1' },
+      });
+      const legacyPreview = await legacy.callTool({
+        name: 'feed_delete',
+        arguments: { mode: 'preview', feedId: 'feed-1' },
+      });
+      expect(modernPreview.structuredContent).toEqual(legacyPreview.structuredContent);
+
       const malformed = await modern.callTool({
         name: 'reading_mark_entry_read',
         arguments: { entryId: '', extra: true },
@@ -164,6 +222,26 @@ describe('MCP command adapter', () => {
       {
         id: 'reading.mark_entry_read',
         input: { entryId: 'entry-1' },
+        requestId: 'legacy-adapter-request',
+      },
+      {
+        id: 'feed.create',
+        input: { url: 'https://example.com/feed.xml' },
+        requestId: 'modern-adapter-request',
+      },
+      {
+        id: 'feed.create',
+        input: { url: 'https://example.com/feed.xml' },
+        requestId: 'legacy-adapter-request',
+      },
+      {
+        id: 'feed.delete',
+        input: { mode: 'preview', feedId: 'feed-1' },
+        requestId: 'modern-adapter-request',
+      },
+      {
+        id: 'feed.delete',
+        input: { mode: 'preview', feedId: 'feed-1' },
         requestId: 'legacy-adapter-request',
       },
       {

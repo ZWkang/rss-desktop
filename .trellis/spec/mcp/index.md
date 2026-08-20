@@ -16,6 +16,8 @@
   - `reading_list_unread_entries({ limit?, cursor?, includeContent? })`
   - `reading_mark_entry_read({ entryId })`
   - `reading_mark_entry_unread({ entryId })`
+  - `feed_create({ url })`
+  - `feed_delete({ mode, feedId, confirmFeedId?, expectedEntryCount? })`
 - Server 构造：`createMcpHttpApp({ executor: CommandExecutor, logger?, serviceVersion })`。
 - 进程监听：`startMcpServer(config, logger)`；sidecar 入口：`runMcpSidecar(environment?, output?)`。
 - 业务 executor 构造：`createBusinessCommandExecutor({ businessApiBaseUrl, localApiToken })`，来自 `@agent-collab/cli/command-core`。
@@ -25,7 +27,7 @@
 - 必需环境变量：`NODE_ENV=test|production`、`MCP_HOST=127.0.0.1`、`MCP_PORT=1024..65535`、`MCP_BUSINESS_API_BASE_URL=http://127.0.0.1:<port>/`、`LOCAL_API_TOKEN`、`MCP_SERVICE_VERSION`。
 - `LOCAL_API_TOKEN` 只用于 MCP → 业务 sidecar Bearer 请求，不得进入 argv、Renderer、ready/failure 事件、tool 结果、公共错误或日志。
 - 同一 handler 使用官方 MCP TypeScript SDK v2：现代 `2026-07-28` 走 `server/discover`，stateless legacy `2025-11-25` 走 `initialize`。不手写 JSON-RPC fallback，不提供 session store、stdio、旧 HTTP+SSE、resource 或 prompt。
-- 能力名称、风险、输入和结果 schema 来自 `@agent-collab/contracts` 的唯一有序 registry。首版只允许三个 Reading tools。
+- 能力名称、风险、显式 annotations、输入和结果 schema 来自 `@agent-collab/contracts` 的唯一有序 registry。当前只允许三个 Reading 与两个 Feed tools。
 - MCP adapter 只执行 `toolName → capability id/raw input/requestId → executor.execute(...) → CallToolResult`。Standard Schema wrapper 必须把 malformed raw input 交给 CLI handler，不能在 MCP 复制 `INVALID_REQUEST` envelope。
 - Capability ID 必须与 CLI command registry 的 input/result schema 一一对应；缺少 binding、结果 schema 不匹配或 requestId 不一致都必须让协议调用失败，`registerTool` 公共骨架只保留一处。
 - 未读列表默认 `includeContent=false`，只投影 Entry id、feed/source id、标题、作者、发布时间、阅读状态、cursor 与五类 counts；不得携带 summary、HTML、text 或未冻结字段。
@@ -45,6 +47,7 @@
 | Tool 输入非法 | `INVALID_REQUEST`、`isError:true`、机器可读 `structuredContent` |
 | CommandExecutor 返回与 capability result schema 或 `isError` 不一致 | 协议调用失败，不能构造平行业务结果 |
 | Entry 不存在 | `ENTRY_NOT_FOUND`，零写入 |
+| Feed 不存在、重复创建或删除 preview 已过期 | 对应稳定 Feed 错误，零伪造成功或部分删除 |
 | 业务连接失败 | `BUSINESS_API_UNAVAILABLE`，不得返回空成功 |
 | 非 JSON、JSONP 或 malformed 业务成功响应 | `BUSINESS_API_INVALID_RESPONSE` |
 | 正文真实来源为 `none` 或只有 `feed-summary` | 成功且 `contentAvailable:false`，summary 不进入结果 |
@@ -54,19 +57,19 @@
 
 ### 5. Good / Base / Bad Cases
 
-- Good：官方 modern client 发现固定三个 tools，通过真实 MCP HTTP → Bearer 业务 API → 临时 SQLite，执行未读 → 已读两次 → 回读 → 未读两次 → 回读，最终列表与 counts 恢复。
-- Good：构建后的用户 CLI 通过同一 endpoint 与同一 generic adapter 跑三命令；CLI process 只有 MCP endpoint，没有业务 token/base URL。
+- Good：官方 modern client 发现固定五个 tools，通过真实 MCP HTTP → Bearer 业务 API → 临时 SQLite，既完成 Reading 幂等回读，也完成 Feed add → duplicate → delete preview → confirm → not-found 闭环。
+- Good：构建后的用户 CLI 通过同一 endpoint 与同一 generic adapter 跑五命令；CLI process 只有 MCP endpoint，没有业务 token/base URL。
 - Base：legacy client 通过同一 endpoint 初始化并调用同一 tool；原生 client 无 Origin 可访问，合法 loopback Origin 可访问；sidecar 仅在 socket 真实监听后发送 ready。
 - Bad：非法 Host/Origin、缺失 Entry、坏 cursor、业务关闭、JSONP、端口冲突或非法环境都必须显式失败，不得返回缓存、空列表、随机端口或开发服务成功。
 
 ### 6. Tests Required
 
-- Contracts：配置、六态生命周期、stage/code 联合、ready/failure 事件、唯一有序 registry、三个输入/结果同时覆盖合法和关键非法结构。
-- Protocol：官方 modern 与 legacy client 都执行真实 `tools/list` 和 `tools/call`；断言同序三 tools、同构 structured result/error、Host/Origin 403 与无额外能力。
+- Contracts：配置、六态生命周期、stage/code 联合、ready/failure 事件、唯一有序 registry、五个输入/结果同时覆盖合法和关键非法结构。
+- Protocol：官方 modern 与 legacy client 都执行真实 `tools/list` 和 `tools/call`；断言同序五 tools、同构 structured result/error、Host/Origin 403 与无额外能力。
 - Adapter：spy `CommandExecutor` 断言 modern/legacy 都传入同一 capability ID、raw input 与相关 requestId；malformed input 也进入同一 handler。
 - Reading：真实 Hono 业务 app、Bearer HTTP 与临时 SQLite；验证默认精确字段集、显式 `false`、真实 cursor、feed-summary/feed-text/feed-html/web-snapshot/none 五类正文投影、按需正文零网络/零快照写入和 read/unread 重复幂等。
 - CLI command core：验证认证与 requestId，严格接受 `application/json` 或合法 `application/*+json`；拒绝 JSONP、非 JSON、malformed success 与身份不一致。
-- Built CLI：真实 binary 经官方 client 连接 MCP adapter，再穿过 CLI-owned business executor、Bearer API 与临时 SQLite；覆盖幂等回读和 exit 3/4。
+- Built CLI：真实 binary 经官方 client 连接 MCP adapter，再穿过 CLI-owned business executor、Bearer API 与临时 SQLite；覆盖 Reading 幂等回读、Feed add/delete preview-confirm 和 exit 3/4。
 - Sidecar：构建后真实子进程与 socket 覆盖非法 env、占用端口、依赖 health、ready 后可达、SIGTERM、stdout/stderr 分流和无敏感信息。
 - 收尾：MCP test/typecheck/build、相关 contracts/server tests、`bun run check`、`bun run check:residue`、`git diff --check`。
 

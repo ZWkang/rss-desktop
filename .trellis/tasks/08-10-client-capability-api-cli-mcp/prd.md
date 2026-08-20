@@ -58,6 +58,7 @@
 - R29：左栏 MCP 服务状态入口必须可点击，并直接导航到 Settings 的“高级 / MCP 服务”配置卡；左栏只展示同一真实状态，不提供启用、停用、保存或重启快捷操作。所有生命周期变更集中由设置页提交，避免两处按钮产生竞态或不同错误反馈。
 - R30：MCP 配置采用事务式提交。端口格式或范围校验失败时不停止当前服务、不写入配置；候选配置通过静态校验后，Electron 停止旧 sidecar 并尝试启动候选配置，只有候选服务真实进入 `ready` 才原子持久化为最后成功配置。启动失败时保持 `failed`、保留当前设置页面内的未提交候选值且不自动恢复旧服务；候选服务已经 `ready` 但配置写入失败时，必须停止候选 sidecar，进入 `failed/MCP_CONFIG_WRITE_FAILED`，不自动恢复旧服务且不覆盖最后成功配置。应用重启后只加载最后一次成功配置。停用操作在 sidecar 成功停止后持久化 `enabled: false`。
 - R31：来自 Desktop、MCP、CLI 或其他真实调用方的 Reading 状态写入必须在同一业务事务成功后发布严格、可排序的本地领域事件。Electron main 通过现有内部 Bearer 连接订阅认证 SSE 并经固定 IPC 通知 Renderer；外部 mark-read/mark-unread 要静默更新列表与计数，同时保持当前文章、正文滚动和焦点，不显示成功 toast。事件流失败必须显式进入本地服务 failed/interrupted，不能静默退化为 Reading 轮询或旧数据。
+- R32：完成首个 Reading 三工具切片后，子任务 `08-20-cli-feed-create-delete` 可以按独立规划门扩展公共 registry，增加 `feed.create` 与 `feed.delete`。该扩展必须复用 CLI-owned command core 与 MCP adapter，并单独满足网络写入、破坏性删除、预览/确认、幂等回执和完整 SQLite 派生数据清理；R27 的三工具限制只约束已经完成的首个 Reading 切片。
 
 ## 初始任务图
 

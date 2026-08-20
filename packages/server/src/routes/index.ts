@@ -70,6 +70,8 @@ export function createApiRoutes(
           '/api/events',
           '/api/feed-discovery',
           '/api/feeds',
+          '/api/feeds/:feedId/delete-preview',
+          '/api/feeds/:feedId',
           '/api/entries',
           '/api/entries/:entryId/content',
           '/api/entries/:entryId/content/extraction',

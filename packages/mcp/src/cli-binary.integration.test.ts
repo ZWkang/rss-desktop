@@ -5,11 +5,12 @@ import { join, resolve } from 'node:path';
 
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import {
+  agentCreateFeedResultSchema,
+  agentDeleteFeedResultSchema,
   agentListUnreadEntriesResultSchema,
   agentMarkEntryReadResultSchema,
   agentMarkEntryUnreadResultSchema,
   agentToolErrorEnvelopeSchema,
-  createFeedResponseSchema,
 } from '@agent-collab/contracts';
 import { createBusinessCommandExecutor } from '@agent-collab/cli/command-core';
 import { startServer } from '@agent-collab/server/server';
@@ -46,7 +47,7 @@ afterAll(async () => {
 });
 
 describe('built CLI through the official MCP endpoint', () => {
-  test('runs all three commands, idempotent writes, JSON/human output, and stable business/transport exits', async () => {
+  test('runs all five commands, idempotent writes, JSON/human output, and stable business/transport exits', async () => {
     const noNetworkEnvironment = createCliEnvironment('http://127.0.0.1:49051/mcp');
     const help = await runCli(['--help'], noNetworkEnvironment);
     expect(help).toMatchObject({ exitCode: 0, stderr: '' });
@@ -93,14 +94,6 @@ describe('built CLI through the official MCP endpoint', () => {
       },
     );
     const businessOrigin = `http://127.0.0.1:${businessServer.server.port}`;
-    const createResponse = await fetch(`${businessOrigin}/api/feeds`, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${businessToken}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ url: `http://127.0.0.1:${feedFixture.port}/feed.xml` }),
-    });
-    expect(createResponse.status).toBe(201);
-    createFeedResponseSchema.parse(await createResponse.json());
-
     const mcp = createMcpHttpApp({
       executor: createBusinessCommandExecutor({
         businessApiBaseUrl: new URL(businessOrigin),
@@ -113,6 +106,19 @@ describe('built CLI through the official MCP endpoint', () => {
     mcpServer = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: (request) => mcp.app.fetch(request) });
     const endpoint = `http://127.0.0.1:${mcpServer.port}/mcp`;
     const cliEnvironment = createCliEnvironment(endpoint);
+
+    const feedUrl = `http://127.0.0.1:${feedFixture.port}/feed.xml`;
+    const addProcess = await runCli(['--json', 'feed', 'add', feedUrl], cliEnvironment);
+    expect(addProcess).toMatchObject({ exitCode: 0, stderr: '' });
+    const added = agentCreateFeedResultSchema.parse(JSON.parse(addProcess.stdout));
+    expect(added).toMatchObject({ success: true, data: { entryCount: 1, insertedEntryCount: 1 } });
+    if (!added.success) throw new Error('Expected built CLI Feed creation success');
+    const duplicateAdd = await runCli(['--json', 'feed', 'add', feedUrl], cliEnvironment);
+    expect(duplicateAdd).toMatchObject({ exitCode: 4, stdout: '' });
+    expect(agentToolErrorEnvelopeSchema.parse(JSON.parse(duplicateAdd.stderr))).toMatchObject({
+      success: false,
+      error: { code: 'FEED_ALREADY_EXISTS' },
+    });
 
     const internalFailure = await runCli(['--json', 'reading', 'list-unread'], {
       ...cliEnvironment,
@@ -178,6 +184,30 @@ describe('built CLI through the official MCP endpoint', () => {
       error: { code: 'ENTRY_NOT_FOUND' },
     });
     expect(`${businessFailure.stdout}${businessFailure.stderr}`).not.toContain(businessToken);
+
+    const previewProcess = await runCli(['--json', 'feed', 'delete', added.data.feedId], cliEnvironment);
+    expect(previewProcess).toMatchObject({ exitCode: 0, stderr: '' });
+    const preview = agentDeleteFeedResultSchema.parse(JSON.parse(previewProcess.stdout));
+    expect(preview).toMatchObject({ success: true, data: { mode: 'preview', entryCount: 1 } });
+    const deleteProcess = await runCli(
+      ['--json', 'feed', 'delete', added.data.feedId, '--confirm', added.data.feedId, '--expected-entry-count', '1'],
+      cliEnvironment,
+    );
+    expect(deleteProcess).toMatchObject({ exitCode: 0, stderr: '' });
+    expect(agentDeleteFeedResultSchema.parse(JSON.parse(deleteProcess.stdout))).toMatchObject({
+      success: true,
+      data: { mode: 'deleted', feedId: added.data.feedId, deletedEntryCount: 1 },
+    });
+    const missingPreview = await runCli(['--json', 'feed', 'delete', added.data.feedId], cliEnvironment);
+    expect(missingPreview).toMatchObject({ exitCode: 4, stdout: '' });
+    expect(agentToolErrorEnvelopeSchema.parse(JSON.parse(missingPreview.stderr))).toMatchObject({
+      success: false,
+      error: { code: 'FEED_NOT_FOUND' },
+    });
+    const serializedLogs = JSON.stringify(mcpLogRecords);
+    expect(serializedLogs).not.toContain(feedUrl);
+    expect(serializedLogs).not.toContain(added.data.feedId);
+    expect(serializedLogs).not.toContain(businessToken);
 
     await mcpServer.stop(true);
     mcpServer = undefined;

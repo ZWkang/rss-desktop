@@ -3,11 +3,13 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import {
   apiErrorResponseSchema,
   createFeedResponseSchema,
+  deleteFeedResponseSchema,
   entriesResponseSchema,
   feedAlreadyExistsErrorResponseSchema,
   feedEntriesResponseSchema,
   feedListResponseSchema,
   feedResponseSchema,
+  feedDeletePreviewResponseSchema,
   refreshFeedResponseSchema,
 } from '@agent-collab/contracts';
 
@@ -191,6 +193,49 @@ describe('/api/feeds', () => {
       code: 'INVALID_REQUEST',
       requestId: 'invalid-entries-request',
     });
+  });
+
+  test('previews, confirms, replays, and rejects stale Feed deletion through authenticated HTTP', async () => {
+    const createResponse = await app.request('/api/feeds', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ url: feedUrl }),
+    });
+    const created = createFeedResponseSchema.parse(await createResponse.json());
+    const feedId = created.data.feed.id;
+
+    const previewResponse = await app.request(`/api/feeds/${feedId}/delete-preview`);
+    expect(previewResponse.status).toBe(200);
+    expect(feedDeletePreviewResponseSchema.parse(await previewResponse.json()).data).toMatchObject({
+      feed: { id: feedId },
+      entryCount: 1,
+    });
+
+    const staleResponse = await app.request(`/api/feeds/${feedId}`, {
+      method: 'DELETE',
+      headers: { 'content-type': 'application/json', 'x-request-id': 'stale-delete-request' },
+      body: JSON.stringify({ confirmFeedId: feedId, expectedEntryCount: 0 }),
+    });
+    expect(staleResponse.status).toBe(409);
+    expect(apiErrorResponseSchema.parse(await staleResponse.json()).error.code).toBe('FEED_DELETE_PREVIEW_STALE');
+
+    const deletionRequest = {
+      method: 'DELETE',
+      headers: { 'content-type': 'application/json', 'x-request-id': 'delete-feed-request' },
+      body: JSON.stringify({ confirmFeedId: feedId, expectedEntryCount: 1 }),
+    };
+    const deletedResponse = await app.request(`/api/feeds/${feedId}`, deletionRequest);
+    expect(deletedResponse.status).toBe(200);
+    const deleted = deleteFeedResponseSchema.parse(await deletedResponse.json());
+    expect(deleted.data).toMatchObject({ feedId, deletedEntryCount: 1 });
+
+    const replayResponse = await app.request(`/api/feeds/${feedId}`, deletionRequest);
+    expect(replayResponse.status).toBe(200);
+    expect(deleteFeedResponseSchema.parse(await replayResponse.json())).toEqual(deleted);
+
+    const missingResponse = await app.request(`/api/feeds/${feedId}/delete-preview`);
+    expect(missingResponse.status).toBe(404);
+    expect(apiErrorResponseSchema.parse(await missingResponse.json()).error.code).toBe('FEED_NOT_FOUND');
   });
 
   test('rejects malformed global entry cursors while preserving valid cursor pagination', async () => {

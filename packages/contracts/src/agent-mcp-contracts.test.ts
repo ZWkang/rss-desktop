@@ -5,6 +5,10 @@ import {
   AGENT_CAPABILITY_REGISTRY,
   MCP_DEFAULT_PORT,
   agentCapabilityRegistrySchema,
+  agentCreateFeedInputSchema,
+  agentCreateFeedResultSchema,
+  agentDeleteFeedInputSchema,
+  agentDeleteFeedResultSchema,
   agentListUnreadEntriesInputSchema,
   agentListUnreadEntriesResultSchema,
   agentMarkEntryReadInputSchema,
@@ -171,23 +175,65 @@ describe('public Agent and MCP contracts', () => {
     ).toThrow();
   });
 
-  test('owns one ordered capability registry with stable tool mappings and risks', () => {
+  test('owns one ordered capability registry with stable tool mappings, risks, and MCP annotations', () => {
     expect(agentCapabilityRegistrySchema.parse([...AGENT_CAPABILITY_REGISTRY])).toEqual([...AGENT_CAPABILITY_REGISTRY]);
-    expect(AGENT_CAPABILITY_REGISTRY.map(({ id, toolName, risk }) => ({ id, toolName, risk }))).toEqual([
+    expect(
+      AGENT_CAPABILITY_REGISTRY.map(({ id, toolName, risk, annotations }) => ({ id, toolName, risk, annotations })),
+    ).toEqual([
       {
         id: 'reading.list_unread_entries',
         toolName: 'reading_list_unread_entries',
         risk: 'read',
+        annotations: {
+          readOnlyHint: true,
+          destructiveHint: false,
+          idempotentHint: true,
+          openWorldHint: false,
+        },
       },
       {
         id: 'reading.mark_entry_read',
         toolName: 'reading_mark_entry_read',
         risk: 'reversible-write',
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: false,
+          idempotentHint: true,
+          openWorldHint: false,
+        },
       },
       {
         id: 'reading.mark_entry_unread',
         toolName: 'reading_mark_entry_unread',
         risk: 'reversible-write',
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: false,
+          idempotentHint: true,
+          openWorldHint: false,
+        },
+      },
+      {
+        id: 'feed.create',
+        toolName: 'feed_create',
+        risk: 'network-write',
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: false,
+          idempotentHint: true,
+          openWorldHint: true,
+        },
+      },
+      {
+        id: 'feed.delete',
+        toolName: 'feed_delete',
+        risk: 'destructive-write',
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: true,
+          idempotentHint: true,
+          openWorldHint: false,
+        },
       },
     ]);
     expect(() =>
@@ -196,6 +242,72 @@ describe('public Agent and MCP contracts', () => {
         { ...AGENT_CAPABILITY_REGISTRY[1], toolName: AGENT_CAPABILITY_REGISTRY[0].toolName },
       ]),
     ).toThrow();
+  });
+
+  test('strictly parses Feed create/delete inputs and their public results', () => {
+    expect(agentCreateFeedInputSchema.parse({ url: 'https://example.com/feed.xml' })).toEqual({
+      url: 'https://example.com/feed.xml',
+    });
+    expect(() => agentCreateFeedInputSchema.parse({ url: 'file:///tmp/feed.xml' })).toThrow();
+    expect(() =>
+      agentCreateFeedInputSchema.parse({ url: 'https://example.com/feed.xml', folderId: 'folder-1' }),
+    ).toThrow();
+
+    expect(agentDeleteFeedInputSchema.parse({ mode: 'preview', feedId: 'feed-1' })).toEqual({
+      mode: 'preview',
+      feedId: 'feed-1',
+    });
+    expect(
+      agentDeleteFeedInputSchema.parse({
+        mode: 'commit',
+        feedId: 'feed-1',
+        confirmFeedId: 'feed-1',
+        expectedEntryCount: 2,
+      }),
+    ).toMatchObject({ mode: 'commit', expectedEntryCount: 2 });
+    expect(() =>
+      agentDeleteFeedInputSchema.parse({ mode: 'commit', feedId: 'feed-1', confirmFeedId: 'feed-1' }),
+    ).toThrow();
+    expect(() =>
+      agentDeleteFeedInputSchema.parse({
+        mode: 'commit',
+        feedId: 'feed-1',
+        confirmFeedId: 'feed-2',
+        expectedEntryCount: 2,
+      }),
+    ).toThrow();
+
+    expect(
+      agentCreateFeedResultSchema.parse({
+        success: true,
+        data: {
+          feedId: 'feed-1',
+          url: 'https://example.com/feed.xml',
+          title: 'Example feed',
+          format: 'rss',
+          entryCount: 2,
+          status: 'updated',
+          insertedEntryCount: 2,
+          ruleEvaluationStatus: 'pending',
+        },
+      }),
+    ).toMatchObject({ success: true, data: { feedId: 'feed-1', entryCount: 2 } });
+    expect(
+      agentDeleteFeedResultSchema.parse({
+        success: true,
+        data: {
+          mode: 'preview',
+          feed: { id: 'feed-1', title: 'Example feed', url: 'https://example.com/feed.xml' },
+          entryCount: 2,
+        },
+      }),
+    ).toMatchObject({ success: true, data: { mode: 'preview', entryCount: 2 } });
+    expect(
+      agentDeleteFeedResultSchema.parse({
+        success: true,
+        data: { mode: 'deleted', feedId: 'feed-1', deletedEntryCount: 2, deletedAtMs: 100 },
+      }),
+    ).toMatchObject({ success: true, data: { mode: 'deleted', deletedEntryCount: 2 } });
   });
 
   test('strictly parses the three tool inputs and rejects empty ids or unknown fields', () => {

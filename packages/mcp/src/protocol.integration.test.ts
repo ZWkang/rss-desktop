@@ -69,8 +69,18 @@ describe('official MCP v2 Streamable HTTP protocol', () => {
       expect(modernTools.tools.map((tool) => tool.description)).toEqual(
         AGENT_CAPABILITY_REGISTRY.map((descriptor) => descriptor.description),
       );
+      expect(modernTools.tools.map((tool) => tool.annotations)).toEqual(
+        AGENT_CAPABILITY_REGISTRY.map((descriptor) => descriptor.annotations),
+      );
       for (const tool of modernTools.tools) {
-        expect(tool.inputSchema).toMatchObject({ type: 'object', additionalProperties: false });
+        expect(tool.inputSchema).toMatchObject({ type: 'object' });
+        if ('oneOf' in tool.inputSchema && Array.isArray(tool.inputSchema.oneOf)) {
+          for (const branch of tool.inputSchema.oneOf) {
+            expect(branch).toMatchObject({ type: 'object', additionalProperties: false });
+          }
+        } else {
+          expect(tool.inputSchema).toMatchObject({ additionalProperties: false });
+        }
       }
 
       const malformed = await modern.callTool({

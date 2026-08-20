@@ -6,10 +6,11 @@ import { Database } from 'bun:sqlite';
 import { afterEach, describe, expect, test } from 'bun:test';
 import {
   agentListUnreadEntriesResultSchema,
+  agentCreateFeedResultSchema,
+  agentDeleteFeedResultSchema,
   agentMarkEntryReadResultSchema,
   agentMarkEntryUnreadResultSchema,
   businessEventStreamFrameSchema,
-  createFeedResponseSchema,
   type BusinessEventStreamFrame,
 } from '@agent-collab/contracts';
 import { startServer } from '@agent-collab/server/server';
@@ -88,20 +89,21 @@ describe('CLI command core over the real business API', () => {
       },
     );
     const businessOrigin = `http://127.0.0.1:${businessServer.server.port}`;
-    const createResponse = await fetch(`${businessOrigin}/api/feeds`, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ url: `http://127.0.0.1:${feedFixture.port}/feed.xml` }),
-    });
-    expect(createResponse.status).toBe(201);
-    createFeedResponseSchema.parse(await createResponse.json());
-    const feedRequestsAfterSetup = feedRequestCount;
-    const snapshotCountBeforeContent = readSnapshotCount(join(temporaryDirectory, 'business.sqlite'));
-
     const executor = createBusinessCommandExecutor({
       businessApiBaseUrl: new URL(businessOrigin),
       localApiToken: token,
     });
+    const created = agentCreateFeedResultSchema.parse(
+      await executor.execute(
+        'feed.create',
+        { url: `http://127.0.0.1:${feedFixture.port}/feed.xml` },
+        { requestId: 'cli-create-feed' },
+      ),
+    );
+    expect(created).toMatchObject({ success: true, data: { entryCount: 1, insertedEntryCount: 1 } });
+    if (!created.success) throw new Error('Expected Feed creation success');
+    const feedRequestsAfterSetup = feedRequestCount;
+    const snapshotCountBeforeContent = readSnapshotCount(join(temporaryDirectory, 'business.sqlite'));
 
     const businessEventAbort = new AbortController();
     const eventResponse = await fetch(`${businessOrigin}/api/events`, {
@@ -219,6 +221,34 @@ describe('CLI command core over the real business API', () => {
       ),
     );
     expect(missing).toMatchObject({ success: false, error: { code: 'ENTRY_NOT_FOUND' } });
+
+    const previewInput = { mode: 'preview' as const, feedId: created.data.feedId };
+    const preview = agentDeleteFeedResultSchema.parse(
+      await executor.execute('feed.delete', previewInput, { requestId: 'cli-delete-preview' }),
+    );
+    expect(preview).toMatchObject({ success: true, data: { mode: 'preview', entryCount: 1 } });
+
+    const commitInput = {
+      mode: 'commit' as const,
+      feedId: created.data.feedId,
+      confirmFeedId: created.data.feedId,
+      expectedEntryCount: 1,
+    };
+    const deleted = agentDeleteFeedResultSchema.parse(
+      await executor.execute('feed.delete', commitInput, { requestId: 'cli-delete-commit' }),
+    );
+    expect(deleted).toMatchObject({ success: true, data: { mode: 'deleted', deletedEntryCount: 1 } });
+    expect(
+      agentDeleteFeedResultSchema.parse(
+        await executor.execute('feed.delete', commitInput, { requestId: 'cli-delete-commit' }),
+      ),
+    ).toEqual(deleted);
+    expect(
+      agentDeleteFeedResultSchema.parse(
+        await executor.execute('feed.delete', previewInput, { requestId: 'cli-delete-missing' }),
+      ),
+    ).toMatchObject({ success: false, error: { code: 'FEED_NOT_FOUND' } });
+    expect(feedRequestCount).toBe(feedRequestsAfterSetup);
   }, 20_000);
 });
 

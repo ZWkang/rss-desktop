@@ -2,8 +2,11 @@ import { randomUUID } from 'node:crypto';
 
 import {
   createFeedRequestSchema,
+  deleteFeedRequestSchema,
   type CreateFeedRequest,
   type CreateFeedResponse,
+  type DeleteFeedRequest,
+  type DeleteFeedResponse,
   type Entry,
   type EntriesQuery,
   type EntriesResponse,
@@ -13,14 +16,21 @@ import {
   type FeedErrorCode,
   type FeedListResponse,
   type FeedResponse,
+  type FeedDeletePreviewResponse,
   type RefreshFeedResponse,
 } from '@agent-collab/contracts';
 
-import type { EntryChangeSet, FeedRepository } from '../db/feed-repository';
+import { FeedDeletionRepositoryError, type EntryChangeSet, type FeedRepository } from '../db/feed-repository';
 import { FeedFetchError, fetchFeedDocument, normalizeFeedUrl, type FeedAddressPolicy } from './fetcher';
 import { FeedDocumentError, parseFeedDocument, type NormalizedFeedDocument } from './parser';
 
-export type FeedServiceErrorCode = FeedErrorCode | 'FEED_ALREADY_EXISTS' | 'FEED_NOT_FOUND';
+export type FeedServiceErrorCode =
+  | FeedErrorCode
+  | 'FEED_ALREADY_EXISTS'
+  | 'FEED_NOT_FOUND'
+  | 'FEED_DELETE_CONFIRMATION_MISMATCH'
+  | 'FEED_DELETE_PREVIEW_STALE'
+  | 'FEED_DELETE_IDEMPOTENCY_CONFLICT';
 
 export class FeedServiceError extends Error {
   constructor(
@@ -41,6 +51,12 @@ export type CreateFeedInternalOptions = {
 export type FeedService = {
   createFeed: (request: CreateFeedRequest, options?: CreateFeedInternalOptions) => Promise<CreateFeedResponse['data']>;
   refreshFeed: (feedId: string) => Promise<RefreshFeedResponse['data']>;
+  previewFeedDeletion: (feedId: string) => FeedDeletePreviewResponse['data'];
+  deleteFeed: (
+    feedId: string,
+    request: DeleteFeedRequest,
+    context: { requestId: string },
+  ) => DeleteFeedResponse['data'];
   listFeeds: () => FeedListResponse['data']['feeds'];
   getFeed: (feedId: string) => FeedResponse['data']['feed'];
   listAllEntries: (query: EntriesQuery) => EntriesResponse['data'];
@@ -51,10 +67,12 @@ export type CreateFeedServiceOptions = {
   repository: FeedRepository;
   addressPolicy?: FeedAddressPolicy;
   enqueueRuleEvaluation?: (changeSet: EntryChangeSet) => void;
+  now?: () => number;
 };
 
 export function createFeedService(options: CreateFeedServiceOptions): FeedService {
   const { repository, addressPolicy, enqueueRuleEvaluation } = options;
+  const now = options.now ?? Date.now;
   const refreshes = new Map<string, Promise<RefreshFeedResponse['data']>>();
 
   return {
@@ -123,6 +141,28 @@ export function createFeedService(options: CreateFeedServiceOptions): FeedServic
       };
       void refresh.then(clearRefresh, clearRefresh);
       return refresh;
+    },
+    previewFeedDeletion: (feedId) => {
+      const preview = repository.previewFeedDeletion(feedId);
+      if (preview === null) throw notFound(feedId);
+      return preview;
+    },
+    deleteFeed: (feedId, request, context) => {
+      const parsedRequest = deleteFeedRequestSchema.parse(request);
+      try {
+        return repository.deleteFeed({
+          feedId,
+          confirmFeedId: parsedRequest.confirmFeedId,
+          expectedEntryCount: parsedRequest.expectedEntryCount,
+          requestId: context.requestId,
+          deletedAtMs: now(),
+        });
+      } catch (error) {
+        if (error instanceof FeedDeletionRepositoryError) {
+          throw new FeedServiceError(error.code, error.message, undefined, { cause: error });
+        }
+        throw error;
+      }
     },
     listFeeds: () => repository.listFeeds(),
     getFeed: (feedId) => {

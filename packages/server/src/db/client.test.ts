@@ -67,6 +67,7 @@ describe('createDatabase', () => {
         'entry_search_lexical_fts_idx',
         'entry_tag_assignments',
         'feed_default_tags',
+        'feed_deletion_receipts',
         'feeds',
         'folders',
         'pending_rule_evaluations',

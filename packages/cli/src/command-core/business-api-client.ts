@@ -18,7 +18,7 @@ export type BusinessApiClientOptions = {
 };
 
 export type BusinessApiRequest<TSchema extends z.ZodType> = {
-  method: 'GET' | 'POST';
+  method: 'GET' | 'POST' | 'DELETE';
   path: string;
   body?: unknown;
   requestId: string;
@@ -137,6 +137,36 @@ function mapBusinessError(code: string, requestId: string): BusinessApiError {
     case 'ENTRY_NOT_FOUND':
     case 'CONTENT_ENTRY_NOT_FOUND':
       return new BusinessApiError('ENTRY_NOT_FOUND', requestId, 'The requested Entry does not exist');
+    case 'FEED_ALREADY_EXISTS':
+      return new BusinessApiError('FEED_ALREADY_EXISTS', requestId, 'The Feed is already subscribed');
+    case 'FEED_URL_BLOCKED':
+      return new BusinessApiError('FEED_URL_BLOCKED', requestId, 'The Feed URL is blocked');
+    case 'FEED_REDIRECT_BLOCKED':
+      return new BusinessApiError('FEED_REDIRECT_BLOCKED', requestId, 'The Feed redirect URL is blocked');
+    case 'FEED_FETCH_FAILED':
+      return new BusinessApiError('FEED_FETCH_FAILED', requestId, 'The Feed could not be fetched');
+    case 'FEED_HTTP_ERROR':
+      return new BusinessApiError('FEED_HTTP_ERROR', requestId, 'The Feed server returned an HTTP error');
+    case 'FEED_FORMAT_UNSUPPORTED':
+      return new BusinessApiError('FEED_FORMAT_UNSUPPORTED', requestId, 'The Feed format is unsupported');
+    case 'FEED_PARSE_FAILED':
+      return new BusinessApiError('FEED_PARSE_FAILED', requestId, 'The Feed document could not be parsed');
+    case 'FEED_NOT_FOUND':
+      return new BusinessApiError('FEED_NOT_FOUND', requestId, 'The requested Feed does not exist');
+    case 'FEED_DELETE_CONFIRMATION_MISMATCH':
+      return new BusinessApiError(
+        'FEED_DELETE_CONFIRMATION_MISMATCH',
+        requestId,
+        'The Feed deletion confirmation does not match',
+      );
+    case 'FEED_DELETE_PREVIEW_STALE':
+      return new BusinessApiError('FEED_DELETE_PREVIEW_STALE', requestId, 'The Feed deletion preview is stale');
+    case 'FEED_DELETE_IDEMPOTENCY_CONFLICT':
+      return new BusinessApiError(
+        'FEED_DELETE_IDEMPOTENCY_CONFLICT',
+        requestId,
+        'The Feed deletion request identity conflicts with an earlier request',
+      );
     default:
       return new BusinessApiError('BUSINESS_API_ERROR', requestId, 'The local business service rejected the request');
   }

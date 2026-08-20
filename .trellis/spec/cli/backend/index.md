@@ -28,4 +28,4 @@ bin 文件只加载构建产物、await `runCli` 并设置 `process.exitCode`，
 - [ ] `bun run --filter @agent-collab/cli test`
 - [ ] `bun run --filter @agent-collab/cli typecheck`
 - [ ] `bun run --filter @agent-collab/cli build`
-- [ ] 真实 bin 的 registry-derived 帮助、风险提示、版本、三个 Reading 命令、`tools_list → tools_call` 与 `0/1/2/3/4` 均有断言。
+- [ ] 真实 bin 的 registry-derived 帮助、风险提示、版本、三个 Reading 与两个 Feed 命令、`tools_list → tools_call` 与 `0/1/2/3/4` 均有断言。

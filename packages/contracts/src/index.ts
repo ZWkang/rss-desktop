@@ -498,6 +498,32 @@ export const createFeedRequestSchema = z.object({
   url: nullableHttpUrlSchema.unwrap(),
 });
 
+export const agentCreateFeedInputSchema = createFeedRequestSchema.strict();
+
+const agentFeedIdSchema = z.string().trim().min(1);
+
+export const agentDeleteFeedInputSchema = z
+  .discriminatedUnion('mode', [
+    z.object({ mode: z.literal('preview'), feedId: agentFeedIdSchema }).strict(),
+    z
+      .object({
+        mode: z.literal('commit'),
+        feedId: agentFeedIdSchema,
+        confirmFeedId: agentFeedIdSchema,
+        expectedEntryCount: z.number().int().nonnegative(),
+      })
+      .strict(),
+  ])
+  .superRefine((input, context) => {
+    if (input.mode === 'commit' && input.feedId !== input.confirmFeedId) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Confirmed Feed ID must exactly match the deletion target',
+        path: ['confirmFeedId'],
+      });
+    }
+  });
+
 export const feedDiscoveryRequestSchema = z
   .object({
     url: nullableHttpUrlSchema.unwrap(),
@@ -586,6 +612,44 @@ export const refreshFeedResponseSchema = z
   .object({
     success: z.literal(true),
     data: feedMutationResultSchema,
+  })
+  .strict();
+
+export const deleteFeedRequestSchema = z
+  .object({
+    confirmFeedId: agentFeedIdSchema,
+    expectedEntryCount: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export const feedDeletePreviewResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: z
+      .object({
+        feed: z
+          .object({
+            id: agentFeedIdSchema,
+            title: z.string().trim().min(1),
+            url: nullableHttpUrlSchema.unwrap(),
+          })
+          .strict(),
+        entryCount: z.number().int().nonnegative(),
+      })
+      .strict(),
+  })
+  .strict();
+
+export const deleteFeedResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: z
+      .object({
+        feedId: agentFeedIdSchema,
+        deletedEntryCount: z.number().int().nonnegative(),
+        deletedAtMs: unixTimestampMsSchema,
+      })
+      .strict(),
   })
   .strict();
 
@@ -3204,6 +3268,64 @@ export const agentMarkEntryUnreadResultSchema = z.union([
   agentToolErrorEnvelopeSchema,
 ]);
 
+const agentCreateFeedSuccessSchema = z
+  .object({
+    success: z.literal(true),
+    data: z
+      .object({
+        feedId: agentFeedIdSchema,
+        url: nullableHttpUrlSchema.unwrap(),
+        title: z.string().trim().min(1),
+        format: feedFormatSchema,
+        entryCount: z.number().int().nonnegative(),
+        status: z.enum(['updated', 'unchanged']),
+        insertedEntryCount: z.number().int().nonnegative(),
+        ruleEvaluationStatus: ruleEvaluationEnqueueStatusSchema,
+      })
+      .strict(),
+  })
+  .strict();
+
+const agentDeleteFeedPreviewSuccessSchema = z
+  .object({
+    success: z.literal(true),
+    data: z
+      .object({
+        mode: z.literal('preview'),
+        feed: z
+          .object({
+            id: agentFeedIdSchema,
+            title: z.string().trim().min(1),
+            url: nullableHttpUrlSchema.unwrap(),
+          })
+          .strict(),
+        entryCount: z.number().int().nonnegative(),
+      })
+      .strict(),
+  })
+  .strict();
+
+const agentDeleteFeedCommitSuccessSchema = z
+  .object({
+    success: z.literal(true),
+    data: z
+      .object({
+        mode: z.literal('deleted'),
+        feedId: agentFeedIdSchema,
+        deletedEntryCount: z.number().int().nonnegative(),
+        deletedAtMs: unixTimestampMsSchema,
+      })
+      .strict(),
+  })
+  .strict();
+
+export const agentCreateFeedResultSchema = z.union([agentCreateFeedSuccessSchema, agentToolErrorEnvelopeSchema]);
+export const agentDeleteFeedResultSchema = z.union([
+  agentDeleteFeedPreviewSuccessSchema,
+  agentDeleteFeedCommitSuccessSchema,
+  agentToolErrorEnvelopeSchema,
+]);
+
 const folderNameSchema = z
   .string()
   .min(1)
@@ -3589,6 +3711,9 @@ export type AppMetadata = z.infer<typeof appMetadataSchema>;
 export type CreateFeedRequest = z.infer<typeof createFeedRequestSchema>;
 export type CreateFeedActionResult = z.infer<typeof createFeedActionResultSchema>;
 export type CreateFeedResponse = z.infer<typeof createFeedResponseSchema>;
+export type DeleteFeedRequest = z.infer<typeof deleteFeedRequestSchema>;
+export type FeedDeletePreviewResponse = z.infer<typeof feedDeletePreviewResponseSchema>;
+export type DeleteFeedResponse = z.infer<typeof deleteFeedResponseSchema>;
 export type Entry = z.infer<typeof entrySchema>;
 export type EntryRevisionSourceKind = z.infer<typeof entryRevisionSourceKindSchema>;
 export type EntryRevisionSummary = z.infer<typeof entryRevisionSummarySchema>;
@@ -3844,6 +3969,10 @@ export type ReadingScopeChangedBusinessEvent = z.infer<typeof readingScopeChange
 export type BusinessEvent = z.infer<typeof businessEventSchema>;
 export type BusinessEventStreamFrame = z.infer<typeof businessEventStreamFrameSchema>;
 export type AgentEffectiveContent = z.infer<typeof agentEffectiveContentSchema>;
+export type AgentCreateFeedInput = z.infer<typeof agentCreateFeedInputSchema>;
+export type AgentCreateFeedResult = z.infer<typeof agentCreateFeedResultSchema>;
+export type AgentDeleteFeedInput = z.infer<typeof agentDeleteFeedInputSchema>;
+export type AgentDeleteFeedResult = z.infer<typeof agentDeleteFeedResultSchema>;
 export type AgentListUnreadEntriesSuccess = z.infer<typeof agentListUnreadEntriesSuccessSchema>;
 export type AgentListUnreadEntriesResult = z.infer<typeof agentListUnreadEntriesResultSchema>;
 export type AgentMarkEntryReadResult = z.infer<typeof agentMarkEntryReadResultSchema>;

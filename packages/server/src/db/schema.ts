@@ -1130,6 +1130,19 @@ export const DUPLICATE_GROUP_SQL: readonly string[] = [
   `,
 ];
 
+export const FEED_DELETION_RECEIPT_MIGRATION_ID = '016_feed_deletion_receipts';
+
+export const FEED_DELETION_RECEIPT_SQL: readonly string[] = [
+  `
+  CREATE TABLE feed_deletion_receipts (
+    request_id TEXT PRIMARY KEY CHECK (length(request_id) > 0),
+    feed_id TEXT NOT NULL CHECK (length(feed_id) > 0),
+    deleted_entry_count INTEGER NOT NULL CHECK (deleted_entry_count >= 0),
+    deleted_at_ms INTEGER NOT NULL CHECK (deleted_at_ms >= 0)
+  )
+  `,
+];
+
 export type SchemaMigration = {
   id: string;
   statements: readonly string[];
@@ -1151,4 +1164,5 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
   { id: ADVANCED_SEARCH_MIGRATION_ID, statements: ADVANCED_SEARCH_SQL },
   { id: SAVED_SEARCH_RULE_MIGRATION_ID, statements: SAVED_SEARCH_RULE_SQL },
   { id: DUPLICATE_GROUP_MIGRATION_ID, statements: DUPLICATE_GROUP_SQL },
+  { id: FEED_DELETION_RECEIPT_MIGRATION_ID, statements: FEED_DELETION_RECEIPT_SQL },
 ];

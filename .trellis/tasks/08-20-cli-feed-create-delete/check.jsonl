@@ -1,0 +1,7 @@
+{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"检查公网发布、提交身份、本机路径与 Git 历史卫生。"}
+{"file":".trellis/spec/shared/index.md","reason":"检查跨包边界、显式失败、真实数据流和全局质量门。"}
+{"file":".trellis/spec/contracts/backend/index.md","reason":"检查 schema 严格性、生产者消费者和非法输入覆盖。"}
+{"file":".trellis/spec/server/backend/index.md","reason":"检查删除原子性、外键、迁移、路由错误和 request ID。"}
+{"file":".trellis/spec/cli/backend/index.md","reason":"检查 argv、IO、transport、退出码和 command core 边界。"}
+{"file":".trellis/spec/mcp/backend/index.md","reason":"检查 tool schema/annotations、两代协议、日志和 adapter 纯度。"}
+{"file":".trellis/tasks/08-20-cli-feed-create-delete/research/repository-evidence.md","reason":"按真实 Feed/Entry/搜索/近重复数据关系检查实现。"}

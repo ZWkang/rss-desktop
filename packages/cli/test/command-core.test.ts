@@ -17,11 +17,104 @@ describe('CLI command registry', () => {
 
     const argvPaths = CLI_COMMAND_REGISTRY.map((command) => command.argvPath.join(' '));
     expect(new Set(argvPaths).size).toBe(argvPaths.length);
-    expect(argvPaths).toEqual(['reading list-unread', 'reading mark-read', 'reading mark-unread']);
+    expect(argvPaths).toEqual([
+      'reading list-unread',
+      'reading mark-read',
+      'reading mark-unread',
+      'feed add',
+      'feed delete',
+    ]);
   });
 });
 
 describe('CLI command executor input boundary', () => {
+  test('projects Feed create and preview/commit deletion through the documented business HTTP contracts', async () => {
+    const requests: Array<{ method: string; path: string; body?: unknown; requestId: string }> = [];
+    const client: BusinessApiClient = {
+      request: async (request) => {
+        requests.push({
+          method: request.method,
+          path: request.path,
+          ...(request.body === undefined ? {} : { body: request.body }),
+          requestId: request.requestId,
+        });
+        if (request.method === 'POST') {
+          return {
+            success: true,
+            data: {
+              feed: {
+                id: 'feed-1',
+                url: 'https://example.com/feed.xml',
+                siteUrl: 'https://example.com',
+                title: 'Example feed',
+                description: null,
+                format: 'rss',
+                folderId: null,
+                lastCheckedAtMs: 100,
+                lastSuccessfulAtMs: 100,
+                lastHttpStatus: 200,
+                consecutiveFailureCount: 0,
+                lastError: null,
+                entryCount: 2,
+                createdAtMs: 100,
+              },
+              status: 'updated',
+              checkedAtMs: 100,
+              insertedEntryCount: 2,
+              revisedEntryCount: 0,
+              unchangedEntryCount: 0,
+              ruleEvaluationStatus: 'pending',
+            },
+          } as never;
+        }
+        if (request.method === 'GET') {
+          return {
+            success: true,
+            data: {
+              feed: { id: 'feed-1', title: 'Example feed', url: 'https://example.com/feed.xml' },
+              entryCount: 2,
+            },
+          } as never;
+        }
+        return {
+          success: true,
+          data: { feedId: 'feed-1', deletedEntryCount: 2, deletedAtMs: 200 },
+        } as never;
+      },
+    };
+    const executor = createCommandExecutor({ client });
+
+    expect(
+      await executor.execute('feed.create', { url: 'https://example.com/feed.xml' }, { requestId: 'create-feed' }),
+    ).toMatchObject({ success: true, data: { feedId: 'feed-1', entryCount: 2, insertedEntryCount: 2 } });
+    expect(
+      await executor.execute('feed.delete', { mode: 'preview', feedId: 'feed-1' }, { requestId: 'preview-feed' }),
+    ).toMatchObject({ success: true, data: { mode: 'preview', entryCount: 2 } });
+    expect(
+      await executor.execute(
+        'feed.delete',
+        { mode: 'commit', feedId: 'feed-1', confirmFeedId: 'feed-1', expectedEntryCount: 2 },
+        { requestId: 'delete-feed' },
+      ),
+    ).toMatchObject({ success: true, data: { mode: 'deleted', feedId: 'feed-1', deletedEntryCount: 2 } });
+
+    expect(requests).toEqual([
+      {
+        method: 'POST',
+        path: '/api/feeds',
+        body: { url: 'https://example.com/feed.xml' },
+        requestId: 'create-feed',
+      },
+      { method: 'GET', path: '/api/feeds/feed-1/delete-preview', requestId: 'preview-feed' },
+      {
+        method: 'DELETE',
+        path: '/api/feeds/feed-1',
+        body: { confirmFeedId: 'feed-1', expectedEntryCount: 2 },
+        requestId: 'delete-feed',
+      },
+    ]);
+  });
+
   test('returns the shared INVALID_REQUEST envelope before performing business I/O', async () => {
     let requestCount = 0;
     const client: BusinessApiClient = {
@@ -36,6 +129,9 @@ describe('CLI command executor input boundary', () => {
       ['reading.list_unread_entries', { limit: 0 }],
       ['reading.mark_entry_read', { entryId: '' }],
       ['reading.mark_entry_unread', { entryId: 'entry-1', extra: true }],
+      ['feed.create', { url: 'file:///tmp/feed.xml' }],
+      ['feed.delete', { mode: 'preview', feedId: 'feed-1', extra: true }],
+      ['feed.delete', { mode: 'commit', feedId: 'feed-1', confirmFeedId: 'feed-2', expectedEntryCount: 1 }],
     ] as const) {
       expect(await executor.execute(id, input, { requestId: 'request-invalid-input' })).toEqual({
         success: false,

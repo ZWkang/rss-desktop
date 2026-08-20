@@ -1,0 +1,7 @@
+{"file":".trellis/spec/shared/public-repository-hygiene.md","reason":"实施与提交前检查公网发布、身份、路径和历史卫生。"}
+{"file":".trellis/spec/shared/index.md","reason":"遵守跨包依赖、契约所有权、显式错误和完整 Feed 闭环。"}
+{"file":".trellis/spec/contracts/backend/index.md","reason":"新增严格公共 capability、Feed 输入输出和错误 schema。"}
+{"file":".trellis/spec/server/backend/index.md","reason":"新增 Feed preview/delete 路由、事务和迁移。"}
+{"file":".trellis/spec/cli/backend/index.md","reason":"保持 CLI command core 唯一所有权、稳定 argv/IO/退出码。"}
+{"file":".trellis/spec/mcp/backend/index.md","reason":"保持 MCP 纯协议适配、modern/legacy 一致和真实 annotations。"}
+{"file":".trellis/tasks/08-20-cli-feed-create-delete/research/repository-evidence.md","reason":"加载现有新增链路、删除外键和派生数据证据。"}

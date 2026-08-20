@@ -21,7 +21,8 @@
   "children": [
     "08-10-public-agent-contracts-mcp-core",
     "08-19-local-business-event-desktop-sync",
-    "08-19-cli-command-core-mcp-adapter"
+    "08-19-cli-command-core-mcp-adapter",
+    "08-20-cli-feed-create-delete"
   ],
   "parent": null,
   "relatedFiles": [],

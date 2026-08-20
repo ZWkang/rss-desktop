@@ -298,6 +298,9 @@ function feedRefreshFailureDetails(error: unknown): { code: string; message: str
   const messages: Record<FeedServiceError['code'], string> = {
     FEED_ALREADY_EXISTS: 'Feed is already subscribed',
     FEED_NOT_FOUND: 'Feed no longer exists',
+    FEED_DELETE_CONFIRMATION_MISMATCH: 'Feed deletion confirmation does not match',
+    FEED_DELETE_IDEMPOTENCY_CONFLICT: 'Feed deletion request identity conflicts',
+    FEED_DELETE_PREVIEW_STALE: 'Feed deletion preview is stale',
     FEED_URL_BLOCKED: 'Feed URL is blocked',
     FEED_REDIRECT_BLOCKED: 'Feed redirect URL is blocked',
     FEED_FETCH_FAILED: 'Feed fetch failed',

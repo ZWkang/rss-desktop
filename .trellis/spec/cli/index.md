@@ -5,7 +5,7 @@
 ### 1. Scope / Trigger
 
 - 触发条件：新增或修改 Agent command、argv/parser、CLI output/exit、MCP client transport、业务 API client 或 MCP→CLI command adapter。
-- `packages/cli` 是三个 Reading Agent capability 的唯一命令语义所有者：严格输入/result、业务 HTTP client、Reading 投影和错误映射都在 `command-core`。
+- `packages/cli` 是三个 Reading 与两个 Feed Agent capability 的唯一命令语义所有者：严格输入/result、业务 HTTP client、Reading/Feed 投影和错误映射都在 `command-core`。
 - 用户 CLI process 不持有业务端口或 token；它通过官方 MCP client 连接本机 endpoint。`packages/mcp` 则通过 `@agent-collab/cli/command-core` 在进程内调用同一 handler。
 
 真实链路与代码依赖必须分开理解：
@@ -32,12 +32,14 @@ createMcpCommandExecutor({ endpoint, clientInfo }): CommandExecutor & { close():
 runCli(argv: readonly string[], options?: RunCliOptions): Promise<0 | 1 | 2 | 3 | 4>;
 ```
 
-稳定 source subpath 为 `@agent-collab/cli/command-core`。`CLI_COMMAND_REGISTRY` 与 contracts 的三项 capability 保持 1:1、同序、argv path 唯一：
+稳定 source subpath 为 `@agent-collab/cli/command-core`。`CLI_COMMAND_REGISTRY` 与 contracts 的五项 capability 保持 1:1、同序、argv path 唯一：
 
 ```text
 reading list-unread [--limit N] [--cursor VALUE] [--include-content]
 reading mark-read <entry-id>
 reading mark-unread <entry-id>
+feed add <url>
+feed delete <feed-id> [--confirm <feed-id> --expected-entry-count <count>]
 ```
 
 ### 3. Contracts
@@ -46,7 +48,8 @@ reading mark-unread <entry-id>
 - command ID、tool 名、风险与 input/result/error schema 继续由 `@agent-collab/contracts` 唯一拥有。CLI registry 只绑定 argv path、usage 和现有 schema 引用，不复制产品描述或风险。
 - 用户 binary composition 只能注入 remote MCP executor；MCP sidecar composition 只能注入 CLI-owned business executor。MCP 不得调用 remote executor，否则会递归进入自身。
 - Endpoint 优先级固定为 `--endpoint` > `AGENT_COLLAB_MCP_URL` > `http://127.0.0.1:49051/mcp`。只接受显式 `127.0.0.1`、非特权端口、HTTP、精确 `/mcp` 且无凭据/query/hash。
-- `--endpoint` 必须位于 `reading` 前；`--json` 精确出现一次时可位于 `reading` 前或整条命令末尾。未知/重复/错位 option、缺失值、空 Entry ID、limit 越界和多余 positional argument 在创建 executor 前失败；argv 中出现 `--json` 时连用法错误也输出 JSON。
+- `--endpoint` 必须位于资源命令前；`--json` 精确出现一次时可位于资源命令前或整条命令末尾。未知/重复/错位 option、缺失值、空目标 ID、limit 越界、半套删除确认和多余 positional argument 在创建 executor 前失败；argv 中出现 `--json` 时连用法错误也输出 JSON。
+- `feed delete <feed-id>` 只执行 preview；commit 必须同时提供与目标精确相同的 `--confirm` 和 preview 的 `--expected-entry-count`。Feed handler 只通过认证业务 HTTP 调用 Server，不直接读写 SQLite。
 - 官方 MCP client 使用 Streamable HTTP 与 `versionNegotiation.mode='auto'`。连接后必须先 `tools/list` 确认目标 registry tool 已发布，再 `tools/call`；每个 CLI invocation 的 request ID 通过 transport header 进入 MCP/业务 correlation。
 - 每个 command 成功或失败都必须关闭 client/transport。connect/list/call/close 捕获后用脱敏 `CliTransportError` 包装并保留原 SDK error 为 `cause`；execute 与 close 同时失败时保留 execute 的退出分类并在诊断中同时列出两个阶段。
 - `--json` success 向 stdout 写一行 contracts result；业务 error 向 stderr 写同一 error envelope。usage/transport/internal 写 `{ success:false, error:{ kind, message, exitCode, failures? } }`；human output 只从同一已校验 result/diagnostic 派生。
@@ -74,13 +77,13 @@ reading mark-unread <entry-id>
 
 ### 6. Tests Required
 
-- Registry：contracts 三项 capability 与 CLI binding 1:1、同序、argv path 唯一。
+- Registry：contracts 五项 capability 与 CLI binding 1:1、同序、argv path 唯一。
 - Business client：loopback origin、Bearer、requestId、JSON/+json、JSONP/非 JSON/malformed、错误脱敏和断连。
 - Command core：严格非法输入、默认/正文投影、cursor/counts、detail/command ownership、最终状态与稳定 error envelope。
 - Core integration：真实 business HTTP + Bearer + 临时 SQLite + SSE，覆盖 read/unread 重复幂等、连续事件、零正文副作用。
-- Runtime：三个命令、`--endpoint`/`--json` 精确位置、endpoint 优先级、registry-derived help 与风险提示、JSON/human、0/1/2/3/4、SDK cause 与 execute/close 单独及组合失败。
+- Runtime：五个命令、`--endpoint`/`--json` 精确位置、endpoint 优先级、registry-derived help 与风险提示、删除 preview/confirm、JSON/human、0/1/2/3/4、SDK cause 与 execute/close 单独及组合失败。
 - Remote executor：真实或可观测 client 必须证明 connect→tools/list→tools/call 顺序、缺失目标 tool 失败、structuredContent/`isError`/requestId 一致。
-- Built binary：先 build，再通过真实 MCP endpoint 跑三命令、业务 exit 4、停服 transport exit 3，并从 MCP 结构化日志确认 `tools_list` 早于 `tools_call`；CLI 子进程不携带业务 token/base URL。
+- Built binary：先 build，再通过真实 MCP endpoint 跑五命令、Feed 重复/删除回读、业务 exit 4、停服 transport exit 3，并从 MCP 结构化日志确认 `tools_list` 早于 `tools_call`；CLI 子进程不携带业务 token/base URL。
 - 收尾：CLI test/typecheck/build、MCP adapter/full-chain、五包 dependency cycle、`bun run check`、`bun run check:residue`、`git diff --check`。
 
 ### 7. Wrong vs Correct

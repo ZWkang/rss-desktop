@@ -7,6 +7,8 @@ import {
   MCP_DEFAULT_PORT,
   MCP_ENDPOINT_PATH,
   MCP_LOOPBACK_HOST,
+  type AgentCreateFeedResult,
+  type AgentDeleteFeedResult,
   type AgentListUnreadEntriesResult,
   type AgentMarkEntryReadResult,
   type AgentMarkEntryUnreadResult,
@@ -187,9 +189,9 @@ function parseCommand(
   let normalizedArgv = argv;
   if (jsonIndexes.length === 1) {
     const jsonIndex = jsonIndexes[0]!;
-    const readingIndex = argv.indexOf('reading');
-    const isPrefix = readingIndex >= 0 && jsonIndex < readingIndex;
-    const isFinalSuffix = readingIndex >= 0 && jsonIndex === argv.length - 1 && jsonIndex > readingIndex + 1;
+    const resourceIndex = argv.findIndex((argument) => argument === 'reading' || argument === 'feed');
+    const isPrefix = resourceIndex >= 0 && jsonIndex < resourceIndex;
+    const isFinalSuffix = resourceIndex >= 0 && jsonIndex === argv.length - 1 && jsonIndex > resourceIndex + 1;
     if (!isPrefix && !isFinalSuffix) return usageFailure('--json 选项位置无效。', 'json');
     if (isFinalSuffix) normalizedArgv = argv.slice(0, -1);
   }
@@ -219,16 +221,17 @@ function parseCommand(
   const endpoint = parseMcpEndpoint(endpointFlag ?? environment.AGENT_COLLAB_MCP_URL ?? defaultMcpEndpoint());
   if (endpoint === undefined) return usageFailure('MCP endpoint 格式无效。', outputMode);
 
-  if (normalizedArgv[index] !== 'reading') return usageFailure('命令用法无效。', outputMode);
+  const resource = normalizedArgv[index];
+  if (resource !== 'reading' && resource !== 'feed') return usageFailure('命令用法无效。', outputMode);
   const command = normalizedArgv[index + 1];
   const commandArgs = normalizedArgv.slice(index + 2);
 
-  if (command === 'list-unread') {
+  if (resource === 'reading' && command === 'list-unread') {
     const input = parseListUnreadInput(commandArgs);
     if (input === undefined) return usageFailure('list-unread 参数无效。', outputMode);
     return { success: true, command: { outputMode, endpoint, id: 'reading.list_unread_entries', input } };
   }
-  if (command === 'mark-read' || command === 'mark-unread') {
+  if (resource === 'reading' && (command === 'mark-read' || command === 'mark-unread')) {
     if (commandArgs.length !== 1 || commandArgs[0]?.startsWith('--')) {
       return usageFailure(`${command} 参数无效。`, outputMode);
     }
@@ -238,7 +241,59 @@ function parseCommand(
     if (!input.success) return usageFailure(`${command} 参数无效。`, outputMode);
     return { success: true, command: { outputMode, endpoint, id, input: input.data } };
   }
+  if (resource === 'feed' && command === 'add') {
+    if (commandArgs.length !== 1 || commandArgs[0]?.startsWith('--')) {
+      return usageFailure('feed add 参数无效。', outputMode);
+    }
+    const definition = CLI_COMMAND_REGISTRY.find((candidate) => candidate.id === 'feed.create')!;
+    const input = definition.inputSchema.safeParse({ url: commandArgs[0] });
+    if (!input.success) return usageFailure('feed add 参数无效。', outputMode);
+    return { success: true, command: { outputMode, endpoint, id: 'feed.create', input: input.data } };
+  }
+  if (resource === 'feed' && command === 'delete') {
+    const input = parseDeleteFeedInput(commandArgs);
+    if (input === undefined) return usageFailure('feed delete 参数无效。', outputMode);
+    return { success: true, command: { outputMode, endpoint, id: 'feed.delete', input } };
+  }
   return usageFailure('命令用法无效。', outputMode);
+}
+
+function parseDeleteFeedInput(argv: readonly string[]): unknown | undefined {
+  const feedId = argv[0];
+  if (feedId === undefined || feedId.startsWith('--')) return undefined;
+  const definition = CLI_COMMAND_REGISTRY.find((candidate) => candidate.id === 'feed.delete')!;
+  if (argv.length === 1) {
+    const preview = definition.inputSchema.safeParse({ mode: 'preview', feedId });
+    return preview.success ? preview.data : undefined;
+  }
+
+  let confirmFeedId: string | undefined;
+  let expectedEntryCount: number | undefined;
+  for (let index = 1; index < argv.length; index += 1) {
+    const option = argv[index];
+    const value = argv[index + 1];
+    if (option === '--confirm') {
+      if (confirmFeedId !== undefined || value === undefined || value.startsWith('--')) return undefined;
+      confirmFeedId = value;
+      index += 1;
+      continue;
+    }
+    if (option === '--expected-entry-count') {
+      if (expectedEntryCount !== undefined || value === undefined || !/^\d+$/u.test(value)) return undefined;
+      expectedEntryCount = Number(value);
+      index += 1;
+      continue;
+    }
+    return undefined;
+  }
+  if (confirmFeedId === undefined || expectedEntryCount === undefined) return undefined;
+  const commit = definition.inputSchema.safeParse({
+    mode: 'commit',
+    feedId,
+    confirmFeedId,
+    expectedEntryCount,
+  });
+  return commit.success ? commit.data : undefined;
 }
 
 function parseListUnreadInput(argv: readonly string[]): unknown | undefined {
@@ -323,7 +378,12 @@ function writeDiagnostic(
 
 function formatHumanSuccess(
   id: AgentCapabilityId,
-  result: AgentListUnreadEntriesResult | AgentMarkEntryReadResult | AgentMarkEntryUnreadResult,
+  result:
+    | AgentListUnreadEntriesResult
+    | AgentMarkEntryReadResult
+    | AgentMarkEntryUnreadResult
+    | AgentCreateFeedResult
+    | AgentDeleteFeedResult,
 ): string {
   if (!result.success) throw new Error('Cannot render a failed command as success');
   if (id === 'reading.list_unread_entries') {
@@ -332,6 +392,29 @@ function formatHumanSuccess(
     for (const entry of list.data.entries) lines.push(`- ${entry.title} (${entry.entryId})`);
     if (list.data.nextCursor !== null) lines.push(`下一页游标：${list.data.nextCursor}`);
     return `${lines.join('\n')}\n`;
+  }
+  if (id === 'feed.create') {
+    const created = result as Extract<AgentCreateFeedResult, { success: true }>;
+    return [
+      `已增加信源：${created.data.title}（${created.data.feedId}）`,
+      `URL：${created.data.url}`,
+      `文章数：${created.data.entryCount}（本次新增 ${created.data.insertedEntryCount}）`,
+      '',
+    ].join('\n');
+  }
+  if (id === 'feed.delete') {
+    const deletion = result as Extract<AgentDeleteFeedResult, { success: true }>;
+    if (deletion.data.mode === 'preview') {
+      return [
+        `待删除信源：${deletion.data.feed.title}（${deletion.data.feed.id}）`,
+        `URL：${deletion.data.feed.url}`,
+        `文章数：${deletion.data.entryCount}`,
+        '永久删除该信源及其全部文章、阅读状态、正文、修订和派生数据。',
+        `确认命令：${commandName} feed delete ${deletion.data.feed.id} --confirm ${deletion.data.feed.id} --expected-entry-count ${deletion.data.entryCount}`,
+        '',
+      ].join('\n');
+    }
+    return `已永久删除信源：${deletion.data.feedId}（文章 ${deletion.data.deletedEntryCount} 篇）\n`;
   }
 
   const mutation = result as Extract<AgentMarkEntryReadResult | AgentMarkEntryUnreadResult, { success: true }>;
@@ -353,7 +436,7 @@ function formatHelp(): string {
     '',
     '全局选项：',
     '  --endpoint URL     MCP endpoint（优先于 AGENT_COLLAB_MCP_URL）',
-    '  --json             输出单行 JSON；可位于 reading 前或命令末尾',
+    '  --json             输出单行 JSON；可位于资源命令前或命令末尾',
     '  -h, --help         显示帮助',
     '  -v, --version      显示版本',
     '',

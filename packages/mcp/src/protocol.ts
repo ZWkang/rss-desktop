@@ -134,12 +134,6 @@ function registerCapability(
 ): void {
   const definition = CLI_COMMAND_REGISTRY.find((candidate) => candidate.id === descriptor.id);
   if (definition === undefined) throw new Error(`Missing CLI command binding for ${descriptor.id}`);
-  const annotations = {
-    readOnlyHint: descriptor.risk === 'read',
-    destructiveHint: false,
-    idempotentHint: true,
-    openWorldHint: false,
-  };
   server.registerTool(
     descriptor.toolName,
     {
@@ -147,7 +141,7 @@ function registerCapability(
       description: descriptor.description,
       inputSchema: createToolInputSchema(definition.inputSchema),
       outputSchema: definition.resultSchema,
-      annotations,
+      annotations: descriptor.annotations,
     },
     async (input, context) =>
       executeTool(descriptor, requestContext, context, logger, async (currentRequestId) => {

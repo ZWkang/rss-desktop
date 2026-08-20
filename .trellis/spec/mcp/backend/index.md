@@ -15,8 +15,8 @@
 ## 质量检查
 
 - [ ] modern 与 legacy 官方 client 均真实 `tools/list` / `tools/call`。
-- [ ] Reading 闭环穿过真实 MCP HTTP、业务 API 与临时 SQLite。
-- [ ] 构建后的用户 CLI 也经同一 MCP adapter/CLI core 跑三命令和幂等回读。
+- [ ] Reading 与 Feed 闭环穿过真实 MCP HTTP、业务 API 与临时 SQLite。
+- [ ] 构建后的用户 CLI 也经同一 MCP adapter/CLI core 跑五命令、删除 preview-confirm 和幂等回读。
 - [ ] Sidecar 测试使用构建产物、真实子进程和真实 socket。
 - [ ] 正文查询不触发 extraction、网络或快照写入。
 - [ ] `bun run --filter @agent-collab/mcp test`
