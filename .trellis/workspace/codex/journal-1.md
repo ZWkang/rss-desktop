@@ -46,3 +46,37 @@
 ### Next Steps
 
 - None - task complete
+
+
+## Session 2: 实现运行时防休眠设置
+
+**Date**: 2026-08-20
+**Task**: 实现运行时防休眠设置
+**Package**: desktop
+**Branch**: `feat/prevent-system-sleep-runtime`
+
+### Summary
+
+新增默认关闭的运行时防休眠设置，完成 Main 持久化与 powerSaveBlocker 生命周期、oRPC/action、Switch 内 loading、回归测试、规范写回和真实打包重启验证。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `c4ff48a` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
