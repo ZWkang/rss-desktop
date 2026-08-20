@@ -99,14 +99,17 @@ type AgentCollabDesktopBridge = {
 
 ## 3. Contracts
 
-- `version` 固定为 1；identity trim 后非空且不得含 CR/LF；`sequence` 为正整数，`occurredAtMs/committedAtMs` 为合法非负毫秒时间。
+- `version` 固定为 1；identity 原始输入先拒绝任意 CR/LF，再 trim 并要求非空；`sequence` 为正整数，`occurredAtMs/committedAtMs` 为合法非负毫秒时间。
 - bus 初始 sequence 为 1；ready 使用当前 sequence；每个 publish 先递增再发布。事件在分发前 schema parse 并 deep-freeze。
 - 单篇事件的 result state 必须属于请求 Entry；批量 response ID 集合必须与请求精确相同。每个 command 必须由最终 state 证明：例如 `mark-read → isRead=true`、`archive → archived+read+not-later`。
 - ReadingService 只在 repository transaction 成功返回后 publish；校验失败、SQLite trigger 回滚、目标缺失或其他异常都产生零事件。调用方身份不参与 publish 判断。
 - subscriber listener 抛错时，bus 移除该 subscriber 并调用其 error handler，但不把已经提交的业务 HTTP 改写为失败。
 - SSE 位于现有 Bearer auth 之后；token 只放 Authorization header，不进入 URL、payload、Renderer、日志或公共错误。事件不得含正文、summary、Feed URL、数据库路径或任意 Error 序列化。
-- LocalServiceManager 在 health 成功后还必须在同一 `startupTimeoutMs` 内验证 SSE content type 与 ready frame，之后才能进入 `ready`。
+- LocalServiceManager 在 spawn 前建立一次单调 startup deadline；sidecar-ready、可 abort 的 health 与 SSE-ready 逐段只消费剩余预算，之后才能进入 `ready`。stop 必须主动 abort 当前 generation 的 startup wait 并清理 timer/listener。
+- 真实子进程的 stage-specific timeout 测试必须先用 socket/marker 证明已经进入目标阶段，再断言对应 `stage` 与错误；不能用亚百毫秒总预算假定并发测试环境中的 spawn/ready 必然完成。共享 deadline 回归应让两个连续阶段各自的延迟小于总预算、延迟之和大于总预算，并证明第二阶段已开始但未 ready，不能只靠脆弱的墙钟上限推断没有补充预算。
+- 已接受的业务事件按 schema-normalized 完整 payload 幂等：相同 eventId、sequence、payload 的重复帧返回空增量且不推进 sequence；相同 ID 的冲突 payload、相同 sequence 的不同 ID 和重复 ready 仍失败。
 - 流启动失败进入 `failed(stage='event-stream')`；运行期 EOF、解析错误或 sequence gap 进入 `interrupted(stage='event-stream')`。对应 sidecar 先 SIGTERM 并等待，超时 SIGKILL；失败清理不能吞掉。
+- ready 后进程退出与 socket 断流可能在同一轮发生；child `exit` 拥有 `runtime` 归因优先级。manager 必须记录自己为事件流清理实际请求过的 `SIGTERM` / `SIGKILL`：只有 exit signal 与请求集合匹配，或受控 handler 以 code 0 退出，才保留 `event-stream`；外部信号或非零退出必须稳定覆盖为 `runtime`，不能依赖回调到达顺序或毫秒 grace。
 - 正常 stop 先 abort SSE，再终止 sidecar并等待 completion，不发布 interrupted；旧 generation 的 stream/exit 不能覆盖新状态。首版不自动重连、不 replay、不退化为 Reading 轮询。
 - Renderer 以 event sequence 与各自 mutation/list/count generation 协调。事件到达后，旧 HTTP success 不再写 state/counts/list；精确校验过的本地 batch success 只可完成选择清理和本地成功反馈。旧 failure 不得在更新事件后写入 Notice。
 - 外部成功是静默同步：可更新顶部状态、列表和 counts，但不显示成功 toast、不进入首屏 loading、不自动选择下一篇；当前 opened Entry 的正文快照、scroll 和焦点保持。
@@ -117,10 +120,12 @@ type AgentCollabDesktopBridge = {
 | 条件 | 结果 |
 | --- | --- |
 | 缺少或错误 Bearer token | `/api/events` 返回 401，不建立 subscriber |
-| 首帧不是 ready、SSE id 不匹配、JSON/schema 非法、sequence 跳跃/倒退、重复 ready 或截断 EOF | 启动期 `failed/event-stream`；运行期 `interrupted/event-stream`，终止对应 sidecar |
+| 首帧不是 ready、SSE id 不匹配、JSON/schema 非法、sequence 跳跃/倒退、冲突 duplicate、重复 ready 或截断 EOF | 启动期 `failed/event-stream`；运行期 `interrupted/event-stream`，终止对应 sidecar |
+| 相同 eventId、sequence、payload 的业务事件重复帧 | 幂等忽略，输出空增量且不推进 sequence |
 | ready 在 `startupTimeoutMs` 内未到达 | abort stream、进入 `failed/event-stream`、终止 sidecar |
 | 认证 SSE 空闲超过 Bun 默认 10 秒 | 连接保持；仅该 request 关闭 idle timeout |
 | 正常 Desktop stop / app quit | abort + 等待流结束 + 终止 sidecar；无 interrupted、无孤儿进程 |
+| ready sidecar 退出且 socket 同时断开 | 稳定进入 `interrupted/runtime`；断流回调不得覆盖为 `event-stream` |
 | sidecar 忽略 SIGTERM | shutdown timeout 后 SIGKILL；清理错误保留在生命周期 error |
 | Reading transaction 回滚或命令失败 | HTTP 按原错误失败，事件数量不变 |
 | subscriber 写流抛错 | 坏 subscriber 被移除/关闭；已提交 mutation HTTP 仍成功 |
@@ -146,7 +151,7 @@ type AgentCollabDesktopBridge = {
 - Event bus/Reading service：真实 SQLite 成功、幂等成功、scope、target 缺失、真实 trigger rollback；失败零事件；subscriber throw 后 mutation HTTP 仍 200。
 - SSE route：真实 auth 401、ready-first、SSE id、连续 sequence、single/batch/scope、取消后 subscriber count 为 0、无 token/正文泄漏。
 - Bun listener：真实 socket 读取 ready 后空闲 11 秒，stream 仍未结束；普通 HTTP timeout 配置不改变。
-- Parser/manager：任意 byte chunk、CRLF/LF、多 frame、ready deadline、content type、id mismatch、坏 JSON、gap/duplicate/truncated EOF、stop during handshake、runtime EOF、忽略 SIGTERM、normal stop、旧 generation。
+- Parser/manager：任意 byte chunk、CRLF/LF、多 frame、identical/conflicting duplicate、单一 startup deadline、health hang/abort、content type、id mismatch、坏 JSON、gap/truncated EOF、stop during ready/health/SSE handshake、runtime EOF、忽略 SIGTERM、normal stop、旧 generation。真实进程 timeout 用例必须通过阶段 marker 证明失败发生前已进入预期 health/SSE 阶段；共享 deadline 用两个阶段延迟之和超过总预算来验证，不使用亚百毫秒预算或单独的 elapsed 上限作为阶段归因证据。
 - IPC/action：main 只发送固定 channel；窗口关闭精确 unsubscribe；preload 不暴露 `ipcRenderer`；action 二次 parse，非法 event 显式抛错。
 - Renderer：真实 unread 外部 mark-read 保持 opened DOM/scroll/topbar focus/no toast/loading；mark-unread 新进入；scope opened、load-more pending、duplicates override、SSE-first batch、旧 counts、迟到 success/rejection、重复/旧 event、快速 context 切换和 silent reread failure。
 - 集成：官方 MCP client → MCP → Bearer business API → SQLite → SSE，验证 ready seq1、read/idempotent/unread/idempotent 的连续 sequence、SSE id 与最终列表/counts。

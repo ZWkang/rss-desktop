@@ -42,30 +42,83 @@ export const mcpServiceErrorStageSchema = z.enum([
   'persist',
 ]);
 
-export const mcpServiceErrorSchema = z
-  .object({
-    code: mcpServiceErrorCodeSchema,
-    stage: mcpServiceErrorStageSchema,
-    message: z.string().trim().min(1),
-    exitCode: z.number().int().nullable(),
-  })
-  .strict()
-  .superRefine((error, context) => {
-    if (error.code === 'MCP_PORT_IN_USE' && error.stage !== 'listen') {
-      context.addIssue({
-        code: 'custom',
-        message: 'MCP_PORT_IN_USE must identify the listen stage',
-        path: ['stage'],
-      });
-    }
-    if (error.code === 'MCP_INVALID_CONFIG' && error.stage !== 'configuration') {
-      context.addIssue({
-        code: 'custom',
-        message: 'MCP_INVALID_CONFIG must identify the configuration stage',
-        path: ['stage'],
-      });
-    }
-  });
+const mcpServiceErrorDetailsShape = {
+  message: z.string().trim().min(1),
+  exitCode: z.number().int().nullable(),
+};
+
+export const mcpServiceErrorSchema = z.discriminatedUnion('code', [
+  z
+    .object({
+      code: z.literal('MCP_INVALID_CONFIG'),
+      stage: z.literal('configuration'),
+      ...mcpServiceErrorDetailsShape,
+    })
+    .strict(),
+  z
+    .object({
+      code: z.literal('MCP_PORT_IN_USE'),
+      stage: z.literal('listen'),
+      ...mcpServiceErrorDetailsShape,
+    })
+    .strict(),
+  z
+    .object({
+      code: z.literal('MCP_SIDECAR_MISSING'),
+      stage: z.literal('resolve-executable'),
+      ...mcpServiceErrorDetailsShape,
+    })
+    .strict(),
+  z
+    .object({
+      code: z.literal('MCP_DEPENDENCY_UNAVAILABLE'),
+      stage: z.literal('dependency'),
+      ...mcpServiceErrorDetailsShape,
+    })
+    .strict(),
+  z
+    .object({
+      code: z.literal('MCP_STARTUP_TIMEOUT'),
+      stage: z.literal('startup'),
+      ...mcpServiceErrorDetailsShape,
+    })
+    .strict(),
+  z
+    .object({
+      code: z.literal('MCP_STARTUP_FAILED'),
+      stage: z.enum(['spawn', 'listen', 'startup']),
+      ...mcpServiceErrorDetailsShape,
+    })
+    .strict(),
+  z
+    .object({
+      code: z.literal('MCP_RUNTIME_INTERRUPTED'),
+      stage: z.literal('runtime'),
+      ...mcpServiceErrorDetailsShape,
+    })
+    .strict(),
+  z
+    .object({
+      code: z.literal('MCP_STOP_TIMEOUT'),
+      stage: z.literal('shutdown'),
+      ...mcpServiceErrorDetailsShape,
+    })
+    .strict(),
+  z
+    .object({
+      code: z.literal('MCP_CONFIG_READ_FAILED'),
+      stage: z.literal('persist'),
+      ...mcpServiceErrorDetailsShape,
+    })
+    .strict(),
+  z
+    .object({
+      code: z.literal('MCP_CONFIG_WRITE_FAILED'),
+      stage: z.literal('persist'),
+      ...mcpServiceErrorDetailsShape,
+    })
+    .strict(),
+]);
 
 const mcpEndpointSchema = z.url().superRefine((value, context) => {
   const url = new URL(value);

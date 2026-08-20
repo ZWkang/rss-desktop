@@ -2899,9 +2899,12 @@ export const BUSINESS_EVENT_VERSION = 1 as const;
 
 const businessEventIdentitySchema = z
   .string()
-  .trim()
-  .min(1)
-  .refine((value) => !/[\r\n]/.test(value), 'Business event identities cannot contain line breaks');
+  .refine((value) => !/[\r\n]/.test(value), 'Business event identities cannot contain line breaks')
+  .pipe(z.string().trim().min(1));
+const businessEventRequestIdSchema = z
+  .string()
+  .refine((value) => !/[\r\n]/.test(value), 'Business event request IDs cannot contain line breaks')
+  .pipe(agentRequestIdSchema);
 const businessEventEnvelopeShape = {
   version: z.literal(BUSINESS_EVENT_VERSION),
   eventId: businessEventIdentitySchema,
@@ -2998,7 +3001,7 @@ export const readingEntriesChangedBusinessEventSchema = z
   .object({
     ...businessEventEnvelopeShape,
     kind: z.literal('reading.entries-changed'),
-    requestId: agentRequestIdSchema,
+    requestId: businessEventRequestIdSchema,
     change: z.discriminatedUnion('type', [
       readingEntryBusinessEventChangeSchema,
       readingBatchBusinessEventChangeSchema,
@@ -3010,7 +3013,7 @@ export const readingScopeChangedBusinessEventSchema = z
   .object({
     ...businessEventEnvelopeShape,
     kind: z.literal('reading.scope-changed'),
-    requestId: agentRequestIdSchema,
+    requestId: businessEventRequestIdSchema,
     change: z
       .object({
         scope: readingScopeCommandScopeSchema,
@@ -3104,7 +3107,7 @@ export const agentEffectiveContentSchema = z.discriminatedUnion('source', [
   z
     .object({
       contentAvailable: z.literal(true),
-      source: z.enum(['feed-text', 'feed-summary']),
+      source: z.literal('feed-text'),
       contentHtml: z.null(),
       contentText: z.string().min(1),
     })

@@ -11,6 +11,7 @@
 - 枚举值、非空字符串、整数范围等约束在 schema 中表达，不留给消费者自行猜测。
 - 契约只描述已经接通的数据。当前 Feed、Entry、可编辑 Folder、阅读状态与集合、七类阅读范围分页、五入口计数、单篇/显式批量命令、范围全部已读、正文/时间线位置、anchor window、本地基础搜索、阅读数据 version 1 备份恢复、OPML 显式文件夹路径、刷新结果、媒体缓存状态、稳定错误、本地服务生命周期、version 1 Reading 业务事件流，以及三个已接通的 Reading Agent/MCP 能力已跨越 HTTP/IPC/MCP/SSE；AI 模型只有在真实跨边界时才加入。
 - Agent/MCP 能力由 `agent-mcp-contracts.ts` 与 contracts 根入口共同拥有：配置、六态生命周期、独立 sidecar 事件、稳定错误、确定顺序 registry、严格 tool 输入/结果和正文投影必须保持单一来源。CLI command core 只绑定 argv/handler 并引用这些 schema；MCP adapter 与 UI 不得复制名称、风险或同形 schema。
+- MCP service error 必须在 `mcpServiceErrorSchema` 中按 code 判别并穷举允许 stage；新增 code 时，编译期穷举测试必须迫使维护者同步补齐映射，不能只为个别 code 写运行期分支。
 - `businessEventStreamFrameSchema` 统一拥有 `stream.ready`、`reading.entries-changed` 与 `reading.scope-changed`；事件 ID、sequence、request ID、command/result ownership 与最终状态必须严格一致。完整跨层约束见[本地业务事件与桌面静默同步闭环](../shared/business-event-sync.md)。
 - Folder 写入统一使用 `createFolderRequestSchema`、`renameFolderRequestSchema`、`moveFolderRequestSchema`、`deleteFolderRequestSchema`、`moveFeedToFolderRequestSchema`。非空删除错误必须保留 `directFeedCount` 与 `directChildFolderCount`，不能退化为只有 message 的通用错误。
 - `entryReadingStateSchema` 与 `readingDataEntryStateSchema` 的 read/starred/saved-for-later/archived 均使用 nullable timestamp 作为唯一事实，并要求对应 boolean 与 timestamp 是否非空完全一致。四组状态彼此独立；portable 文档必须接受归档后显式形成的 unread 或 saved-for-later 组合。

@@ -2,6 +2,7 @@ import { accessSync, constants } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { spawn, type ChildProcessByStdio } from 'node:child_process';
 import { dirname, resolve } from 'node:path';
+import { performance } from 'node:perf_hooks';
 import type { Readable } from 'node:stream';
 
 import {
@@ -47,6 +48,16 @@ type EventStreamSession = {
   completion: Promise<void>;
 };
 
+type StartupDeadline = {
+  expiresAtMs: number;
+  timeoutMs: number;
+};
+
+type StartupSession = {
+  generation: number;
+  controller: AbortController;
+};
+
 const DEFAULT_SHUTDOWN_TIMEOUT_MS = 5_000;
 
 class SidecarStartupFailure extends Error {
@@ -67,6 +78,7 @@ export function createLocalServiceManager(options: CreateLocalServiceManagerOpti
   let isStarting = false;
   let isStopping = false;
   let generation = 0;
+  let startupSession: StartupSession | undefined;
   const businessEventListeners = new Set<(event: BusinessEvent) => void>();
   const shutdownTimeoutMs = options.shutdownTimeoutMs ?? DEFAULT_SHUTDOWN_TIMEOUT_MS;
 
@@ -92,6 +104,15 @@ export function createLocalServiceManager(options: CreateLocalServiceManagerOpti
       isStarting = true;
       isStopping = false;
       const startGeneration = ++generation;
+      const startupDeadline = createStartupDeadline(options.startupTimeoutMs);
+      const currentStartupSession: StartupSession = {
+        generation: startGeneration,
+        controller: new AbortController(),
+      };
+      startupSession = currentStartupSession;
+      const finishStartupSession = (): void => {
+        if (startupSession?.generation === startGeneration) startupSession = undefined;
+      };
 
       try {
         accessSync(options.runtimePath, constants.X_OK);
@@ -99,6 +120,7 @@ export function createLocalServiceManager(options: CreateLocalServiceManagerOpti
       } catch (error) {
         setFailure('resolve-executable', error, null);
         isStarting = false;
+        finishStartupSession();
         throw error;
       }
 
@@ -121,12 +143,16 @@ export function createLocalServiceManager(options: CreateLocalServiceManagerOpti
         const error = new Error('The local sidecar process did not report a process id');
         setFailure('spawn', error, launchedChild.exitCode);
         isStarting = false;
+        finishStartupSession();
         launchedChild.kill('SIGTERM');
         throw error;
       }
       options.onProcessStarted?.(launchedChild.pid);
       let stderr = '';
       let lifecycleTerminationExpected = false;
+      const requestedTerminationSignals = new Set<NodeJS.Signals>();
+      const terminateLaunchedSidecar = (): Promise<void> =>
+        terminateSidecar(launchedChild, shutdownTimeoutMs, (signal) => requestedTerminationSignals.add(signal));
       const collectStderr = (chunk: Buffer): void => {
         stderr += chunk.toString('utf8');
       };
@@ -140,9 +166,14 @@ export function createLocalServiceManager(options: CreateLocalServiceManagerOpti
           eventStream.controller.abort();
           eventStream = undefined;
         }
-        if (startGeneration !== generation || isStopping || lifecycleTerminationExpected) {
+        if (startGeneration !== generation || isStopping) {
           return;
         }
+        const matchesRequestedTermination =
+          lifecycleTerminationExpected &&
+          ((signal !== null && requestedTerminationSignals.has(signal)) ||
+            (signal === null && exitCode === 0 && requestedTerminationSignals.size > 0));
+        if (matchesRequestedTermination) return;
 
         setFailure(
           isStarting ? 'startup' : 'runtime',
@@ -157,8 +188,9 @@ export function createLocalServiceManager(options: CreateLocalServiceManagerOpti
 
       let readyEvent: SidecarReadyEvent;
       try {
-        readyEvent = await waitForReadyEvent(launchedChild, options.startupTimeoutMs);
+        readyEvent = await waitForReadyEvent(launchedChild, startupDeadline, currentStartupSession.controller.signal);
       } catch (error) {
+        finishStartupSession();
         if (isStopping || startGeneration !== generation) {
           isStarting = false;
           return;
@@ -166,7 +198,7 @@ export function createLocalServiceManager(options: CreateLocalServiceManagerOpti
         setFailure(error instanceof SidecarStartupFailure ? error.stage : 'startup', error, launchedChild.exitCode);
         isStarting = false;
         lifecycleTerminationExpected = true;
-        await terminateSidecar(launchedChild, shutdownTimeoutMs);
+        await terminateLaunchedSidecar();
         throw error;
       }
 
@@ -176,13 +208,13 @@ export function createLocalServiceManager(options: CreateLocalServiceManagerOpti
       };
 
       try {
-        const response = await authenticatedFetch(pendingConnection, '/api/health');
-        const body: unknown = await response.json();
-        healthResponseSchema.parse(body);
-        if (!response.ok) {
-          throw new Error(`Local sidecar health check failed with HTTP ${response.status}`);
-        }
+        await checkHealthWithinStartupDeadline(
+          pendingConnection,
+          startupDeadline,
+          currentStartupSession.controller.signal,
+        );
       } catch (error) {
+        finishStartupSession();
         if (isStopping || startGeneration !== generation) {
           isStarting = false;
           return;
@@ -190,7 +222,7 @@ export function createLocalServiceManager(options: CreateLocalServiceManagerOpti
         setFailure('health', error, launchedChild.exitCode);
         isStarting = false;
         lifecycleTerminationExpected = true;
-        await terminateSidecar(launchedChild, shutdownTimeoutMs);
+        await terminateLaunchedSidecar();
         throw error;
       }
 
@@ -201,26 +233,26 @@ export function createLocalServiceManager(options: CreateLocalServiceManagerOpti
       });
       const completion = pendingEventStream.completion.catch(async (error: unknown) => {
         if (eventController.signal.aborted || isStopping || startGeneration !== generation) return;
+        if (launchedChild.exitCode !== null || launchedChild.signalCode !== null) return;
         eventStreamFailure = error;
         lifecycleTerminationExpected = true;
         connection = undefined;
         setFailure('event-stream', error, launchedChild.exitCode);
         eventController.abort();
         try {
-          await terminateSidecar(launchedChild, shutdownTimeoutMs);
+          await terminateLaunchedSidecar();
         } catch (cleanupError) {
           setFailure('event-stream', combineFailures(error, cleanupError), launchedChild.exitCode);
         }
       });
       eventStream = { generation: startGeneration, controller: eventController, completion };
       try {
-        await waitForBusinessEventReady(pendingEventStream.ready, options.startupTimeoutMs, () =>
-          eventController.abort(),
-        );
+        await waitForBusinessEventReady(pendingEventStream.ready, startupDeadline, () => eventController.abort());
         await Promise.resolve();
         if (eventStreamFailure !== undefined) throw eventStreamFailure;
       } catch (error) {
         await completion;
+        finishStartupSession();
         if (isStopping || startGeneration !== generation) {
           isStarting = false;
           return;
@@ -230,7 +262,7 @@ export function createLocalServiceManager(options: CreateLocalServiceManagerOpti
         lifecycleTerminationExpected = true;
         eventController.abort();
         try {
-          await terminateSidecar(launchedChild, shutdownTimeoutMs);
+          await terminateLaunchedSidecar();
         } catch (cleanupError) {
           setFailure('event-stream', combineFailures(error, cleanupError), launchedChild.exitCode);
         }
@@ -239,6 +271,7 @@ export function createLocalServiceManager(options: CreateLocalServiceManagerOpti
 
       connection = pendingConnection;
       isStarting = false;
+      finishStartupSession();
       status = { status: 'ready' };
       launchedChild.stderr.off('data', collectStderr);
       launchedChild.stdout.pipe(process.stdout);
@@ -262,6 +295,8 @@ export function createLocalServiceManager(options: CreateLocalServiceManagerOpti
       }
 
       isStopping = true;
+      const pendingStartupSession = startupSession;
+      pendingStartupSession?.controller.abort();
       const runningEventStream = eventStream;
       runningEventStream?.controller.abort();
       await terminateSidecar(runningChild, shutdownTimeoutMs);
@@ -269,6 +304,7 @@ export function createLocalServiceManager(options: CreateLocalServiceManagerOpti
       child = undefined;
       connection = undefined;
       if (eventStream === runningEventStream) eventStream = undefined;
+      if (startupSession === pendingStartupSession) startupSession = undefined;
       status = { status: 'starting' };
     },
   };
@@ -279,6 +315,57 @@ async function authenticatedFetch(connection: Connection, path: string, init: Re
   headers.set('authorization', `Bearer ${connection.localApiToken}`);
 
   return fetch(new URL(path, connection.baseUrl), { ...init, headers });
+}
+
+function createStartupDeadline(timeoutMs: number): StartupDeadline {
+  return {
+    expiresAtMs: performance.now() + timeoutMs,
+    timeoutMs,
+  };
+}
+
+function remainingStartupBudget(deadline: StartupDeadline, description: string): number {
+  const remainingMs = Math.ceil(deadline.expiresAtMs - performance.now());
+  if (remainingMs <= 0) throw createStartupTimeoutError(deadline, description);
+  return remainingMs;
+}
+
+function createStartupTimeoutError(deadline: StartupDeadline, description: string, cause?: unknown): Error {
+  const message = `Timed out waiting ${deadline.timeoutMs}ms for ${description}`;
+  return cause === undefined ? new Error(message) : new Error(message, { cause });
+}
+
+async function checkHealthWithinStartupDeadline(
+  connection: Connection,
+  deadline: StartupDeadline,
+  startupSignal: AbortSignal,
+): Promise<void> {
+  const description = 'the local sidecar health check to complete';
+  const remainingMs = remainingStartupBudget(deadline, description);
+  const controller = new AbortController();
+  let timedOut = false;
+  const cancelForStartup = (): void => controller.abort(startupSignal.reason);
+  if (startupSignal.aborted) cancelForStartup();
+  else startupSignal.addEventListener('abort', cancelForStartup, { once: true });
+  const timeout = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, remainingMs);
+
+  try {
+    const response = await authenticatedFetch(connection, '/api/health', { signal: controller.signal });
+    const body: unknown = await response.json();
+    healthResponseSchema.parse(body);
+    if (!response.ok) {
+      throw new Error(`Local sidecar health check failed with HTTP ${response.status}`);
+    }
+  } catch (error) {
+    if (timedOut) throw createStartupTimeoutError(deadline, description, error);
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+    startupSignal.removeEventListener('abort', cancelForStartup);
+  }
 }
 
 function connectBusinessEventStream(
@@ -345,12 +432,26 @@ function connectBusinessEventStream(
   return { ready, completion };
 }
 
-function waitForBusinessEventReady(ready: Promise<void>, timeoutMs: number, onTimeout: () => void): Promise<void> {
+function waitForBusinessEventReady(
+  ready: Promise<void>,
+  deadline: StartupDeadline,
+  onTimeout: () => void,
+): Promise<void> {
+  const description = 'the required business event stream to become ready';
+  let remainingMs: number;
+  try {
+    remainingMs = remainingStartupBudget(deadline, description);
+  } catch (error) {
+    onTimeout();
+    void ready.catch(() => undefined);
+    return Promise.reject(error);
+  }
+
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
       onTimeout();
-      reject(new Error(`Timed out waiting ${timeoutMs}ms for the required business event stream to become ready`));
-    }, timeoutMs);
+      reject(createStartupTimeoutError(deadline, description));
+    }, remainingMs);
     void ready.then(
       () => {
         clearTimeout(timeout);
@@ -372,17 +473,27 @@ function combineFailures(primary: unknown, cleanup: unknown): Error {
   });
 }
 
-function waitForReadyEvent(child: SidecarProcess, startupTimeoutMs: number): Promise<SidecarReadyEvent> {
+function waitForReadyEvent(
+  child: SidecarProcess,
+  deadline: StartupDeadline,
+  startupSignal: AbortSignal,
+): Promise<SidecarReadyEvent> {
+  const description = 'the local sidecar to become ready';
+  const remainingMs = remainingStartupBudget(deadline, description);
   return new Promise((resolve, reject) => {
     let stdoutBuffer = '';
     const timeout = setTimeout(() => {
       cleanup();
-      reject(new Error(`Timed out waiting ${startupTimeoutMs}ms for the local sidecar to become ready`));
-    }, startupTimeoutMs);
+      reject(createStartupTimeoutError(deadline, description));
+    }, remainingMs);
 
     const onError = (error: Error): void => {
       cleanup();
       reject(error);
+    };
+    const onAbort = (): void => {
+      cleanup();
+      reject(startupSignal.reason ?? new Error('Local sidecar startup was cancelled'));
     };
     const onExit = (code: number | null, signal: NodeJS.Signals | null): void => {
       cleanup();
@@ -425,22 +536,37 @@ function waitForReadyEvent(child: SidecarProcess, startupTimeoutMs: number): Pro
       child.off('error', onError);
       child.off('exit', onExit);
       child.stdout.off('data', onData);
+      startupSignal.removeEventListener('abort', onAbort);
     };
 
+    if (startupSignal.aborted) {
+      onAbort();
+      return;
+    }
     child.on('error', onError);
     child.on('exit', onExit);
     child.stdout.on('data', onData);
+    startupSignal.addEventListener('abort', onAbort, { once: true });
   });
 }
 
-async function terminateSidecar(child: SidecarProcess, timeoutMs: number): Promise<void> {
+async function terminateSidecar(
+  child: SidecarProcess,
+  timeoutMs: number,
+  onSignal?: (signal: NodeJS.Signals) => void,
+): Promise<void> {
   if (child.exitCode !== null || child.signalCode !== null) return;
-  const exit = waitForExit(child, timeoutMs);
+  const exit = waitForExit(child, timeoutMs, onSignal);
+  onSignal?.('SIGTERM');
   child.kill('SIGTERM');
   await exit;
 }
 
-function waitForExit(child: SidecarProcess, timeoutMs: number): Promise<void> {
+function waitForExit(
+  child: SidecarProcess,
+  timeoutMs: number,
+  onSignal?: (signal: NodeJS.Signals) => void,
+): Promise<void> {
   if (child.exitCode !== null || child.signalCode !== null) {
     return Promise.resolve();
   }
@@ -450,6 +576,7 @@ function waitForExit(child: SidecarProcess, timeoutMs: number): Promise<void> {
     let forcedTimeout: ReturnType<typeof setTimeout> | undefined;
     const gracefulTimeout = setTimeout(() => {
       forced = true;
+      onSignal?.('SIGKILL');
       child.kill('SIGKILL');
       forcedTimeout = setTimeout(() => {
         cleanup();

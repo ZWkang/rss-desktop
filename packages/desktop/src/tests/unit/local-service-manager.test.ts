@@ -10,6 +10,9 @@ import { resolveLocalSidecarPaths } from '@/local-service/path';
 
 const SIDECAR_RUNTIME = join(import.meta.dirname, '../../../../server/dist/sidecar/agent-collab-bun');
 const SIDECAR_ENTRYPOINT = join(import.meta.dirname, '../../../../server/dist/sidecar/agent-collab-server.js');
+const TARGET_STAGE_TIMEOUT_MS = 2_000;
+const SHARED_DEADLINE_TIMEOUT_MS = 3_000;
+const SHARED_DEADLINE_STAGE_DELAY_MS = 1_800;
 
 let manager: LocalServiceManager | undefined;
 let testDirectory: string | undefined;
@@ -195,7 +198,7 @@ describe('local service manager', () => {
       entrypointPath: fixture.entrypointPath,
       databasePath: join(fixture.directory, 'rss-reader.sqlite'),
       mediaCachePath: join(fixture.directory, 'media-cache'),
-      startupTimeoutMs: 50,
+      startupTimeoutMs: TARGET_STAGE_TIMEOUT_MS,
       shutdownTimeoutMs: 100,
       onProcessStarted: (pid) => {
         fixture.pid = pid;
@@ -203,6 +206,92 @@ describe('local service manager', () => {
     });
 
     await expect(manager.start()).rejects.toThrow('business event stream');
+    expect(fixture.eventStreamRequested()).toBe(true);
+    expect(manager.getStatus()).toMatchObject({
+      status: 'failed',
+      error: { stage: 'event-stream', message: expect.stringContaining('Timed out') },
+    });
+    await expect.poll(() => fixture.isRunning()).toBe(false);
+  });
+
+  test('aborts a hanging health check within the shared startup deadline', async () => {
+    const fixture = createEventStreamFixture('health-hang');
+    manager = createLocalServiceManager({
+      runtimePath: SIDECAR_RUNTIME,
+      entrypointPath: fixture.entrypointPath,
+      databasePath: join(fixture.directory, 'rss-reader.sqlite'),
+      mediaCachePath: join(fixture.directory, 'media-cache'),
+      startupTimeoutMs: TARGET_STAGE_TIMEOUT_MS,
+      shutdownTimeoutMs: 200,
+      onProcessStarted: (pid) => {
+        fixture.pid = pid;
+      },
+    });
+    let safetyStop: Promise<void> | undefined;
+    const safetyTimeout = setTimeout(() => {
+      safetyStop = manager?.stop();
+    }, TARGET_STAGE_TIMEOUT_MS * 2);
+
+    try {
+      await expect(manager.start()).rejects.toThrow('health check');
+      expect(manager.getStatus()).toMatchObject({
+        status: 'failed',
+        error: { stage: 'health', message: expect.stringContaining('Timed out') },
+      });
+      await expect.poll(() => fixture.healthRequestAborted()).toBe(true);
+      await expect.poll(() => fixture.isRunning()).toBe(false);
+    } finally {
+      clearTimeout(safetyTimeout);
+      await safetyStop;
+    }
+  });
+
+  test('aborts the in-flight health request when startup is stopped', async () => {
+    const fixture = createEventStreamFixture('health-hang');
+    manager = createLocalServiceManager({
+      runtimePath: SIDECAR_RUNTIME,
+      entrypointPath: fixture.entrypointPath,
+      databasePath: join(fixture.directory, 'rss-reader.sqlite'),
+      mediaCachePath: join(fixture.directory, 'media-cache'),
+      startupTimeoutMs: 5_000,
+      shutdownTimeoutMs: 200,
+      onProcessStarted: (pid) => {
+        fixture.pid = pid;
+      },
+    });
+
+    const starting = manager.start();
+    await expect.poll(() => fixture.healthRequestStarted()).toBe(true);
+
+    await manager.stop();
+    await expect(starting).resolves.toBeUndefined();
+
+    expect(fixture.healthRequestAborted()).toBe(true);
+    expect(fixture.healthStoppedBeforeAbort()).toBe(false);
+    expect(manager.getStatus()).toEqual({ status: 'starting' });
+    await expect.poll(() => fixture.isRunning()).toBe(false);
+  });
+
+  test('does not replenish the startup budget between sidecar ready and SSE ready', async () => {
+    const fixture = createEventStreamFixture('delayed-health-and-event');
+    manager = createLocalServiceManager({
+      runtimePath: SIDECAR_RUNTIME,
+      entrypointPath: fixture.entrypointPath,
+      databasePath: join(fixture.directory, 'rss-reader.sqlite'),
+      mediaCachePath: join(fixture.directory, 'media-cache'),
+      startupTimeoutMs: SHARED_DEADLINE_TIMEOUT_MS,
+      shutdownTimeoutMs: 200,
+      onProcessStarted: (pid) => {
+        fixture.pid = pid;
+      },
+    });
+
+    await expect(manager.start()).rejects.toThrow('business event stream');
+
+    expect(fixture.healthRequestStarted()).toBe(true);
+    expect(fixture.healthResponseSent()).toBe(true);
+    expect(fixture.eventStreamRequested()).toBe(true);
+    expect(fixture.eventStreamReadySent()).toBe(false);
     expect(manager.getStatus()).toMatchObject({
       status: 'failed',
       error: { stage: 'event-stream', message: expect.stringContaining('Timed out') },
@@ -331,6 +420,8 @@ describe('local service manager', () => {
 function createEventStreamFixture(
   mode:
     | 'invalid-content-type'
+    | 'health-hang'
+    | 'delayed-health-and-event'
     | 'never-ready'
     | 'close-after-ready'
     | 'sequence-gap'
@@ -340,12 +431,23 @@ function createEventStreamFixture(
   testDirectory = mkdtempSync(join(tmpdir(), 'agent-collab-event-stream-fixture-'));
   const entrypointPath = join(testDirectory, 'event-stream-sidecar.js');
   const eventStreamMarkerPath = join(testDirectory, 'event-stream-requested');
+  const healthRequestMarkerPath = join(testDirectory, 'health-requested');
+  const healthResponseMarkerPath = join(testDirectory, 'health-response-sent');
+  const healthAbortMarkerPath = join(testDirectory, 'health-request-aborted');
+  const healthStoppedBeforeAbortMarkerPath = join(testDirectory, 'health-stopped-before-abort');
+  const eventStreamReadyMarkerPath = join(testDirectory, 'event-stream-ready-sent');
   let pid: number | undefined;
   writeFileSync(
     entrypointPath,
     `const mode = ${JSON.stringify(mode)};
 const eventStreamMarkerPath = ${JSON.stringify(eventStreamMarkerPath)};
-const { writeFileSync } = require('node:fs');
+const healthRequestMarkerPath = ${JSON.stringify(healthRequestMarkerPath)};
+const healthResponseMarkerPath = ${JSON.stringify(healthResponseMarkerPath)};
+const healthAbortMarkerPath = ${JSON.stringify(healthAbortMarkerPath)};
+const healthStoppedBeforeAbortMarkerPath = ${JSON.stringify(healthStoppedBeforeAbortMarkerPath)};
+const eventStreamReadyMarkerPath = ${JSON.stringify(eventStreamReadyMarkerPath)};
+const sharedDeadlineStageDelayMs = ${SHARED_DEADLINE_STAGE_DELAY_MS};
+const { existsSync, writeFileSync } = require('node:fs');
 const encoder = new TextEncoder();
 const server = Bun.serve({
   hostname: '127.0.0.1',
@@ -353,6 +455,18 @@ const server = Bun.serve({
   fetch(request) {
     const path = new URL(request.url).pathname;
     if (path === '/api/health') {
+      if (mode === 'health-hang') {
+        writeFileSync(healthRequestMarkerPath, 'requested');
+        request.signal.addEventListener('abort', () => writeFileSync(healthAbortMarkerPath, 'aborted'), { once: true });
+        return new Promise(() => {});
+      }
+      if (mode === 'delayed-health-and-event') {
+        writeFileSync(healthRequestMarkerPath, 'requested');
+        return new Promise((resolve) => setTimeout(() => {
+          writeFileSync(healthResponseMarkerPath, 'responded');
+          resolve(Response.json({ success: true, data: { status: 'ok', serviceName: 'fixture', serviceVersion: '1.0.0', environment: 'production', uptimeMs: 1, timestampMs: Date.now(), requestId: 'fixture-health' } }));
+        }, sharedDeadlineStageDelayMs));
+      }
       return Response.json({ success: true, data: { status: 'ok', serviceName: 'fixture', serviceVersion: '1.0.0', environment: 'production', uptimeMs: 1, timestampMs: Date.now(), requestId: 'fixture-health' } });
     }
     if (path === '/api/events') {
@@ -362,7 +476,12 @@ const server = Bun.serve({
         start(controller) {
           if (mode === 'never-ready') return;
           const ready = { version: 1, kind: 'stream.ready', eventId: 'ready-1', sequence: 1, occurredAtMs: Date.now(), connectionId: 'connection-1' };
-          controller.enqueue(encoder.encode('event: business-event\\ndata: ' + JSON.stringify(ready) + '\\nid: ready-1\\n\\n'));
+          const sendReady = () => {
+            writeFileSync(eventStreamReadyMarkerPath, 'sent');
+            controller.enqueue(encoder.encode('event: business-event\\ndata: ' + JSON.stringify(ready) + '\\nid: ready-1\\n\\n'));
+          };
+          if (mode === 'delayed-health-and-event') setTimeout(sendReady, sharedDeadlineStageDelayMs);
+          else sendReady();
           if (mode === 'close-after-ready') setTimeout(() => controller.close(), 100);
           if (mode === 'sequence-gap' || mode === 'sequence-gap-ignore-sigterm') setTimeout(() => {
             const event = { version: 1, kind: 'reading.entries-changed', eventId: 'event-3', sequence: 3, occurredAtMs: Date.now(), requestId: 'gap-request', change: { type: 'entry', entryId: 'entry-1', command: 'mark-read', result: { state: { entryId: 'entry-1', isRead: true, readAtMs: Date.now(), isStarred: false, starredAtMs: null, isSavedForLater: false, savedForLaterAtMs: null, isArchived: false, archivedAtMs: null }, counts: { inbox: 1, unread: 0, favorite: 0, later: 0, archive: 0 } } } };
@@ -378,6 +497,14 @@ const server = Bun.serve({
 process.stdout.write(JSON.stringify({ type: 'sidecar-ready', protocolVersion: 1, host: '127.0.0.1', port: server.port, pid: process.pid, serviceName: 'fixture', serviceVersion: '1.0.0' }) + '\\n');
 process.on('SIGTERM', () => {
   if (mode === 'sequence-gap-ignore-sigterm') return;
+  if (mode === 'health-hang') {
+    setTimeout(() => {
+      if (!existsSync(healthAbortMarkerPath)) writeFileSync(healthStoppedBeforeAbortMarkerPath, 'not-aborted');
+      server.stop(true);
+      process.exit(0);
+    }, 50);
+    return;
+  }
   server.stop(true);
   process.exit(0);
 });
@@ -387,6 +514,11 @@ process.on('SIGTERM', () => {
     directory: testDirectory,
     entrypointPath,
     eventStreamRequested: () => existsSync(eventStreamMarkerPath),
+    eventStreamReadySent: () => existsSync(eventStreamReadyMarkerPath),
+    healthRequestStarted: () => existsSync(healthRequestMarkerPath),
+    healthResponseSent: () => existsSync(healthResponseMarkerPath),
+    healthRequestAborted: () => existsSync(healthAbortMarkerPath),
+    healthStoppedBeforeAbort: () => existsSync(healthStoppedBeforeAbortMarkerPath),
     isRunning: () => {
       if (pid === undefined) return false;
       try {

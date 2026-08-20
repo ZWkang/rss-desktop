@@ -55,6 +55,33 @@ describe('business event SSE parser', () => {
     expect(frames).toEqual([ready, event]);
   });
 
+  test('ignores an identical business event duplicate without advancing the sequence', () => {
+    const parser = createBusinessEventSseParser();
+    expect(parser.push(new TextEncoder().encode(encode(ready)))).toEqual([ready]);
+    expect(parser.push(new TextEncoder().encode(encode(event)))).toEqual([event]);
+
+    expect(parser.push(new TextEncoder().encode(encode(event)))).toEqual([]);
+
+    const nextEvent = {
+      ...event,
+      eventId: 'event-3',
+      sequence: 3,
+      occurredAtMs: 300,
+      requestId: 'request-2',
+    } as const;
+    expect(parser.push(new TextEncoder().encode(encode(nextEvent)))).toEqual([nextEvent]);
+  });
+
+  test('rejects a conflicting duplicate business event id', () => {
+    const parser = createBusinessEventSseParser();
+    parser.push(new TextEncoder().encode(encode(ready)));
+    parser.push(new TextEncoder().encode(encode(event)));
+
+    expect(() =>
+      parser.push(new TextEncoder().encode(encode({ ...event, occurredAtMs: event.occurredAtMs + 1 }))),
+    ).toThrow('Conflicting duplicate business event id');
+  });
+
   test('rejects missing ready, id mismatch, malformed JSON, sequence gaps, duplicates, and truncated frames', () => {
     expect(() => createBusinessEventSseParser().push(new TextEncoder().encode(encode(event)))).toThrow(
       'first SSE frame must be stream.ready',

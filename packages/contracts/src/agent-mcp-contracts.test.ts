@@ -11,9 +11,14 @@ import {
   agentMarkEntryReadResultSchema,
   agentMarkEntryUnreadResultSchema,
   mcpServiceConfigV1Schema,
+  mcpServiceErrorCodeSchema,
+  mcpServiceErrorSchema,
+  mcpServiceErrorStageSchema,
   mcpServiceStatusSchema,
   mcpSidecarFailureEventSchema,
   mcpSidecarReadyEventSchema,
+  type McpServiceErrorCode,
+  type McpServiceErrorStage,
 } from './index';
 
 const counts = { inbox: 1, unread: 1, favorite: 0, later: 0, archive: 0 };
@@ -30,6 +35,35 @@ const unreadState = {
 };
 
 describe('public Agent and MCP contracts', () => {
+  test('accepts only the documented stage set for every MCP service error code', () => {
+    const allowedStages = {
+      MCP_INVALID_CONFIG: ['configuration'],
+      MCP_PORT_IN_USE: ['listen'],
+      MCP_SIDECAR_MISSING: ['resolve-executable'],
+      MCP_DEPENDENCY_UNAVAILABLE: ['dependency'],
+      MCP_STARTUP_TIMEOUT: ['startup'],
+      MCP_STARTUP_FAILED: ['spawn', 'listen', 'startup'],
+      MCP_RUNTIME_INTERRUPTED: ['runtime'],
+      MCP_STOP_TIMEOUT: ['shutdown'],
+      MCP_CONFIG_READ_FAILED: ['persist'],
+      MCP_CONFIG_WRITE_FAILED: ['persist'],
+    } as const satisfies Record<McpServiceErrorCode, readonly McpServiceErrorStage[]>;
+
+    expect(Object.keys(allowedStages)).toEqual(mcpServiceErrorCodeSchema.options);
+
+    for (const code of mcpServiceErrorCodeSchema.options) {
+      const validStages = allowedStages[code];
+      for (const stage of mcpServiceErrorStageSchema.options) {
+        const error = { code, stage, message: 'MCP service error', exitCode: null };
+        if ((validStages as readonly string[]).includes(stage)) {
+          expect(mcpServiceErrorSchema.safeParse(error)).toMatchObject({ success: true, data: error });
+        } else {
+          expect(mcpServiceErrorSchema.safeParse(error).success).toBe(false);
+        }
+      }
+    }
+  });
+
   test('strictly parses versioned MCP configuration and all six lifecycle states', () => {
     expect(mcpServiceConfigV1Schema.parse({ version: 1, enabled: true, port: MCP_DEFAULT_PORT })).toEqual({
       version: 1,
@@ -222,6 +256,25 @@ describe('public Agent and MCP contracts', () => {
       },
     };
     expect(agentListUnreadEntriesResultSchema.parse(withContent)).toEqual(withContent);
+    expect(() =>
+      agentListUnreadEntriesResultSchema.parse({
+        success: true,
+        data: {
+          ...withContent.data,
+          entries: [
+            {
+              ...baseEntry,
+              content: {
+                contentAvailable: true,
+                source: 'feed-summary',
+                contentHtml: null,
+                contentText: 'Summary is not Agent content',
+              },
+            },
+          ],
+        },
+      }),
+    ).toThrow();
     expect(() =>
       agentListUnreadEntriesResultSchema.parse({
         ...withContent,

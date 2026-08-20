@@ -7,7 +7,7 @@ export type BusinessEventSseParser = {
 
 export function createBusinessEventSseParser(): BusinessEventSseParser {
   const decoder = new TextDecoder('utf-8', { fatal: true });
-  const seenEventIds = new Set<string>();
+  const acceptedFramePayloads = new Map<string, string>();
   let buffered = '';
   let readySeen = false;
   let lastSequence: number | undefined;
@@ -20,12 +20,13 @@ export function createBusinessEventSseParser(): BusinessEventSseParser {
       const block = buffered.slice(0, match.index);
       buffered = buffered.slice(match.index + match[0].length);
       if (block.length === 0) continue;
-      frames.push(parseBlock(block));
+      const frame = parseBlock(block);
+      if (frame !== undefined) frames.push(frame);
     }
     return frames;
   };
 
-  const parseBlock = (block: string): BusinessEventStreamFrame => {
+  const parseBlock = (block: string): BusinessEventStreamFrame | undefined => {
     let eventType: string | undefined;
     let id: string | undefined;
     let data: string | undefined;
@@ -64,20 +65,25 @@ export function createBusinessEventSseParser(): BusinessEventSseParser {
     }
     const frame = businessEventStreamFrameSchema.parse(candidate);
     if (id !== frame.eventId) throw new Error('SSE id does not match the business event id');
-    if (seenEventIds.has(frame.eventId)) throw new Error(`Duplicate business event id: ${frame.eventId}`);
+    const canonicalPayload = JSON.stringify(frame);
 
     if (!readySeen) {
       if (frame.kind !== 'stream.ready') throw new Error('The first SSE frame must be stream.ready');
       readySeen = true;
     } else {
       if (frame.kind === 'stream.ready') throw new Error('The stream.ready frame may only be sent once');
+      const acceptedPayload = acceptedFramePayloads.get(frame.eventId);
+      if (acceptedPayload !== undefined) {
+        if (acceptedPayload === canonicalPayload) return undefined;
+        throw new Error(`Conflicting duplicate business event id: ${frame.eventId}`);
+      }
       if (lastSequence === undefined || frame.sequence !== lastSequence + 1) {
         throw new Error(
           `Business event sequence must increase by one: expected ${String((lastSequence ?? 0) + 1)}, received ${frame.sequence}`,
         );
       }
     }
-    seenEventIds.add(frame.eventId);
+    acceptedFramePayloads.set(frame.eventId, canonicalPayload);
     lastSequence = frame.sequence;
     return frame;
   };

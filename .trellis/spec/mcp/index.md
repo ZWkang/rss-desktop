@@ -27,6 +27,7 @@
 - 同一 handler 使用官方 MCP TypeScript SDK v2：现代 `2026-07-28` 走 `server/discover`，stateless legacy `2025-11-25` 走 `initialize`。不手写 JSON-RPC fallback，不提供 session store、stdio、旧 HTTP+SSE、resource 或 prompt。
 - 能力名称、风险、输入和结果 schema 来自 `@agent-collab/contracts` 的唯一有序 registry。首版只允许三个 Reading tools。
 - MCP adapter 只执行 `toolName → capability id/raw input/requestId → executor.execute(...) → CallToolResult`。Standard Schema wrapper 必须把 malformed raw input 交给 CLI handler，不能在 MCP 复制 `INVALID_REQUEST` envelope。
+- Capability ID 必须与 CLI command registry 的 input/result schema 一一对应；缺少 binding、结果 schema 不匹配或 requestId 不一致都必须让协议调用失败，`registerTool` 公共骨架只保留一处。
 - 未读列表默认 `includeContent=false`，只投影 Entry id、feed/source id、标题、作者、发布时间、阅读状态、cursor 与五类 counts；不得携带 summary、HTML、text 或未冻结字段。
 - `includeContent=true` 只读取现有 content detail GET。`effectiveContent.source === 'none' | 'feed-summary'` 都返回 `contentAvailable:false` 且不得泄露 summary；只有 feed text/html 或 web snapshot 属于可用正文。详情失败时 tool 整体失败，绝不调用 extraction POST、联网或写正文快照。
 - Tool 失败必须设置 `isError:true`，并在 `structuredContent` 中返回稳定机器错误；文本内容只渲染同一已校验结果。malformed tool 输入也必须走该结构化错误边界。
@@ -63,7 +64,7 @@
 - Contracts：配置、六态生命周期、stage/code 联合、ready/failure 事件、唯一有序 registry、三个输入/结果同时覆盖合法和关键非法结构。
 - Protocol：官方 modern 与 legacy client 都执行真实 `tools/list` 和 `tools/call`；断言同序三 tools、同构 structured result/error、Host/Origin 403 与无额外能力。
 - Adapter：spy `CommandExecutor` 断言 modern/legacy 都传入同一 capability ID、raw input 与相关 requestId；malformed input 也进入同一 handler。
-- Reading：真实 Hono 业务 app、Bearer HTTP 与临时 SQLite；验证默认精确字段集、显式 `false`、真实 cursor、按需正文零网络/零快照写入和 read/unread 重复幂等。
+- Reading：真实 Hono 业务 app、Bearer HTTP 与临时 SQLite；验证默认精确字段集、显式 `false`、真实 cursor、feed-summary/feed-text/feed-html/web-snapshot/none 五类正文投影、按需正文零网络/零快照写入和 read/unread 重复幂等。
 - CLI command core：验证认证与 requestId，严格接受 `application/json` 或合法 `application/*+json`；拒绝 JSONP、非 JSON、malformed success 与身份不一致。
 - Built CLI：真实 binary 经官方 client 连接 MCP adapter，再穿过 CLI-owned business executor、Bearer API 与临时 SQLite；覆盖幂等回读和 exit 3/4。
 - Sidecar：构建后真实子进程与 socket 覆盖非法 env、占用端口、依赖 health、ready 后可达、SIGTERM、stdout/stderr 分流和无敏感信息。
